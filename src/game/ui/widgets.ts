@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../systems/AudioEngine';
+import { viewport } from '../systems/Viewport';
 
 export const FONT = "Nunito, 'Segoe UI', 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif";
 
@@ -68,7 +69,9 @@ export function addText(
   color: string = COLORS.brown,
   extra: Phaser.Types.GameObjects.Text.TextStyle = {},
 ): Phaser.GameObjects.Text {
-  return scene.add.text(x, y, str, textStyle(size, color, extra));
+  const t = scene.add.text(x, y, str, textStyle(size, color, extra));
+  t.setResolution(viewport.textResolution);
+  return t;
 }
 
 export interface UIButtonOptions {
@@ -126,12 +129,12 @@ export class UIButton extends Phaser.GameObjects.Container {
     }
     if (o.label !== undefined) {
       this.labelText = scene.add.text(0, 0, o.label, textStyle(this.baseFont, this.palette.text, { align: 'center' }));
-      this.labelText.setOrigin(0.5);
+      this.labelText.setOrigin(0.5).setResolution(viewport.textResolution);
       this.add(this.labelText);
     }
     if (o.sublabel) {
       this.subText = scene.add.text(0, 0, o.sublabel, textStyle(Math.round(this.baseFont * 0.52), this.palette.sub, { align: 'center' }));
-      this.subText.setOrigin(0.5);
+      this.subText.setOrigin(0.5).setResolution(viewport.textResolution);
       this.add(this.subText);
     }
 
@@ -339,6 +342,10 @@ export interface ModalOptions {
   build: (content: Phaser.GameObjects.Container, w: number, h: number) => void;
   /** Не затемнять и не блокировать фон (для лёгких карточек). */
   dim?: boolean;
+  /** Можно закрыть кликом по затемнению / Esc (по умолчанию — нет). */
+  dismissible?: boolean;
+  /** Останавливает ли окно игровое время (по умолчанию да). */
+  pausesGame?: boolean;
   onClose?: () => void;
 }
 
@@ -351,12 +358,18 @@ export class ModalHost {
   private currentName: string | null = null;
   private onCloseCb: (() => void) | undefined;
   primaryAction: (() => void) | null = null;
+  /** Колбэк смены состояния окна (для z-порядка всплывающих текстов и т.п.). */
+  onChange: ((open: boolean) => void) | null = null;
+  private pauses = true;
+  private dismissible = false;
+  private panelHeight = 0;
 
   constructor(private scene: Phaser.Scene) {
     this.root = scene.add.container(0, 0).setDepth(3000);
-    this.dim = scene.add.rectangle(640, 360, 1280, 720, 0x3a2636, 0.55).setInteractive();
+    this.dim = scene.add.rectangle(640, 360, 1280, 720, 0x3a2636, 0.55);
     this.dim.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
       ev.stopPropagation();
+      if (this.dismissible) this.close();
     });
     this.root.add(this.dim);
     this.root.setVisible(false);
@@ -370,6 +383,16 @@ export class ModalHost {
     return this.currentName;
   }
 
+  /** Высота текущего окна в мировых единицах (0, если закрыто). */
+  get height(): number {
+    return this.isOpen ? this.panelHeight : 0;
+  }
+
+  /** Останавливает ли открытое окно игровое время. */
+  get pausesGame(): boolean {
+    return this.isOpen && this.pauses;
+  }
+
   open(o: ModalOptions): void {
     this.destroyPanel();
     // подчищаем панели, которые ещё доигрывают анимацию закрытия
@@ -378,13 +401,21 @@ export class ModalHost {
     this.currentName = o.name;
     this.onCloseCb = o.onClose;
     this.primaryAction = null;
+    this.pauses = o.pausesGame !== false;
+    this.dismissible = o.dismissible === true;
+    this.panelHeight = o.h;
     this.root.setVisible(true);
     const useDim = o.dim !== false;
+    // затемнение закрывает всю видимую область (включая «вылет» на широких экранах)
+    const vl = viewport.layout;
+    this.dim.disableInteractive();
+    this.dim.setSize(vl.worldW + 120, vl.worldH + 120);
+    this.dim.setPosition(640, 360);
     this.dim.setVisible(useDim);
     this.dim.setAlpha(useDim ? 0.55 : 0);
     this.dim.setFillStyle(0x3a2636, useDim ? 0.55 : 0);
     if (useDim) this.dim.setInteractive();
-    else this.dim.disableInteractive();
+    this.onChange?.(true);
 
     const panel = this.scene.add.container(640, 360);
     const g = this.scene.add.graphics();
@@ -426,6 +457,8 @@ export class ModalHost {
     });
     this.stale = [];
     this.root.setVisible(false);
+    this.panelHeight = 0;
+    this.onChange?.(false);
     cb?.();
   }
 
@@ -460,6 +493,8 @@ export class ModalHost {
     } else if (this.currentName === null) {
       this.root.setVisible(false);
     }
+    this.panelHeight = 0;
+    this.onChange?.(false);
     cb?.();
   }
 
@@ -477,8 +512,9 @@ export function showToast(scene: Phaser.Scene, message: string, opts: { color?: 
   const color = opts.color ?? 'cream';
   const p = BUTTON_COLORS[color];
   const y = opts.y ?? 84;
-  const c = scene.add.container(640, -60).setDepth(3500);
-  const txt = scene.add.text(0, 0, message, textStyle(22, p.text === '#FFFFFF' ? COLORS.brown : p.text, { align: 'center' }));
+  const c = scene.add.container(640, y - 120).setDepth(3100);
+  const txt = scene.add.text(0, 0, message, textStyle(22, p.text === '#FFFFFF' ? COLORS.brown : p.text, { align: 'center', wordWrap: { width: 760 } }));
+  txt.setResolution(viewport.textResolution);
   txt.setOrigin(0.5);
   const w = Math.min(900, txt.width + (opts.icon ? 100 : 64));
   const g = scene.add.graphics();

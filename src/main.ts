@@ -1,4 +1,14 @@
 import Phaser from 'phaser';
+// Встроенный OFL-шрифт Nunito (кириллица + латиница, 4 насыщенности) — одинаковый вид на всех устройствах,
+// без сетевых запросов (важно для офлайна и площадок).
+import '@fontsource/nunito/cyrillic-400.css';
+import '@fontsource/nunito/cyrillic-700.css';
+import '@fontsource/nunito/cyrillic-800.css';
+import '@fontsource/nunito/cyrillic-900.css';
+import '@fontsource/nunito/latin-400.css';
+import '@fontsource/nunito/latin-700.css';
+import '@fontsource/nunito/latin-800.css';
+import '@fontsource/nunito/latin-900.css';
 import './style.css';
 import { BootScene } from './game/scenes/BootScene';
 import { MenuScene } from './game/scenes/MenuScene';
@@ -6,6 +16,7 @@ import { SalonScene } from './game/scenes/SalonScene';
 import { initPlatform, PlatformHooks, type PlatformInfo } from './game/systems/Storage';
 import { GameStore } from './game/systems/Save';
 import { audio } from './game/systems/AudioEngine';
+import { viewport, snapLayoutOnCanvas, type Layout } from './game/systems/Viewport';
 
 export interface GSDebug {
   game: Phaser.Game;
@@ -13,6 +24,7 @@ export interface GSDebug {
   platform: PlatformInfo;
   salon: SalonScene | null;
   errors: string[];
+  viewport: typeof viewport;
 }
 
 declare global {
@@ -35,7 +47,7 @@ async function start(): Promise<void> {
   // сброс дневной статистики при каждом запуске/перезагрузке страницы
   store.prepareDay();
 
-  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, errors: [] };
+  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, errors: [], viewport };
   window.__GS_DEBUG__ = debug;
   window.addEventListener('error', (e) => {
     debug.errors.push(String(e.message));
@@ -46,19 +58,22 @@ async function start(): Promise<void> {
     if (debug.errors.length > 12) debug.errors.shift();
   });
 
+  // ---- адаптивный холст: буфер = CSS × DPR (≤2560 px), камера сама вписывает мир ----
+  const { layout } = viewport.refresh();
+
   const config: Phaser.Types.Core.GameConfig = {
     type: Phaser.AUTO,
     parent: 'app',
-    width: 1280,
-    height: 720,
+    width: layout.canvasW,
+    height: layout.canvasH,
     backgroundColor: '#F7DCD3',
     banner: false,
     disableContextMenu: true,
     scale: {
-      mode: Phaser.Scale.FIT,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: 1280,
-      height: 720,
+      mode: Phaser.Scale.NONE,
+      width: layout.canvasW,
+      height: layout.canvasH,
+      autoCenter: Phaser.Scale.NO_CENTER,
       expandParent: false,
     },
     input: {
@@ -79,7 +94,38 @@ async function start(): Promise<void> {
   game.registry.set('platform', platform);
   game.registry.set('hooks', hooks);
 
-  // звук разрешается только после первого жеста пользователя
+  // ---- реакция на изменение размера окна / поворот / адресную строку ----
+  const sameLayout = (a: Layout, b: Layout): boolean =>
+    a.canvasW === b.canvasW && a.canvasH === b.canvasH && a.cssW === b.cssW && a.cssH === b.cssH && a.compact === b.compact;
+
+  let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  const applyResize = (): void => {
+    const prev = viewport.layout;
+    const next = viewport.refresh().layout;
+    if (sameLayout(prev, next)) return;
+    if (game.canvas) snapLayoutOnCanvas(game.canvas, game, next);
+    game.events.emit('layout-changed', next, prev);
+    // событие раскладки нужно активным сценам (у каждой свой EventEmitter)
+    for (const sc of game.scene.getScenes(true)) {
+      sc.events.emit('layout-changed', next, prev);
+    }
+  };
+  const scheduleResize = (): void => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = null;
+      applyResize();
+    }, 90);
+  };
+  window.addEventListener('resize', scheduleResize);
+  window.addEventListener('orientationchange', () => setTimeout(applyResize, 220));
+  window.visualViewport?.addEventListener('resize', scheduleResize);
+  document.addEventListener('fullscreenchange', scheduleResize);
+  window.addEventListener('pageshow', applyResize);
+  // первый кадр: гарантируем CSS-размеры холста
+  if (game.canvas) snapLayoutOnCanvas(game.canvas, game, layout);
+
+  // ---- звук разрешается только после первого жеста пользователя ----
   const unlock = (): void => {
     audio.unlock();
     audio.startAmbient();
@@ -91,15 +137,25 @@ async function start(): Promise<void> {
 
   hooks.ready();
 
-  // при закрытии/сворачивании страницы досохраняем прогресс
-  window.addEventListener('pagehide', () => {
-    void store.flush();
-  });
+  // ---- сворачивание вкладки / потеря фокуса: пауза и сохранение (требование площадок) ----
+  const emitApp = (ev: string): void => {
+    game.events.emit(ev);
+    for (const sc of game.scene.getScenes(true)) sc.events.emit(ev);
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       audio.stopAllLoops();
+      emitApp('app-hidden');
       void store.flush();
+    } else {
+      emitApp('app-visible');
     }
+  });
+  window.addEventListener('blur', () => {
+    emitApp('app-blur');
+  });
+  window.addEventListener('pagehide', () => {
+    void store.flush();
   });
 }
 

@@ -173,6 +173,8 @@ const CONFIGS: Record<FxKind, EmitterCfg> = {
 export class Fx {
   private emitters = new Map<FxKind, Phaser.GameObjects.Particles.ParticleEmitter>();
   private depth: number;
+  /** Глубина всплывающих надписей (опускается под модальные окна). */
+  private textDepth = 3610;
 
   constructor(
     private scene: Phaser.Scene,
@@ -183,6 +185,11 @@ export class Fx {
 
   private kindDepth(kind: FxKind): number {
     return this.depth + (kind === 'confetti' || kind === 'star' || kind === 'coin' || kind === 'sparkle' ? 40 : 0);
+  }
+
+  /** Всплывающие подписи можно опустить под открытое модальное окно. */
+  setTextDepth(depth: number): void {
+    this.textDepth = depth;
   }
 
   /** Частицы живут поверх HUD и модальных окон — чтобы конфетти и звёзды было видно всегда. */
@@ -261,7 +268,7 @@ export class Fx {
         strokeThickness: 7,
       })
       .setOrigin(0.5)
-      .setDepth(this.depth + 80);
+      .setDepth(this.textDepth);
     t.setScale(0.4);
     t.setAlpha(0);
     this.scene.tweens.add({ targets: t, scale: 1, alpha: 1, duration: 220, ease: 'Back.easeOut' });

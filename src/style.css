@@ -17,23 +17,31 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 30%, #fde6dd 0%, #f4c9c4 55%, #e9b3b8 100%);
+  background: #f4d3cc;
   color: var(--brown);
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
   user-select: none;
   touch-action: none;
   overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
 }
 
+/* Контейнер занимает динамический вьюпорт (учитывает адресную строку мобильного браузера) */
 #app {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+  background: #f4d3cc;
 }
 
-#game-canvas,
 #app canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
   display: block;
   touch-action: none;
   outline: none;

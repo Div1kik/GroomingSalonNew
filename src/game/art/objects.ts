@@ -480,14 +480,12 @@ export const LOGO: SvgDef = {
       <circle cx="482" cy="52" r="8" fill="#FFE08A" stroke="#E0A02A" stroke-width="3"/>
     </g>
     <!-- заголовок -->
-    <text x="410" y="180" text-anchor="middle" font-family="Nunito, Segoe UI, Arial Rounded MT Bold, Trebuchet MS, sans-serif" font-weight="900" font-size="82" fill="url(#title)" stroke="#FFFFFF" stroke-width="16" stroke-linejoin="round" paint-order="stroke" filter="url(#tsh)">Лапки и бантики</text>
     <!-- лента -->
     <g filter="url(#sh)">
       <path d="M70 240 L34 226 V286 L70 272 Z" fill="#E0698F"/>
       <path d="M750 240 L786 226 V286 L750 272 Z" fill="#E0698F"/>
       <rect x="62" y="224" width="696" height="64" rx="32" fill="url(#ribbon)" stroke="#D95A84" stroke-width="4"/>
-      <rect x="86" y="232" width="648" height="12" rx="6" fill="#FFFFFF" opacity="0.28"/>
-      <text x="410" y="267" text-anchor="middle" font-family="Nunito, Segoe UI, Arial Rounded MT Bold, Trebuchet MS, sans-serif" font-weight="800" font-size="30" letter-spacing="9" fill="#FFFAF7">ГРУМИНГ-САЛОН</text>
+      <rect x="86" y="232" width="648" height="12" rx="6" fill="#FFFFFF" opacity="0.28"/><!-- заголовок и подпись рисуются в MenuScene шрифтом Nunito -->
       ${heart(108, 256, 22, '#FFFFFF', 'opacity="0.9"')}
       ${heart(712, 256, 22, '#FFFFFF', 'opacity="0.9"')}
     </g>

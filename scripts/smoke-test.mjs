@@ -118,8 +118,10 @@ async function main() {
       return { x: r.left, y: r.top, width: r.width, height: r.height };
     });
   };
-  const gx = (x) => box.x + (x / 1280) * box.width;
-  const gy = (y) => box.y + (y / 720) * box.height;
+  const layout = () => page.evaluate(() => { const v = window.__GS_DEBUG__.viewport.layout; return { left: v.left, top: v.top, worldW: v.worldW, worldH: v.worldH }; });
+  const gx = async (x) => { const l = await layout(); return box.x + ((x - l.left) / l.worldW) * box.width; };
+  const gy = async (y) => { const l = await layout(); return box.y + ((y - l.top) / l.worldH) * box.height; };
+  const clickW = async (x, y) => { await page.mouse.click(await gx(x), await gy(y)); };
   const snap = () => page.evaluate(() => window.__GS_DEBUG__.salon?.getSnapshot() ?? null);
   const waitFor = async (pred, timeout = 15000, step = 80) => {
     const until = Date.now() + timeout;
@@ -150,18 +152,39 @@ async function main() {
 
   // ================= 2. Вход в игру и интро клиента =================
   console.log('\n[2] Старт игры и карточка клиента');
-  await page.mouse.click(gx(640), gy(392));
+  await clickW(640, 392);
   const salonReady = await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 15000 }).then(() => true).catch(() => false);
   check('Сцена салона запущена', salonReady);
   await refreshBox();
-  let s = await waitFor((x) => x.modal === 'intro', 8000);
-  check('Появилась карточка нового клиента', s?.modal === 'intro', `modal=${s?.modal}, pet=${s?.petId}`);
+  let s = await waitFor((x) => x.clientCardOpen === true, 12000);
+  check('Появилась карточка заказа (немодальная)', s?.clientCardOpen === true && s?.modalOpen === false, `card=${s?.clientCardOpen}, modal=${s?.modal}`);
   await sleep(350);
   await shot('02-intro-luna.png');
 
+  // окно заказа можно закрыть — игра при этом не останавливается
+  const clockBefore = s?.clock ?? 0;
+  await page.keyboard.press('Escape');
+  await sleep(800);
+  s = await snap();
+  check('Карточка заказа закрывается по Esc', s?.clientCardOpen === false && !s?.modalOpen, `card=${s?.clientCardOpen}`);
+  check('Время идёт с закрытой карточкой заказа', (s?.clock ?? 0) > clockBefore, `clock ${clockBefore.toFixed(1)}→${(s?.clock ?? 0).toFixed(1)}`);
+  // повторно открыть — кликом по карточке клиента слева (мировые 200, 500)
+  await clickW(200, 500);
+  s = await waitFor((x) => x.clientCardOpen === true, 3000);
+  check('Карточка заказа открывается снова по клику на карточку клиента', s?.clientCardOpen === true);
+  await sleep(300);
+  await shot('02b-intro-reopened.png');
+  // закрыть крестиком в окне заказа (мировые 938, 152)
+  await clickW(938, 152);
+  await sleep(500);
+  s = await snap();
+  check('Карточка заказа закрывается крестиком', s?.clientCardOpen === false);
+  await clickW(200, 500);
+  s = await waitFor((x) => x.clientCardOpen === true, 3000);
+
   await page.evaluate(() => window.__GS_DEBUG__.salon.setTimeScale(2.2));
   await page.keyboard.press('Enter');
-  s = await waitFor((x) => x.modal === null && x.stage === 'cut', 4000);
+  s = await waitFor((x) => x.stage === 'cut' && !x.modalOpen && !x.clientCardOpen, 5000);
   check('Стрижка началась после «Начать стрижку»', s?.stage === 'cut' && !s?.modalOpen);
 
   // ================= 3. Прохождение этапов реальным вводом =================
@@ -184,12 +207,12 @@ async function main() {
       }
       const px = 600 + (i % 3) * 36;
       const py = 350 + (i % 4) * 26;
-      await page.mouse.move(gx(px), gy(py));
+      await page.mouse.move(await gx(px), await gy(py));
       await page.mouse.down();
       for (let k = 0; k < 9; k++) {
         const tx = 590 + ((k + i) % 2) * 96;
         const ty = 330 + ((k * 2 + i) % 3) * 52;
-        await page.mouse.move(gx(tx), gy(ty), { steps: 3 });
+        await page.mouse.move(await gx(tx), await gy(ty), { steps: 3 });
         await sleep(55);
       }
       await page.mouse.up();
@@ -199,7 +222,7 @@ async function main() {
         console.log(`    📸 stage-${last.stage}.png`);
       }
       // погладить (сердечко)
-      await page.mouse.click(gx(842), gy(336));
+      await clickW(842, 336);
       await sleep(120);
       i++;
     }
@@ -243,8 +266,8 @@ async function main() {
   // ================= 4. Второй клиент: обычный фен =================
   console.log('\n[4] Второй клиент (Барсик) — ветка с обычным феном');
   await page.keyboard.press('Enter');
-  s = await waitFor((x) => x.modal === 'intro' && x.petId === 'barsik', 15000);
-  check('Второй клиент — Барсик (не любит воду)', s?.modal === 'intro' && s?.petId === 'barsik', `pet=${s?.petId}`);
+  s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'barsik', 15000);
+  check('Второй клиент — Барсик (не любит воду)', s?.clientCardOpen === true && s?.petId === 'barsik', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
   check('Счётчик обслуженных за день = 1', s?.servedToday === 1);
   await sleep(300);
   await shot('09-intro-barsik.png');
@@ -286,33 +309,42 @@ async function main() {
     await shot('09d-levelup.png');
     await page.keyboard.press('Enter');
   }
-  s = await waitFor((x) => x.modal === 'intro' && x.petId === 'mia', 15000);
+  s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'mia', 15000);
   if (!sawLevelUp && s?.level >= 2) {
     // окно уровня могло появиться и закрыться, пока мы снимали состояние — проверим по опыту
     sawLevelUp = true;
   }
   check('Повышение уровня (2 ур.) показано или достигнуто', sawLevelUp || (s?.level ?? 0) >= 2, `level=${s?.level}, xp=${s?.xp}`);
-  if (!sawLevelUp && s?.modal !== 'intro') {
+  if (!sawLevelUp && s?.clientCardOpen !== true) {
     await page.keyboard.press('Enter');
-    s = await waitFor((x) => x.modal === 'intro' && x.petId === 'mia', 15000);
+    s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'mia', 15000);
   }
-  check('Третий клиент — Мия (нетерпеливая)', s?.modal === 'intro' && s?.petId === 'mia', `pet=${s?.petId}, modal=${s?.modal}`);
+  check('Третий клиент — Мия (нетерпеливая)', s?.clientCardOpen === true && s?.petId === 'mia', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
   check('Счётчик обслуженных за день = 2', s?.servedToday === 2);
   await sleep(250);
   await page.keyboard.press('Enter');
-  await waitFor((x) => x.stage === 'cut' && !x.modalOpen, 5000);
+  await waitFor((x) => x.stage === 'cut' && !x.modalOpen && !x.clientCardOpen, 5000);
   await sleep(400);
 
   // ================= 5. Магазин улучшений =================
   console.log('\n[5] Магазин, задания, пауза');
-  await page.mouse.click(gx(968), gy(34));
+  // авто-пауза при потере фокуса окна (требование площадок)
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  s = await waitFor((x) => x.modal === 'pause', 3000);
+  check('Авто-пауза при потере фокуса', s?.modal === 'pause', `modal=${s?.modal}`);
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  s = await snap();
+  check('Игра продолжается после снятия паузы', s?.modal === null && s?.stage === 'cut', `modal=${s?.modal}, stage=${s?.stage}`);
+
+  await clickW(968, 34);
   s = await waitFor((x) => x.modal === 'shop', 3000);
   check('Магазин улучшений открылся', s?.modal === 'shop');
   await sleep(350);
   await shot('10-shop.png');
   const coinsBefore = s?.coins ?? 0;
   // первая карточка (Умная машинка, 80 монет): кнопка покупки
-  await page.mouse.click(gx(546), gy(187));
+  await clickW(546, 187);
   await sleep(450);
   const bought = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
@@ -324,15 +356,22 @@ async function main() {
   await page.keyboard.press('Escape');
   await sleep(350);
 
-  await page.mouse.click(gx(812), gy(34));
+  await clickW(812, 34);
   s = await waitFor((x) => x.modal === 'quests', 3000);
   check('Окно заданий и целей открылось', s?.modal === 'quests');
   await sleep(350);
   await shot('12-quests.png');
+  // окна магазина/заданий/паузы закрываются кликом по затемнению
+  await clickW(60, 300);
+  await sleep(500);
+  s = await snap();
+  check('Окно заданий закрывается кликом мимо', s?.modal === null && !s?.modalOpen, `modal=${s?.modal}`);
+  await clickW(812, 34);
+  await waitFor((x) => x.modal === 'quests', 3000);
   await page.keyboard.press('Escape');
-  await sleep(350);
+  await sleep(400);
 
-  await page.mouse.click(gx(1226), gy(34));
+  await clickW(1226, 34);
   s = await waitFor((x) => x.modal === 'pause', 3000);
   check('Пауза открылась', s?.modal === 'pause');
   await sleep(300);
@@ -342,11 +381,11 @@ async function main() {
 
   // ================= 6. Сохранение прогресса =================
   console.log('\n[6] Сохранение прогресса (перезагрузка страницы)');
-  await page.mouse.click(gx(1226), gy(34));
+  await clickW(1226, 34);
   const pauseAgain = await waitFor((x) => x.modal === 'pause', 3000);
   check('Пауза открывается повторно', pauseAgain?.modal === 'pause', `modal=${pauseAgain?.modal}`);
   await sleep(250);
-  await page.mouse.click(gx(640), gy(428));
+  await clickW(640, 428);
   let backToMenu = true;
   try {
     await page.waitForFunction(() => window.__GS_DEBUG__.game.scene.isActive('Menu'), null, { timeout: 8000 });
@@ -375,11 +414,11 @@ async function main() {
 
   // ================= 6b. Итоги дня и переход на новый день =================
   console.log('\n[6b] Итоги дня и новый день');
-  await page.mouse.click(gx(640), gy(392));
+  await clickW(640, 392);
   await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 15000 });
   await refreshBox();
-  s = await waitFor((x) => x.modal === 'intro', 15000);
-  check('Повторный вход в салон (день 1)', s?.modal === 'intro' && s?.day === 1, `day=${s?.day}, modal=${s?.modal}`);
+  s = await waitFor((x) => x.clientCardOpen === true, 15000);
+  check('Повторный вход в салон (день 1)', s?.clientCardOpen === true && s?.day === 1, `day=${s?.day}, card=${s?.clientCardOpen}`);
   await sleep(250);
   await page.keyboard.press('Enter');
   await waitFor((x) => x.stage === 'cut' && !x.modalOpen, 5000);
@@ -390,13 +429,50 @@ async function main() {
   await sleep(500);
   await shot('14b-day-summary.png');
   await page.keyboard.press('Enter');
-  s = await waitFor((x) => x.day === 2 && x.modal === 'intro', 15000);
-  check('Начался день 2 с новым клиентом', s?.day === 2 && s?.modal === 'intro' && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, modal=${s?.modal}`);
+  s = await waitFor((x) => x.day === 2 && x.clientCardOpen === true, 15000);
+  check('Начался день 2 с новым клиентом', s?.day === 2 && s?.clientCardOpen === true && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, card=${s?.clientCardOpen}`);
   const day2 = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
     return { questsDay: d.questsDay, served: d.servedToday, quests: d.quests.length, day: d.day };
   });
   check('Задания дня обновлены на день 2', day2.questsDay === 2 && day2.served === 0 && day2.quests === 3, JSON.stringify(day2));
+
+  // ================= 8. Адаптив: 1920×1080, 4:3, 20:9 =================
+  console.log('\n[8] Адаптив и масштабирование');
+  await page.keyboard.press('Enter');
+  await waitFor((x) => x.stage === 'cut' && !x.modalOpen && !x.clientCardOpen, 5000);
+  await sleep(300);
+  const layoutInfo = () => page.evaluate(() => {
+    const v = window.__GS_DEBUG__.viewport.layout;
+    const c = document.querySelector('canvas');
+    const r = c.getBoundingClientRect();
+    return { cssW: Math.round(r.width), cssH: Math.round(r.height), bufW: c.width, bufH: c.height, zoom: +v.zoom.toFixed(3), left: Math.round(v.left), right: Math.round(v.right), top: Math.round(v.top), bottom: Math.round(v.bottom), worldW: Math.round(v.worldW), worldH: Math.round(v.worldH), compact: v.compact, dpr: +v.dpr.toFixed(2) };
+  });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await sleep(1100);
+  await refreshBox();
+  let li = await layoutInfo();
+  check('1920×1080: буфер 1920×1080, zoom 1.5, виден весь мир 1280×720', li.bufW === 1920 && li.bufH === 1080 && li.cssW === 1920 && Math.abs(li.zoom - 1.5) < 0.01 && li.worldW === 1280 && li.worldH === 720, JSON.stringify(li));
+  await shot('17-layout-1920x1080.png');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await sleep(1100);
+  await refreshBox();
+  li = await layoutInfo();
+  check('1024×768 (4:3): без полей, вертикальный вылет (мир 1280×960)', li.bufW === 1024 && li.bufH === 768 && li.worldW === 1280 && li.worldH === 960 && li.top === -120 && li.bottom === 840, JSON.stringify(li));
+  const anchors = await page.evaluate(() => { const sc = window.__GS_DEBUG__.salon; const v = window.__GS_DEBUG__.viewport.layout; return { clipDx: Math.round(sc.clipRoot.x - (v.left + 16 + 157)), clipDy: Math.round(sc.clipRoot.y - (v.bottom - 10 - 150)), rightDx: Math.round(sc.topRightBox.x - (v.right - 8)), promptDx: Math.round(sc.promptRoot.x - 640), promptDy: Math.round(sc.promptRoot.y - (v.bottom - 8)), topDy: Math.round(sc.topLeftBox.y - (v.top + 34)) }; });
+  check('HUD привязан к краям видимой области', Math.abs(anchors.clipDx) <= 1 && Math.abs(anchors.clipDy) <= 1 && Math.abs(anchors.rightDx) <= 1 && anchors.promptDx === 0 && Math.abs(anchors.promptDy) <= 1 && Math.abs(anchors.topDy) <= 1, JSON.stringify(anchors));
+  await shot('18-layout-1024x768.png');
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await sleep(1100);
+  await refreshBox();
+  li = await layoutInfo();
+  check('1920×900 (20:9): без полей, боковой вылет (мир 1536×720)', li.bufW === 1920 && li.bufH === 900 && li.worldW === 1536 && li.worldH === 720 && li.left === -128 && li.right === 1408, JSON.stringify(li));
+  await shot('19-layout-20x9.png');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await sleep(1000);
+  await refreshBox();
+  li = await layoutInfo();
+  check('Возврат к 1280×720: прежняя раскладка', li.bufW === 1280 && li.bufH === 720 && li.worldW === 1280 && li.worldH === 720, JSON.stringify(li));
 
   // ================= 7. Мобильный ландшафт (touch) =================
   console.log('\n[7] Мобильный вид (844×390, touch)');
@@ -423,23 +499,32 @@ async function main() {
   const mobileLayout = await mpage.evaluate(() => {
     const c = document.querySelector('canvas');
     const r = c.getBoundingClientRect();
+    const v = window.__GS_DEBUG__.viewport.layout;
     return {
-      fitsW: r.left >= -1 && r.right <= window.innerWidth + 1,
-      fitsH: r.top >= -1 && r.bottom <= window.innerHeight + 1,
-      ratio: Math.abs(r.width / r.height - 1280 / 720) < 0.02,
+      coversW: Math.abs(r.width - window.innerWidth) <= 1 && Math.abs(r.left) <= 1,
+      coversH: Math.abs(r.height - window.innerHeight) <= 1 && Math.abs(r.top) <= 1,
+      buf: `${c.width}x${c.height}`,
+      bufHiDpi: c.width === Math.round(window.innerWidth * Math.min(window.devicePixelRatio, 2.5)) || c.width === 1688,
+      worldW: Math.round(v.worldW),
+      worldH: Math.round(v.worldH),
+      compact: v.compact,
       scrollX: document.documentElement.scrollWidth <= window.innerWidth + 1,
     };
   });
-  check('Канвас вписан в мобильный экран без искажений', mobileLayout.fitsW && mobileLayout.fitsH && mobileLayout.ratio && mobileLayout.scrollX, JSON.stringify(mobileLayout));
-  // тап по «Играть» на мобильном
+  check('Мобильный холст занимает весь экран (без полей) и учитывает DPR', mobileLayout.coversW && mobileLayout.coversH && mobileLayout.bufHiDpi && mobileLayout.worldW >= 1280 && mobileLayout.worldH >= 720 && mobileLayout.scrollX, JSON.stringify(mobileLayout));
+  check('На телефоне включён компактный крупный HUD', mobileLayout.compact === true, `compact=${mobileLayout.compact}`);
+  // тап по «Играть» на мобильном (координаты мира → страница через раскладку)
   const mbox = await mpage.evaluate(() => {
     const r = document.querySelector('canvas').getBoundingClientRect();
-    return { x: r.left, y: r.top, width: r.width, height: r.height };
+    return { x: r.left, y: r.top, width: r.width, height: r.height, v: window.__GS_DEBUG__.viewport.layout };
   });
-  await mpage.touchscreen.tap(mbox.x + (640 / 1280) * mbox.width, mbox.y + (392 / 720) * mbox.height);
+  await mpage.touchscreen.tap(
+    mbox.x + ((640 - mbox.v.left) / mbox.v.worldW) * mbox.width,
+    mbox.y + ((392 - mbox.v.top) / mbox.v.worldH) * mbox.height,
+  );
   const mSalon = await mpage.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 30000 }).then(() => true).catch(() => false);
   const mIntro = await mpage
-    .waitForFunction(() => window.__GS_DEBUG__.salon?.getSnapshot().modal === 'intro', null, { timeout: 40000 })
+    .waitForFunction(() => window.__GS_DEBUG__.salon?.getSnapshot().clientCardOpen === true, null, { timeout: 40000 })
     .then(() => true)
     .catch(() => false);
   check('На мобильном игра запускается и показывает клиента', mSalon && mIntro);

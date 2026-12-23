@@ -519,10 +519,10 @@ export function petSVG(id: PetId, fur: FurState, expr: Expression): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520"><defs>${petDefs(id)}</defs>${body}</svg>`;
 }
 
-/** Аватар (крупный портрет головы) 240×240 для карточек и меню. */
+/** Круглый аватар (портрет головы) 240×240 для карточек, окон и меню. */
 export function avatarSVG(id: PetId, expr: Expression = 'happy'): string {
   const body = petBody(id, 'trimmed', expr);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="118 42 284 284"><defs>${petDefs(id)}</defs><rect x="118" y="42" width="284" height="284" fill="#FFF4EC"/>${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="118 42 284 284"><defs>${petDefs(id)}<clipPath id="avClip"><circle cx="260" cy="188" r="138"/></clipPath></defs><circle cx="260" cy="188" r="140" fill="#FFECF2"/><g clip-path="url(#avClip)">${body}</g><circle cx="260" cy="188" r="136" fill="none" stroke="#F4A7BC" stroke-width="8"/></svg>`;
 }
 
 /* ============================ Наложения состояний ============================ */

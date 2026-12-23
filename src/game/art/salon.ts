@@ -456,13 +456,14 @@ function shelf(
     </g>`;
 }
 
-function lamp(x: number, p: Palette, colorA: string, colorB: string): string {
+function lamp(x: number, p: Palette, gradId: string, colorB: string, cordTop = 0): string {
   const glow = 0.35 + p.lampGlow * 0.6;
+  const y0 = Math.min(cordTop, 0);
   return `<g>
-    <path d="M${x} 0 V92" stroke="${p.woodDark}" stroke-width="4"/>
+    <path d="M${x} ${y0} V92" stroke="${p.woodDark}" stroke-width="4"/>
     <circle cx="${x}" cy="92" r="7" fill="${p.woodDark}"/>
     <ellipse cx="${x}" cy="150" rx="70" ry="46" fill="#FFE08A" opacity="${0.18 * glow}" filter="url(#bigSoft)"/>
-    <path d="M${x - 40} 134 C${x - 40} 104 ${x - 22} 92 ${x} 92 C${x + 22} 92 ${x + 40} 104 ${x + 40} 134 Z" fill="url(#lamp${x})" stroke="${colorB}" stroke-width="3"/>
+    <path d="M${x - 40} 134 C${x - 40} 104 ${x - 22} 92 ${x} 92 C${x + 22} 92 ${x + 40} 104 ${x + 40} 134 Z" fill="url(#${gradId})" stroke="${colorB}" stroke-width="3"/>
     <path d="M${x - 30} 112 C${x - 22} 102 ${x - 10} 98 ${x} 98" stroke="#FFFFFF" stroke-width="4" fill="none" opacity="0.55" stroke-linecap="round"/>
     <ellipse cx="${x}" cy="134" rx="40" ry="9" fill="${colorB}"/>
     <ellipse cx="${x}" cy="135" rx="30" ry="6" fill="#FFF3C4"/>
@@ -470,205 +471,30 @@ function lamp(x: number, p: Palette, colorA: string, colorB: string): string {
   </g>`;
 }
 
-/** Собирает SVG-фон салона для заданного времени суток. */
-export function salonBackground(theme: ThemeId): SvgDef {
-  const p = PALETTES[theme];
-  const defs = `
-    ${lin('wall', [
-      [0, p.wallTop],
-      [1, p.wallBot],
-    ])}
-    ${lin('floor', [
-      [0, p.floorB],
-      [0.45, p.floorA],
-      [1, p.floorB],
-    ])}
-    ${lin('woodGrad', [
-      [0, p.wood],
-      [1, p.woodDark],
-    ])}
-    ${lin('beamA', [
-      [0, p.beam, p.beamOp],
-      [1, p.beam, 0],
-    ])}
-    ${rad('floorLight', [
-      [0, p.beam, p.beamOp * 0.85],
-      [0.6, p.beam, p.beamOp * 0.3],
-      [1, p.beam, 0],
-    ])}
-    ${rad('vig', [
-      [0, p.vignette, 0],
-      [0.62, p.vignette, 0],
-      [1, p.vignette, p.vignetteOp],
-    ])}
-    ${lin('lamp420', [[0, '#FFDDB8'], [1, '#F6A0B4']])}
-    ${lin('lamp860', [
-      [0, '#C9F5E4'],
-      [1, '#7FD5B8'],
-    ])}
-    ${rad('emblem', [
-      [0, '#FFE3EC'],
-      [1, '#F7A5C0'],
-    ])}
-    ${dropShadow('sh', 4, 5, '#7a4a4a', 0.22)}
-    ${blurFilter('soft', 7)}
-    ${blurFilter('bigSoft', 18)}
-    <pattern id="wallDots" width="76" height="76" patternUnits="userSpaceOnUse" patternTransform="rotate(8)">
-      <circle cx="18" cy="20" r="3.2" fill="${p.pattern}" opacity="0.55"/>
-      <circle cx="56" cy="54" r="4.6" fill="${p.pattern}" opacity="0.35"/>
-      <circle cx="60" cy="16" r="1.8" fill="${p.pattern}" opacity="0.6"/>
-    </pattern>
-    <clipPath id="floorClip"><rect x="0" y="548" width="1280" height="172"/></clipPath>
-    <clipPath id="wallClip"><rect x="0" y="0" width="1280" height="376"/></clipPath>
-  `;
-
-  const winA = windowSvg('A', 56, 96, 228, 224, p, 0);
-  const winB = windowSvg('B', 996, 96, 228, 224, p, 1);
-
-  // перспективные доски пола
-  const seams: string[] = [];
-  for (const bx of [-260, -40, 180, 400, 620, 840, 1060, 1280, 1500, 1720]) {
-    const tx = 640 + (bx - 640) * 0.4;
-    seams.push(`<path d="M${bx} 720 L${tx} 548" stroke="${p.floorLine}" stroke-width="2.5" opacity="0.5"/>`);
-  }
-  const horizontals = [588, 624, 662, 700].map(
-    (yy) => `<path d="M0 ${yy} H1280" stroke="${p.floorLine}" stroke-width="2.5" opacity="0.45"/>`,
-  );
-
-  const body = `
-    <!-- стена -->
-    <rect x="0" y="0" width="1280" height="380" fill="url(#wall)"/>
-    <rect x="0" y="0" width="1280" height="372" fill="url(#wallDots)" clip-path="url(#wallClip)"/>
-    <rect x="0" y="0" width="1280" height="30" fill="#FFFFFF" opacity="0.14"/>
-
-    <!-- панели-вагонка -->
-    <rect x="0" y="380" width="1280" height="168" fill="${p.wainscot}"/>
-    <rect x="0" y="374" width="1280" height="12" rx="6" fill="${p.wainscotLight}" stroke="${p.wainscotLine}" stroke-width="2"/>
-    <g fill="${p.wainscotLight}" stroke="${p.wainscotLine}" stroke-width="4">
-      <rect x="24" y="406" width="268" height="116" rx="12"/>
-      <rect x="330" y="406" width="290" height="116" rx="12"/>
-      <rect x="660" y="406" width="290" height="116" rx="12"/>
-      <rect x="986" y="406" width="268" height="116" rx="12"/>
-    </g>
-    <g fill="none" stroke="${p.wainscotLine}" stroke-width="2" opacity="0.7">
-      <rect x="34" y="416" width="248" height="96" rx="8"/>
-      <rect x="340" y="416" width="270" height="96" rx="8"/>
-      <rect x="670" y="416" width="270" height="96" rx="8"/>
-      <rect x="996" y="416" width="248" height="96" rx="8"/>
-    </g>
-
-    <!-- окна -->
-    ${winA.body}
-    ${winB.body}
-
-    <!-- световые лучи -->
-    <g clip-path="url(#wallClip)" opacity="0.9">
-      <path d="M70 300 L290 130 L640 720 L210 720 Z" fill="url(#beamA)" opacity="0.55"/>
-      <path d="M1010 300 L1230 130 L1150 720 L800 720 Z" fill="url(#beamA)" opacity="0.4"/>
-    </g>
-
-    <!-- подвесные лампы -->
-    ${lamp(420, p, '#FFD6B0', '#F59BB0')}
-    ${lamp(860, p, '#D6F7EA', '#8FD9BE')}
-
-    <!-- эмблема салона -->
-    <g filter="url(#sh)">
-      <circle cx="640" cy="146" r="60" fill="url(#emblem)" stroke="#FFFFFF" stroke-width="6"/>
-      <circle cx="640" cy="146" r="47" fill="#FFF9F3" stroke="#F9C2D2" stroke-width="3"/>
-      ${paw(640, 142, 54, '#F58BAE')}
-      ${heart(590, 118, 20, '#FFC2D4')}
-      ${heart(692, 172, 16, '#FFC2D4')}
-      <g fill="#FFE08A"><path d="M596 166 l2.4 5 5.4 .8 -4 3.8 .9 5.4 -4.7 -2.5 -4.7 2.5 .9 -5.4 -4 -3.8 5.4 -.8z"/><path d="M690 112 l2 4 4.2 .6 -3 2.9 .7 4.2 -3.9 -2 -3.9 2 .7 -4.2 -3 -2.9 4.2 -.6z"/></g>
-    </g>
-    <!-- листочки у эмблемы -->
-    <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
-      <ellipse cx="566" cy="150" rx="14" ry="8" transform="rotate(-28 566 150)"/>
-      <ellipse cx="714" cy="138" rx="14" ry="8" transform="rotate(28 714 138)"/>
-      <ellipse cx="574" cy="168" rx="11" ry="6.5" transform="rotate(18 574 168)"/>
-      <ellipse cx="706" cy="162" rx="11" ry="6.5" transform="rotate(-18 706 162)"/>
-    </g>
-
-    <!-- полки -->
-    ${shelf(330, 262, 226, p, 0)}
-    ${shelf(724, 262, 226, p, 1)}
-
-    <!-- растения в правом углу -->
-    ${plant(1090, 632, 1, p)}
-    <!-- пуфик с подушкой и корзинка -->
-    <g filter="url(#sh)">
-      <ellipse cx="1196" cy="626" rx="62" ry="16" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
-      <path d="M1140 592 C1140 566 1252 566 1252 592 L1248 622 C1244 640 1148 640 1144 622 Z" fill="url(#pouf)" stroke="#D98BA0" stroke-width="3"/>
-      <ellipse cx="1196" cy="588" rx="56" ry="20" fill="#FFE3EC" stroke="#D98BA0" stroke-width="3"/>
-      <path d="M1160 586 C1168 574 1224 574 1232 586 C1224 598 1168 598 1160 586 Z" fill="#FFF8F2" stroke="#F3B7C8" stroke-width="2.5"/>
-      <path d="M1172 586 h48" stroke="#F3B7C8" stroke-width="2.5" stroke-dasharray="5 5"/>
-      <circle cx="1196" cy="586" r="5" fill="#F58BAE"/>
-    </g>
-
-    <!-- цоколь и пол -->
-    <rect x="0" y="540" width="1280" height="20" fill="${p.baseboard}"/>
-    <rect x="0" y="540" width="1280" height="5" fill="#FFFFFF" opacity="0.6"/>
-    <rect x="0" y="557" width="1280" height="6" fill="#5A3A4A" opacity="0.12"/>
-    <rect x="0" y="560" width="1280" height="160" fill="url(#floor)"/>
-    <g clip-path="url(#floorClip)">${seams.join('')}${horizontals.join('')}</g>
-    <rect x="0" y="560" width="1280" height="22" fill="#5A3A4A" opacity="0.1"/>
-    <!-- блики света на полу -->
-    <ellipse cx="330" cy="640" rx="250" ry="70" fill="url(#floorLight)" opacity="0.9"/>
-    <ellipse cx="1030" cy="640" rx="230" ry="64" fill="url(#floorLight)" opacity="0.7"/>
-
-    <!-- ковёр в центре -->
-    <g>
-      <ellipse cx="640" cy="650" rx="312" ry="56" fill="#5A3A4A" opacity="0.13" filter="url(#soft)"/>
-      <ellipse cx="640" cy="644" rx="304" ry="54" fill="${p.rugB}" stroke="${p.baseboard}" stroke-width="5"/>
-      <ellipse cx="640" cy="644" rx="262" ry="44" fill="${p.rugA}"/>
-      <ellipse cx="640" cy="644" rx="222" ry="35" fill="none" stroke="${p.rugB}" stroke-width="4" stroke-dasharray="12 10"/>
-      <ellipse cx="640" cy="644" rx="150" ry="24" fill="${p.rugB}" opacity="0.55"/>
-      ${paw(640, 645, 40, '#FFFFFF', 'opacity="0.55"')}
-      <g fill="#FFFFFF" opacity="0.45">
-        <circle cx="430" cy="620" r="5"/><circle cx="850" cy="620" r="5"/><circle cx="640" cy="590" r="5"/><circle cx="640" cy="698" r="5"/>
-      </g>
-    </g>
-
-    <!-- виньетка -->
-    <rect x="0" y="0" width="1280" height="720" fill="url(#vig)"/>
-    ${p.night ? `<rect x="0" y="0" width="1280" height="720" fill="#1A2258" opacity="0.12"/>` : ''}
-  `;
-
-  const extraDefs = lin('pouf', [
-    [0, '#FFD6E1'],
-    [1, '#F4A3BC'],
-  ]);
-
-  return {
-    key: `bg_${theme}`,
-    svg: svgDoc(1280, 720, body, defs + extraDefs),
-    w: 1280,
-    h: 720,
-  };
-}
-
-
 /* =========================================================================
- *  Декоративные слои за улучшение «Уютный интерьер» (уровни 1..3)
+ *  Декор за улучшение «Уютный интерьер» (уровни 1..3) — встраивается прямо в фон
  * ========================================================================= */
 
-export function decorLayer(level: 1 | 2 | 3): SvgDef {
-  const fairy = `
+function decorFairy(): string {
+  return `
     <g>
       <path d="M330 74 Q 470 128 640 96 Q 810 128 950 74" stroke="#C9A07E" stroke-width="3" fill="none"/>
       <g>
-        ${[
-          [360, 85, '#FF9EBC'],
-          [410, 98, '#FFD35C'],
-          [462, 105, '#8FDCC4'],
-          [516, 107, '#B9A7E8'],
-          [572, 103, '#FF9EBC'],
-          [640, 98, '#FFD35C'],
-          [706, 103, '#8FDCC4'],
-          [762, 107, '#FF9EBC'],
-          [818, 105, '#FFD35C'],
-          [868, 98, '#B9A7E8'],
-          [920, 85, '#8FDCC4'],
-        ]
+        ${(
+          [
+            [360, 85, '#FF9EBC'],
+            [410, 98, '#FFD35C'],
+            [462, 105, '#8FDCC4'],
+            [516, 107, '#B9A7E8'],
+            [572, 103, '#FF9EBC'],
+            [640, 98, '#FFD35C'],
+            [706, 103, '#8FDCC4'],
+            [762, 107, '#FF9EBC'],
+            [818, 105, '#FFD35C'],
+            [868, 98, '#B9A7E8'],
+            [920, 85, '#8FDCC4'],
+          ] as Array<[number, number, string]>
+        )
           .map(
             ([bx, by, c], i) =>
               `<g transform="translate(${bx} ${by})"><circle r="17" fill="${c}" opacity="0.28" filter="url(#soft)"/><rect x="${i % 2 === 0 ? -5 : -6}" y="-8" width="${i % 2 === 0 ? 10 : 12}" height="14" rx="5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/><ellipse cx="-1.5" cy="-4" rx="2.4" ry="1.6" fill="#FFFFFF" opacity="0.8"/></g>`,
@@ -676,8 +502,10 @@ export function decorLayer(level: 1 | 2 | 3): SvgDef {
           .join('')}
       </g>
     </g>`;
+}
 
-  const frames = `
+function decorFrames(): string {
+  return `
     <g filter="url(#sh)">
       ${(
         [
@@ -702,8 +530,10 @@ export function decorLayer(level: 1 | 2 | 3): SvgDef {
         )
         .join('')}
     </g>`;
+}
 
-  const hangingPlants = `
+function decorHangingPlants(): string {
+  return `
     <g>
       <path d="M350 0 V70" stroke="#B98E76" stroke-width="3"/>
       <g transform="translate(350 70)">
@@ -736,8 +566,10 @@ export function decorLayer(level: 1 | 2 | 3): SvgDef {
         </g>
       </g>
     </g>`;
+}
 
-  const bunting = `
+function decorBunting(): string {
+  return `
     <g>
       <path d="M300 66 Q 460 116 640 84 Q 820 116 980 66" stroke="#C9A07E" stroke-width="3" fill="none"/>
       ${(
@@ -762,7 +594,6 @@ export function decorLayer(level: 1 | 2 | 3): SvgDef {
         .join('')}
     </g>
     <g>
-      <!-- вазоны с цветами у эмблемы -->
       ${[556, 724]
         .map(
           (vx) => `
@@ -775,8 +606,10 @@ export function decorLayer(level: 1 | 2 | 3): SvgDef {
         )
         .join('')}
     </g>`;
+}
 
-  const trophyShelf = `
+function decorTrophyShelf(): string {
+  return `
     <g transform="translate(770 330)">
       <rect x="0" y="0" width="150" height="12" rx="6" fill="#F1C9A3" stroke="#C99469" stroke-width="2.5"/>
       <path d="M16 12 l0 18 l16 -18 Z" fill="#C99469"/><path d="M134 12 l0 18 l-16 -18 Z" fill="#C99469"/>
@@ -791,12 +624,265 @@ export function decorLayer(level: 1 | 2 | 3): SvgDef {
         <circle cx="0" cy="-20" r="6" fill="#FFF3C4" opacity="0.9"/>
       </g>
     </g>`;
+}
 
-  let body = '';
-  if (level >= 1) body += fairy;
-  if (level >= 2) body += frames + hangingPlants;
-  if (level >= 3) body += bunting + trophyShelf;
+export interface BgView {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
 
-  const defs = `${blurFilter('soft', 5)}${dropShadow('sh', 3, 4, '#7a4a4a', 0.2)}`;
-  return { key: `decor_${level}`, svg: svgDoc(1280, 720, body, defs), w: 1280, h: 720 };
+export interface SalonBgOptions {
+  theme: ThemeId;
+  /** Уровень улучшения «Уютный интерьер» (0..3). */
+  decor: number;
+  view: BgView;
+  /** Пикселей растра на одну мировую единицу (≈ zoom камеры). */
+  px: number;
+}
+
+/**
+ * Адаптивный фон салона: строится под видимую область view (безопасная зона
+ * 1280×720 + вылет), растеризуется сразу в разрешении экрана (px на единицу).
+ * Включает в себя декор интерьера, поэтому в памяти живёт одна текстура фона.
+ */
+export function salonBackgroundView(o: SalonBgOptions): SvgDef {
+  const p = PALETTES[o.theme];
+  const v = o.view;
+  const W = v.right - v.left;
+  const H = v.bottom - v.top;
+  const outW = Math.max(640, Math.round(W * o.px));
+  const outH = Math.max(360, Math.round(H * o.px));
+  const key = `bgv_${o.theme}_${o.decor}_${outW}x${outH}`;
+
+  // ---- окна: два основных + дополнительные в боковом вылете ----
+  const wins: Array<{ id: string; x: number; variant: 0 | 1 }> = [
+    { id: 'A', x: 56, variant: 0 },
+    { id: 'B', x: 996, variant: 1 },
+  ];
+  let li = 1;
+  for (let x = -292; x + 228 > v.left - 10; x -= 316) {
+    const variant: 0 | 1 = li % 2 === 0 ? 0 : 1;
+    wins.push({ id: `L${li}`, x, variant });
+    li++;
+  }
+  let ri = 1;
+  for (let x = 1310; x < v.right + 10; x += 316) {
+    const variant: 0 | 1 = ri % 2 === 0 ? 1 : 0;
+    wins.push({ id: `R${ri}`, x, variant });
+    ri++;
+  }
+
+  let winDefs = '';
+  let winBodies = '';
+  for (const w of wins) {
+    const built = windowSvg(w.id, w.x, 96, 228, 224, p, w.variant);
+    winDefs += built.defs;
+    winBodies += built.body;
+  }
+
+  // ---- боковой вылет: дополнительные полки / растения / лампы ----
+  let bleed = '';
+  let bi = 0;
+  for (let sx = -330; sx > v.left - 80; sx -= 330) {
+    bleed += lamp(sx, p, bi % 2 === 0 ? 'lampPink' : 'lampMint', bi % 2 === 0 ? '#E58AA8' : '#5BB79B', Math.min(v.top, 0));
+    if (bi % 2 === 0) bleed += shelf(sx - 113, 262, 226, p, 0);
+    else bleed += plant(sx, 632, 1.02, p);
+    bi++;
+  }
+  const leftBleedEnd = bi;
+  for (let sx = 1310; sx < v.right + 80; sx += 330) {
+    const k = bi - leftBleedEnd;
+    bleed += lamp(sx, p, k % 2 === 0 ? 'lampMint' : 'lampPink', k % 2 === 0 ? '#5BB79B' : '#E58AA8', Math.min(v.top, 0));
+    if (k % 2 === 0) bleed += shelf(sx - 113, 262, 226, p, 1);
+    else bleed += plant(sx, 632, 1.02, p, -1);
+    bi++;
+  }
+
+  const defs = `
+    ${lin('wall', [
+      [0, p.wallTop],
+      [1, p.wallBot],
+    ])}
+    ${lin('floor', [
+      [0, p.floorB],
+      [0.45, p.floorA],
+      [1, p.floorB],
+    ])}
+    ${lin('woodGrad', [
+      [0, p.wood],
+      [1, p.woodDark],
+    ])}
+    ${lin('beamA', [
+      [0, p.beam, p.beamOp],
+      [1, p.beam, 0],
+    ])}
+    ${rad('floorLight', [
+      [0, p.beam, p.beamOp * 0.85],
+      [0.6, p.beam, p.beamOp * 0.3],
+      [1, p.beam, 0],
+    ])}
+    ${rad('vig', [
+      [0, p.vignette, 0],
+      [0.62, p.vignette, 0],
+      [1, p.vignette, p.vignetteOp],
+    ])}
+    ${lin('lamp420', [
+      [0, '#FFDDB8'],
+      [1, '#F6A0B4'],
+    ])}
+    ${lin('lamp860', [
+      [0, '#D6F7EA'],
+      [1, '#8FD9BE'],
+    ])}
+    ${lin('lampPink', [
+      [0, '#FFDDB8'],
+      [1, '#F6A0B4'],
+    ])}
+    ${lin('lampMint', [
+      [0, '#D6F7EA'],
+      [1, '#8FD9BE'],
+    ])}
+    ${rad('emblem', [
+      [0, '#FFE3EC'],
+      [1, '#F7A5C0'],
+    ])}
+    ${lin('pouf', [
+      [0, '#FFD6E1'],
+      [1, '#F4A3BC'],
+    ])}
+    ${dropShadow('sh', 4, 5, '#7a4a4a', 0.22)}
+    ${blurFilter('soft', 7)}
+    ${blurFilter('bigSoft', 18)}
+    <pattern id="wallDots" width="76" height="76" patternUnits="userSpaceOnUse" patternTransform="rotate(8)">
+      <circle cx="18" cy="20" r="3.2" fill="${p.pattern}" opacity="0.55"/>
+      <circle cx="56" cy="54" r="4.6" fill="${p.pattern}" opacity="0.35"/>
+      <circle cx="60" cy="16" r="1.8" fill="${p.pattern}" opacity="0.6"/>
+    </pattern>
+    <clipPath id="floorClip"><rect x="${v.left}" y="548" width="${W}" height="${Math.max(10, v.bottom - 548 + 40)}"/></clipPath>
+    <clipPath id="wallClip"><rect x="${v.left}" y="${v.top}" width="${W}" height="${Math.max(10, 376 - v.top)}"/></clipPath>
+    ${winDefs}
+  `;
+
+  // ---- пол: доски с перспективой на всю видимую ширину/глубину ----
+  const seams: string[] = [];
+  const seamStart = Math.floor((v.left - 500) / 220) * 220;
+  for (let bx = seamStart; bx <= v.right + 440; bx += 220) {
+    const tx = 640 + (bx - 640) * 0.4;
+    seams.push(`<path d="M${bx} ${Math.max(720, v.bottom + 60)} L${tx} 548" stroke="${p.floorLine}" stroke-width="2.5" opacity="0.5"/>`);
+  }
+  const horizontals: string[] = [];
+  for (let yy = 588; yy <= Math.max(720, v.bottom + 60); yy += 38) {
+    horizontals.push(`<path d="M${v.left} ${yy} H${v.right}" stroke="${p.floorLine}" stroke-width="2.5" opacity="0.45"/>`);
+  }
+
+  // ---- панели-вагонка на всю ширину ----
+  const panelsOuter: string[] = [];
+  const panelsInner: string[] = [];
+  const firstPanel = Math.floor(v.left / 336) * 336 + 24;
+  for (let px = firstPanel; px < v.right; px += 336) {
+    panelsOuter.push(`<rect x="${px}" y="406" width="290" height="116" rx="12"/>`);
+    panelsInner.push(`<rect x="${px + 10}" y="416" width="270" height="96" rx="8"/>`);
+  }
+
+  const beamY = 300;
+  const beamBottom = Math.max(720, v.bottom + 40);
+  const body = `
+    <!-- стена -->
+    <rect x="${v.left}" y="${v.top - 20}" width="${W}" height="${420 - v.top}" fill="url(#wall)"/>
+    <rect x="${v.left}" y="${v.top}" width="${W}" height="${Math.max(10, 372 - v.top)}" fill="url(#wallDots)" clip-path="url(#wallClip)"/>
+    <rect x="${v.left}" y="${v.top}" width="${W}" height="30" fill="#FFFFFF" opacity="0.14"/>
+    <!-- потолочный карниз -->
+    <rect x="${v.left}" y="-14" width="${W}" height="14" fill="${p.wainscotLight}" opacity="0.85"/>
+    <rect x="${v.left}" y="-2" width="${W}" height="6" fill="${p.wainscotLine}" opacity="0.55"/>
+
+    <!-- панели-вагонка -->
+    <rect x="${v.left}" y="380" width="${W}" height="170" fill="${p.wainscot}"/>
+    <rect x="${v.left}" y="374" width="${W}" height="12" fill="${p.wainscotLight}" stroke="${p.wainscotLine}" stroke-width="2"/>
+    <g fill="${p.wainscotLight}" stroke="${p.wainscotLine}" stroke-width="4">${panelsOuter.join('')}</g>
+    <g fill="none" stroke="${p.wainscotLine}" stroke-width="2" opacity="0.7">${panelsInner.join('')}</g>
+
+    <!-- окна (основные + в боковом вылете) -->
+    ${winBodies}
+
+    <!-- световые лучи -->
+    <g clip-path="url(#wallClip)" opacity="0.9">
+      <path d="M70 ${beamY} L290 130 L640 ${beamBottom} L210 ${beamBottom} Z" fill="url(#beamA)" opacity="0.55"/>
+      <path d="M1010 ${beamY} L1230 130 L1150 ${beamBottom} L800 ${beamBottom} Z" fill="url(#beamA)" opacity="0.4"/>
+    </g>
+
+    <!-- подвесные лампы -->
+    ${lamp(420, p, 'lamp420', '#F6A0B4', Math.min(v.top, 0))}
+    ${lamp(860, p, 'lamp860', '#8FD9BE', Math.min(v.top, 0))}
+
+    <!-- эмблема салона -->
+    <g filter="url(#sh)">
+      <circle cx="640" cy="146" r="60" fill="url(#emblem)" stroke="#FFFFFF" stroke-width="6"/>
+      <circle cx="640" cy="146" r="47" fill="#FFF9F3" stroke="#F9C2D2" stroke-width="3"/>
+      ${paw(640, 142, 54, '#F58BAE')}
+      ${heart(590, 118, 20, '#FFC2D4')}
+      ${heart(692, 172, 16, '#FFC2D4')}
+      <g fill="#FFE08A"><path d="M596 166 l2.4 5 5.4 .8 -4 3.8 .9 5.4 -4.7 -2.5 -4.7 2.5 .9 -5.4 -4 -3.8 5.4 -.8z"/><path d="M690 112 l2 4 4.2 .6 -3 2.9 .7 4.2 -3.9 -2 -3.9 2 .7 -4.2 -3 -2.9 4.2 -.6z"/></g>
+    </g>
+    <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
+      <ellipse cx="566" cy="150" rx="14" ry="8" transform="rotate(-28 566 150)"/>
+      <ellipse cx="714" cy="138" rx="14" ry="8" transform="rotate(28 714 138)"/>
+      <ellipse cx="574" cy="168" rx="11" ry="6.5" transform="rotate(18 574 168)"/>
+      <ellipse cx="706" cy="162" rx="11" ry="6.5" transform="rotate(-18 706 162)"/>
+    </g>
+
+    <!-- полки -->
+    ${shelf(330, 262, 226, p, 0)}
+    ${shelf(724, 262, 226, p, 1)}
+
+    <!-- декор за «Уютный интерьер» -->
+    ${o.decor >= 1 ? decorFairy() : ''}
+    ${o.decor >= 2 ? decorFrames() + decorHangingPlants() : ''}
+    ${o.decor >= 3 ? decorBunting() + decorTrophyShelf() : ''}
+
+    <!-- растение и пуфик в правом углу -->
+    ${plant(1090, 632, 1, p)}
+    <g filter="url(#sh)">
+      <ellipse cx="1196" cy="626" rx="62" ry="16" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
+      <path d="M1140 592 C1140 566 1252 566 1252 592 L1248 622 C1244 640 1148 640 1144 622 Z" fill="url(#pouf)" stroke="#D98BA0" stroke-width="3"/>
+      <ellipse cx="1196" cy="588" rx="56" ry="20" fill="#FFE3EC" stroke="#D98BA0" stroke-width="3"/>
+      <path d="M1160 586 C1168 574 1224 574 1232 586 C1224 598 1168 598 1160 586 Z" fill="#FFF8F2" stroke="#F3B7C8" stroke-width="2.5"/>
+      <path d="M1172 586 h48" stroke="#F3B7C8" stroke-width="2.5" stroke-dasharray="5 5"/>
+      <circle cx="1196" cy="586" r="5" fill="#F58BAE"/>
+    </g>
+
+    <!-- элементы бокового вылета -->
+    ${bleed}
+
+    <!-- цоколь и пол -->
+    <rect x="${v.left}" y="540" width="${W}" height="20" fill="${p.baseboard}"/>
+    <rect x="${v.left}" y="540" width="${W}" height="5" fill="#FFFFFF" opacity="0.6"/>
+    <rect x="${v.left}" y="557" width="${W}" height="6" fill="#5A3A4A" opacity="0.12"/>
+    <rect x="${v.left}" y="560" width="${W}" height="${Math.max(10, v.bottom - 560 + 40)}" fill="url(#floor)"/>
+    <g clip-path="url(#floorClip)">${seams.join('')}${horizontals.join('')}</g>
+    <rect x="${v.left}" y="560" width="${W}" height="22" fill="#5A3A4A" opacity="0.1"/>
+    <ellipse cx="330" cy="640" rx="250" ry="70" fill="url(#floorLight)" opacity="0.9"/>
+    <ellipse cx="1030" cy="640" rx="230" ry="64" fill="url(#floorLight)" opacity="0.7"/>
+
+    <!-- ковёр в центре -->
+    <g>
+      <ellipse cx="640" cy="650" rx="312" ry="56" fill="#5A3A4A" opacity="0.13" filter="url(#soft)"/>
+      <ellipse cx="640" cy="644" rx="304" ry="54" fill="${p.rugB}" stroke="${p.baseboard}" stroke-width="5"/>
+      <ellipse cx="640" cy="644" rx="262" ry="44" fill="${p.rugA}"/>
+      <ellipse cx="640" cy="644" rx="222" ry="35" fill="none" stroke="${p.rugB}" stroke-width="4" stroke-dasharray="12 10"/>
+      <ellipse cx="640" cy="644" rx="150" ry="24" fill="${p.rugB}" opacity="0.55"/>
+      ${paw(640, 645, 40, '#FFFFFF', 'opacity="0.55"')}
+      <g fill="#FFFFFF" opacity="0.45">
+        <circle cx="430" cy="620" r="5"/><circle cx="850" cy="620" r="5"/><circle cx="640" cy="590" r="5"/><circle cx="640" cy="698" r="5"/>
+      </g>
+    </g>
+
+    <!-- виньетка на всю видимую область -->
+    <rect x="${v.left}" y="${v.top}" width="${W}" height="${H}" fill="url(#vig)"/>
+    ${p.night ? `<rect x="${v.left}" y="${v.top}" width="${W}" height="${H}" fill="#1A2258" opacity="0.12"/>` : ''}
+  `;
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="${v.left} ${v.top} ${W} ${H}"><defs>${defs}</defs>${body}</svg>`;
+  return { key, svg, w: outW, h: outH };
 }

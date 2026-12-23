@@ -37,6 +37,8 @@ export interface SaveData {
     dryerUses: number;
     perfectDays: number;
     daysPlayed: number;
+    /** Лучшая выручка за день — основа будущей таблицы лидеров. */
+    bestDayCoins: number;
   };
 }
 
@@ -73,6 +75,7 @@ export function createDefaultSave(muted = false): SaveData {
       dryerUses: 0,
       perfectDays: 0,
       daysPlayed: 0,
+      bestDayCoins: 0,
     },
   };
 }

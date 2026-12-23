@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { petKey } from '../art';
+import { petKey, PET_DESIGN_SIZE } from '../art';
 import type { PetId, Expression, FurState } from '../types';
 
 export const PET_SCALE = 0.62;
@@ -41,10 +41,13 @@ export class PetActor {
     this.root.add(this.inner);
 
     const originY = FEET_LOCAL / 520;
-    this.sprite = scene.add.image(0, 0, petKey(petId, this.fur, this.expr)).setOrigin(0.5, originY);
-    this.wetImg = scene.add.image(0, 0, 'ov_wet').setOrigin(0.5, originY).setAlpha(0);
-    this.dirtImg = scene.add.image(0, 0, 'ov_dirt').setOrigin(0.5, originY).setAlpha(1);
-    this.foamImg = scene.add.image(0, 0, 'ov_foam').setOrigin(0.5, originY).setAlpha(0);
+    // текстуры питомцев генерируются в 1.25× (650 px) — нормализуем к дизайновым 520
+    const DS = PET_DESIGN_SIZE;
+    const firstKey = petKey(petId, this.fur, this.expr);
+    this.sprite = scene.add.image(0, 0, scene.textures.exists(firstKey) ? firstKey : '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS);
+    this.wetImg = scene.add.image(0, 0, 'ov_wet').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
+    this.dirtImg = scene.add.image(0, 0, 'ov_dirt').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(1);
+    this.foamImg = scene.add.image(0, 0, 'ov_foam').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
     this.inner.add([this.sprite, this.wetImg, this.dirtImg, this.foamImg]);
     this.root.setScale(PET_SCALE);
 
@@ -71,13 +74,19 @@ export class PetActor {
     return this.happyFlash > 0 ? 'happy' : this.expr;
   }
 
+  /** Отцепляет спрайт от текущих текстур, чтобы их можно было безопасно выгрузить из памяти. */
+  prepareSwitch(): void {
+    this.sprite.setTexture('__WHITE');
+    this.sprite.setDisplaySize(PET_DESIGN_SIZE, PET_DESIGN_SIZE);
+  }
+
   setPet(petId: PetId): void {
     this.petId = petId;
     this.fur = 'shaggy';
     this.expr = 'normal';
     this.happyFlash = 0;
     this.stopShiver();
-    this.sprite.setTexture(petKey(petId, this.fur, this.expr));
+    this.setSpriteTexture(petKey(petId, this.fur, this.expr));
     this.dirtImg.setAlpha(1);
     this.wetImg.setAlpha(0);
     this.foamImg.setAlpha(0);
@@ -142,7 +151,13 @@ export class PetActor {
   }
 
   private refreshTexture(): void {
-    this.sprite.setTexture(petKey(this.petId, this.fur, this.currentExpression));
+    this.setSpriteTexture(petKey(this.petId, this.fur, this.currentExpression));
+  }
+
+  /** Меняет текстуру и возвращает дизайновый размер (иначе setTexture сбросит масштаб). */
+  private setSpriteTexture(key: string): void {
+    this.sprite.setTexture(key);
+    this.sprite.setDisplaySize(PET_DESIGN_SIZE, PET_DESIGN_SIZE);
   }
 
   private squash(scale = 0.94): void {

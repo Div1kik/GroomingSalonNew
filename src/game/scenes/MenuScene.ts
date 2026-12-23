@@ -1,15 +1,37 @@
 import Phaser from 'phaser';
+import { ensurePetTextures, salonBackgroundView, addSvgTexture } from '../art';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
-import { addText, COLORS, drawPanel, iconButton, ModalHost, UIButton } from '../ui/widgets';
+import { applyCamera, viewport, type Layout } from '../systems/Viewport';
+import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, UIButton } from '../ui/widgets';
 import { openHowToModal } from '../ui/infoModals';
 
-/** Главное меню: логотип, кнопки, краткая статистика, зовущие питомцы. */
+/** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
   private store!: GameStore;
   private modal!: ModalHost;
   private soundBtn!: Phaser.GameObjects.Container;
   private starting = false;
+  private built = false;
+
+  private bgImg: Phaser.GameObjects.Image | null = null;
+  private bgKey = '';
+  private bgToken = 0;
+  private gamePromise: Promise<void> | null = null;
+
+  private logo!: Phaser.GameObjects.Image;
+  private logoTitle!: Phaser.GameObjects.Text;
+  private logoRibbon!: Phaser.GameObjects.Text;
+  private plate!: Phaser.GameObjects.Graphics;
+  private statsCard!: Phaser.GameObjects.Container;
+  private luna!: Phaser.GameObjects.Image;
+  private mia!: Phaser.GameObjects.Image;
+  private sparkles: Phaser.GameObjects.Image[] = [];
+  private footer!: Phaser.GameObjects.Text;
+  private playBtn!: UIButton;
+  private howBtn!: UIButton;
+  private resetBtn!: UIButton;
+  private playPulse: Phaser.Tweens.Tween | null = null;
 
   constructor() {
     super('Menu');
@@ -18,84 +40,168 @@ export class MenuScene extends Phaser.Scene {
   create(): void {
     this.store = this.registry.get('store') as GameStore;
     this.starting = false;
+    this.built = false;
+    this.bgImg = null;
+    this.bgKey = '';
+    this.gamePromise = null;
+    this.sparkles = [];
     this.modal = new ModalHost(this);
-    const s = this.store.data;
+    this.cameras.main.setBackgroundColor('#F6DAD2');
+    applyCamera(this.cameras.main);
+    this.cameras.main.fadeIn(340, 255, 236, 226);
 
-    // фон салона с медленным «дыханием» камеры
-    const bg = this.add.image(640, 360, 'bg_day').setDepth(0);
-    this.tweens.add({ targets: bg, scale: 1.06, duration: 16000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    this.add.rectangle(640, 360, 1280, 720, 0xfff1e6, 0.16).setDepth(1);
-
-    // декоративные питомцы по краям
-    const luna = this.add.image(176, 716, 'pet_luna_shaggy_happy').setOrigin(0.5, 500 / 520).setScale(0.8).setDepth(12);
-    const mia = this.add.image(1108, 720, 'pet_mia_shaggy_happy').setOrigin(0.5, 500 / 520).setScale(0.8).setDepth(12).setFlipX(true);
-    this.tweens.add({ targets: luna, y: 704, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    this.tweens.add({ targets: mia, y: 708, duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 300 });
-    // и немного искорок
-    [
-      [90, 150, 0.8],
-      [1180, 190, 0.9],
-      [1010, 90, 0.65],
-      [260, 80, 0.6],
-    ].forEach(([x, y, sc], i) => {
-      const sp = this.add.image(x, y, 'icon_sparkle').setScale(sc).setAlpha(0.85).setDepth(13);
-      this.tweens.add({ targets: sp, alpha: 0.25, scale: sc * 0.7, angle: 45, duration: 1400 + i * 220, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.events.on('layout-changed', (_next: Layout, _prev: Layout) => this.onLayoutChanged());
+    this.events.once('shutdown', () => {
+      if (this.bgKey && this.textures.exists(this.bgKey)) this.textures.remove(this.bgKey);
     });
 
-    // мягкая подложка, чтобы логотип читался на фоне салона
-    const plate = this.add.graphics().setDepth(14);
-    plate.fillStyle(0xfff8f1, 0.72);
-    plate.fillEllipse(640, 148, 860, 330);
-    plate.fillStyle(0xffffff, 0.4);
-    plate.fillEllipse(640, 138, 720, 240);
+    this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => {
+      if (ev.key === 'Enter' || ev.key === ' ' || ev.code === 'Space') {
+        if (this.modal.isOpen) {
+          if (this.modal.name === 'confirm' || this.modal.name === 'howto') this.modal.primaryAction?.();
+          else this.modal.primaryAction?.();
+        } else {
+          this.onPrimary();
+        }
+      } else if (ev.key === 'Escape' && this.modal.isOpen) {
+        if (this.modal.name === 'confirm') this.modal.close();
+      }
+    });
 
-    // логотип
-    const logo = this.add.image(640, 150, 'logo').setDisplaySize(700, 282).setDepth(15);
-    logo.setScale(0.3);
-    this.tweens.add({ targets: logo, displayWidth: 700, displayHeight: 282, duration: 650, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: logo, y: 144, duration: 2400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 700 });
+    void this.loadAndBuild();
+  }
 
-    // карточка прогресса
-    const stats = this.add.container(0, 0).setDepth(20);
-    const sg = this.add.graphics();
-    drawPanel(sg, 22, 22, 356, 76, { radius: 24, fillAlpha: 0.94 });
-    stats.add(sg);
-    const badge = this.add.graphics();
-    badge.fillStyle(0xd9ccf7, 1);
-    badge.fillCircle(62, 60, 25);
-    badge.lineStyle(3, 0xa08be4, 1);
-    badge.strokeCircle(62, 60, 25);
-    badge.fillStyle(0xffffff, 0.4);
-    badge.fillEllipse(55, 49, 22, 11);
-    stats.add(badge);
-    stats.add(addText(this, 62, 60, String(s.level), 26, '#6A54B0').setOrigin(0.5));
-    stats.add(addText(this, 96, 44, `Уровень ${s.level}`, 19, COLORS.brown).setOrigin(0, 0.5));
-    stats.add(addText(this, 96, 69, `День ${s.day}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    const coin = this.add.image(240, 60, 'icon_coin').setDisplaySize(30, 30);
-    stats.add(coin);
-    stats.add(addText(this, 260, 60, String(s.coins), 20, '#7A5220').setOrigin(0, 0.5));
-    const star = this.add.image(320, 60, 'icon_star').setDisplaySize(30, 30);
-    stats.add(star);
-    stats.add(addText(this, 340, 60, String(s.stars), 20, '#7A5220').setOrigin(0, 0.5));
+  private async loadAndBuild(): Promise<void> {
+    // фоновые текстуры не зависят от питомцев — стартуем параллельно
+    void this.refreshBg();
+    await Promise.all([ensurePetTextures(this, 'luna'), ensurePetTextures(this, 'mia')]);
+    if (!this.scene.isActive()) return;
+    this.buildVisuals();
+    this.built = true;
+    if (audio.unlocked) audio.startAmbient();
+    window.__GS_READY__ = true;
+  }
+
+  /* ------------------------- адаптивный фон ------------------------- */
+
+  private async refreshBg(): Promise<void> {
+    const token = ++this.bgToken;
+    const l = viewport.layout;
+    const def = salonBackgroundView({
+      theme: 'day',
+      decor: this.store.data.upgrades.interior,
+      view: { left: l.left, top: l.top, right: l.right, bottom: l.bottom },
+      px: l.zoom,
+    });
+    await addSvgTexture(this, def.key, def.svg);
+    if (token !== this.bgToken || !this.scene.isActive()) return;
+    const oldKey = this.bgKey;
+    this.bgKey = def.key;
+    if (!this.bgImg) {
+      this.bgImg = this.add.image(640, 360, def.key).setDepth(0);
+      this.bgImg.setDisplaySize(l.worldW, l.worldH);
+      this.tweens.add({ targets: this.bgImg, scaleX: this.bgImg.scaleX * 1.05, scaleY: this.bgImg.scaleY * 1.05, duration: 16000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    } else {
+      this.bgImg.setTexture(def.key);
+      this.bgImg.setDisplaySize(l.worldW, l.worldH);
+      this.bgImg.setPosition(640, 360);
+    }
+    if (oldKey && oldKey !== def.key && this.textures.exists(oldKey)) this.textures.remove(oldKey);
+  }
+
+  private onLayoutChanged(): void {
+    applyCamera(this.cameras.main);
+    const l = viewport.layout;
+    if (this.bgImg) {
+      this.bgImg.setDisplaySize(l.worldW, l.worldH).setPosition(640, 360);
+    }
+    void this.refreshBg();
+    if (this.built) this.relayout();
+  }
+
+  /* ------------------------- визуал меню ------------------------- */
+
+  private buildVisuals(): void {
+    // тёплый полупрозрачный слой для контраста
+    this.add.rectangle(640, 360, 4000, 3000, 0xfff1e6, 0.16).setDepth(1);
+
+    // декоративные питомцы у нижних углов
+    this.luna = this.add.image(0, 0, 'pet_luna_shaggy_happy').setOrigin(0.5, 500 / 520).setDisplaySize(520 * 0.8, 520 * 0.8).setDepth(12);
+    this.mia = this.add.image(0, 0, 'pet_mia_shaggy_happy').setOrigin(0.5, 500 / 520).setDisplaySize(520 * 0.8, 520 * 0.8).setDepth(12).setFlipX(true);
+
+    // искорки
+    this.sparkles = [
+      this.add.image(0, 0, 'icon_sparkle').setScale(0.8).setAlpha(0.85).setDepth(13),
+      this.add.image(0, 0, 'icon_sparkle').setScale(0.9).setAlpha(0.85).setDepth(13),
+      this.add.image(0, 0, 'icon_sparkle').setScale(0.65).setAlpha(0.85).setDepth(13),
+      this.add.image(0, 0, 'icon_sparkle').setScale(0.6).setAlpha(0.85).setDepth(13),
+    ];
+    this.sparkles.forEach((sp, i) => {
+      this.tweens.add({ targets: sp, alpha: 0.25, scale: sp.scale * 0.72, angle: 45, duration: 1400 + i * 220, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    });
+
+    // подложка под логотип
+    this.plate = this.add.graphics().setDepth(14);
+    this.plate.fillStyle(0xfff8f1, 0.74);
+    this.plate.fillEllipse(640, 148, 860, 330);
+    this.plate.fillStyle(0xffffff, 0.4);
+    this.plate.fillEllipse(640, 138, 720, 240);
+
+    // логотип: SVG-графика + надписи шрифтом Nunito (единый вид на всех устройствах)
+    this.logo = this.add.image(640, 150, 'logo').setDepth(15);
+    this.logo.setDisplaySize(700, 282);
+    const logoFullScale = this.logo.scaleX;
+    const s = 700 / 820;
+    this.logoTitle = this.add
+      .text(640, 150, 'Лапки и бантики', {
+        fontFamily: FONT,
+        fontSize: `${Math.round(82 * s)}px`,
+        color: '#FF8FB2',
+        fontStyle: '900',
+        stroke: '#FFFFFF',
+        strokeThickness: 12,
+      })
+      .setOrigin(0.5)
+      .setDepth(16);
+    this.logoTitle.setResolution(viewport.textResolution);
+    this.logoTitle.setShadow(0, 4, 'rgba(201,84,126,0.45)', 2, true, true);
+    this.logoRibbon = this.add
+      .text(640, 150, 'ГРУМИНГ-САЛОН', {
+        fontFamily: FONT,
+        fontSize: `${Math.round(30 * s)}px`,
+        color: '#FFFAF7',
+        fontStyle: '800',
+      })
+      .setOrigin(0.5)
+      .setDepth(16);
+    this.logoRibbon.setLetterSpacing(7);
+    this.logoRibbon.setResolution(viewport.textResolution);
+
+    this.logo.setScale(logoFullScale * 0.3).setAlpha(0);
+    this.tweens.add({ targets: this.logo, alpha: 1, scale: logoFullScale, duration: 620, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: [this.logoTitle, this.logoRibbon], alpha: { from: 0, to: 1 }, duration: 420, delay: 240 });
+
+    // карточка прогресса (якорится к левому верхнему углу видимой области)
+    this.statsCard = this.buildStatsCard();
 
     // кнопки
-    const playBtn = new UIButton(this, {
+    const d = this.store.data;
+    this.playBtn = new UIButton(this, {
       x: 640,
       y: 392,
       w: 380,
       h: 88,
       icon: 'icon_play',
       label: 'Играть',
-      sublabel: `День ${s.day} · уровень ${s.level}`,
+      sublabel: `День ${d.day} · уровень ${d.level}`,
       color: 'pink',
       fontSize: 34,
       radius: 30,
       onClick: () => this.startGame(),
     });
-    playBtn.setDepth(30);
-    this.tweens.add({ targets: playBtn, scale: 1.035, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 800 });
+    this.playBtn.setDepth(30);
 
-    const howBtn = new UIButton(this, {
+    this.howBtn = new UIButton(this, {
       x: 506,
       y: 486,
       w: 250,
@@ -110,9 +216,9 @@ export class MenuScene extends Phaser.Scene {
         openHowToModal(this.modal, this, () => undefined);
       },
     });
-    howBtn.setDepth(30);
+    this.howBtn.setDepth(30);
 
-    const resetBtn = new UIButton(this, {
+    this.resetBtn = new UIButton(this, {
       x: 774,
       y: 486,
       w: 280,
@@ -123,24 +229,85 @@ export class MenuScene extends Phaser.Scene {
       fontSize: 20,
       onClick: () => this.confirmReset(),
     });
-    resetBtn.setDepth(30);
+    this.resetBtn.setDepth(30);
 
-    // звук
     this.soundBtn = iconButton(this, 1236, 44, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 54 });
     this.soundBtn.setDepth(40);
 
-    const footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.0 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
-    footer.setOrigin(0.5).setAlpha(0.75).setDepth(30);
+    this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.1 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
+    this.footer.setOrigin(0.5).setAlpha(0.78).setDepth(30);
 
-    // клавиатура
-    this.input.keyboard?.on('keydown-ENTER', () => this.onPrimary());
-    this.input.keyboard?.on('keydown-SPACE', () => this.onPrimary());
+    this.relayout();
+  }
 
-    // плавное появление
-    this.cameras.main.fadeIn(320, 255, 236, 226);
+  private buildStatsCard(): Phaser.GameObjects.Container {
+    const s = this.store.data;
+    const c = this.add.container(0, 0).setDepth(20);
+    const g = this.add.graphics();
+    drawPanel(g, 0, 0, 356, 76, { radius: 24, fillAlpha: 0.94 });
+    c.add(g);
+    const badge = this.add.graphics();
+    badge.fillStyle(0xd9ccf7, 1);
+    badge.fillCircle(40, 38, 25);
+    badge.lineStyle(3, 0xa08be4, 1);
+    badge.strokeCircle(40, 38, 25);
+    badge.fillStyle(0xffffff, 0.4);
+    badge.fillEllipse(33, 27, 22, 11);
+    c.add(badge);
+    c.add(addText(this, 40, 38, String(s.level), 26, '#6A54B0').setOrigin(0.5));
+    c.add(addText(this, 74, 22, `Уровень ${s.level}`, 19, COLORS.brown).setOrigin(0, 0.5));
+    c.add(addText(this, 74, 47, `День ${s.day}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    c.add(this.add.image(218, 38, 'icon_coin').setDisplaySize(30, 30));
+    c.add(addText(this, 238, 38, String(s.coins), 20, '#7A5220').setOrigin(0, 0.5));
+    c.add(this.add.image(298, 38, 'icon_star').setDisplaySize(30, 30));
+    c.add(addText(this, 318, 38, String(s.stars), 20, '#7A5220').setOrigin(0, 0.5));
+    return c;
+  }
 
-    if (audio.unlocked) audio.startAmbient();
-    window.__GS_READY__ = true;
+  /** Расставляет якорные элементы меню под текущую видимую область. */
+  private relayout(): void {
+    const l = viewport.layout;
+    const { left, right, top, bottom } = l;
+    const logoY = l.compact ? 360 - 200 : 150;
+
+    // на маленьких экранах кнопки меню крупнее, чтобы по ним было удобно попадать пальцем
+    if (l.compact) {
+      this.playBtn.setPosition(640, 384).setScale(1.22);
+      this.howBtn.setPosition(462, 498).setScale(1.18);
+      this.resetBtn.setPosition(818, 498).setScale(1.18);
+    } else {
+      this.playBtn.setPosition(640, 392).setScale(1);
+      this.howBtn.setPosition(506, 486).setScale(1);
+      this.resetBtn.setPosition(774, 486).setScale(1);
+    }
+    this.playPulse?.stop();
+    this.playPulse = this.tweens.add({
+      targets: this.playBtn,
+      scale: this.playBtn.scaleX * 1.035,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+      delay: 800,
+    });
+    this.plate.clear();
+    this.plate.fillStyle(0xfff8f1, 0.74);
+    this.plate.fillEllipse(640, logoY, 860, 330);
+    this.plate.fillStyle(0xffffff, 0.4);
+    this.plate.fillEllipse(640, logoY - 8, 720, 240);
+    this.logo.setPosition(640, logoY);
+    this.logoTitle.setPosition(640, logoY - 13);
+    this.logoRibbon.setPosition(640, logoY + 78);
+
+    this.statsCard.setPosition(left + 22, top + 22);
+    this.soundBtn.setPosition(right - 44, top + 44);
+    this.footer.setPosition(640, bottom - 14);
+
+    this.luna.setPosition(left + 176, bottom + 30);
+    this.mia.setPosition(right - 172, bottom + 24);
+    const sx = [left + 90, right - 100, right - 270, left + 260];
+    const sy = [top + 170, top + 210, top + 110, top + 100];
+    this.sparkles.forEach((sp, i) => sp.setPosition(sx[i], sy[i]));
   }
 
   private onPrimary(): void {
@@ -160,12 +327,8 @@ export class MenuScene extends Phaser.Scene {
       audio.unlock();
       audio.startAmbient();
     }
-    const pos = this.soundBtn;
-    pos.removeAll(true);
-    const fresh = iconButton(this, pos.x, pos.y, muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 54 });
-    fresh.setDepth(40);
-    this.soundBtn.destroy();
-    this.soundBtn = fresh;
+    const img = this.soundBtn.list.find((o) => o instanceof Phaser.GameObjects.Image) as Phaser.GameObjects.Image | undefined;
+    img?.setTexture(muted ? 'icon_sound_off' : 'icon_sound_on');
   }
 
   private confirmReset(): void {
@@ -175,6 +338,7 @@ export class MenuScene extends Phaser.Scene {
       name: 'confirm',
       w,
       h,
+      dismissible: true,
       build: (content) => {
         const t = addText(this, 0, -84, 'Сбросить весь прогресс?', 30, COLORS.pinkDeep);
         t.setOrigin(0.5);
@@ -187,40 +351,42 @@ export class MenuScene extends Phaser.Scene {
         });
         d.setOrigin(0.5);
         content.add(d);
-        const cancel = new UIButton(this, {
-          x: -118,
-          y: 86,
-          w: 210,
-          h: 60,
-          label: 'Отмена',
-          color: 'mint',
-          fontSize: 24,
-          onClick: () => this.modal.close(),
-        });
-        content.add(cancel);
-        const ok = new UIButton(this, {
-          x: 118,
-          y: 86,
-          w: 210,
-          h: 60,
-          label: 'Сбросить',
-          color: 'danger',
-          fontSize: 24,
-          onClick: () => {
-            this.store.resetAll();
-            void this.store.saveNow();
-            this.modal.closeSilent();
-            this.scene.restart();
-          },
-        });
-        content.add(ok);
+        content.add(
+          new UIButton(this, {
+            x: -118,
+            y: 86,
+            w: 210,
+            h: 60,
+            label: 'Отмена',
+            color: 'mint',
+            fontSize: 24,
+            onClick: () => this.modal.close(),
+          }),
+        );
+        content.add(
+          new UIButton(this, {
+            x: 118,
+            y: 86,
+            w: 210,
+            h: 60,
+            label: 'Сбросить',
+            color: 'danger',
+            fontSize: 24,
+            onClick: () => {
+              this.store.resetAll();
+              void this.store.saveNow();
+              this.modal.closeSilent();
+              this.scene.restart();
+            },
+          }),
+        );
         this.modal.primaryAction = () => this.modal.close();
       },
     });
   }
 
   private startGame(): void {
-    if (this.starting) return;
+    if (this.starting || !this.built) return;
     this.starting = true;
     audio.unlock();
     audio.startAmbient();

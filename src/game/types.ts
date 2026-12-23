@@ -92,6 +92,8 @@ export interface Snapshot {
   servedToday: number;
   queueLeft: number;
   modalOpen: boolean;
+  /** Открыта ли немодальная карточка заказа (этап intro). */
+  clientCardOpen: boolean;
   lastReward: RewardResult | null;
   lastError: string | null;
 }

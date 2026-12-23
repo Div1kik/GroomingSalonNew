@@ -1,7 +1,7 @@
-import type { SvgDef } from './svg';
-import type { PetId, Expression, FurState, ThemeId } from '../types';
+import type Phaser from 'phaser';
+import { hires, addSvgTexture, type SvgDef } from './svg';
+import type { PetId, Expression, FurState } from '../types';
 import { UI_ICONS, PARTICLE_TEXTURES } from './icons';
-import { salonBackground, decorLayer } from './salon';
 import {
   EQ_TABLE,
   EQ_MAT,
@@ -20,35 +20,41 @@ import {
 } from './objects';
 import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from './pets';
 
+export { salonBackgroundView, type BgView, type SalonBgOptions } from './salon';
+export { addSvgTexture } from './svg';
+
 export const PET_IDS: PetId[] = ['luna', 'barsik', 'mia', 'archi'];
 export const EXPRESSIONS: Expression[] = ['happy', 'normal', 'worried', 'scared'];
 export const FUR_STATES: FurState[] = ['shaggy', 'trimmed'];
-export const THEMES: ThemeId[] = ['morning', 'day', 'evening', 'night'];
 
 export const petKey = (id: PetId, fur: FurState, expr: Expression): string => `pet_${id}_${fur}_${expr}`;
 export const avatarKey = (id: PetId): string => `avatar_${id}`;
 
-/** Полный список процедурных SVG-текстур, которые загружает BootScene. */
-export function buildTextureDefs(): SvgDef[] {
+/** Дизайновый размер питомца (мировые единицы), к которому нормализуются текстуры. */
+export const PET_DESIGN_SIZE = 520;
+/** Дизайновые размеры оборудования (оригинальные размеры SVG). */
+export const EQ_SIZE: Record<string, { w: number; h: number }> = {
+  eq_table: { w: 460, h: 180 },
+  eq_mat: { w: 560, h: 130 },
+  eq_tub_back: { w: 540, h: 280 },
+  eq_tub_front: { w: 540, h: 280 },
+  eq_cab_back: { w: 440, h: 430 },
+  eq_cab_front: { w: 440, h: 430 },
+  staff: { w: 260, h: 420 },
+};
+
+/**
+ * Базовые текстуры (один раз на старте): иконки, частицы, оборудование,
+ * инструменты, помощница, логотип, аватары и наложения состояний.
+ * Увеличены в 2× относительно дизайна — чёткие на HiDPI и при zoom камеры до 2×.
+ */
+export function buildBaseTextureDefs(): SvgDef[] {
   const defs: SvgDef[] = [];
 
-  for (const t of THEMES) defs.push(salonBackground(t));
-  for (const l of [1, 2, 3] as const) defs.push(decorLayer(l));
+  for (const d of UI_ICONS) defs.push(hires(d, 2));
+  defs.push(...PARTICLE_TEXTURES);
 
-  for (const id of PET_IDS) {
-    for (const fur of FUR_STATES) {
-      for (const expr of EXPRESSIONS) {
-        defs.push({ key: petKey(id, fur, expr), svg: petSVG(id, fur, expr), w: 520, h: 520 });
-      }
-    }
-    defs.push({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 });
-  }
-
-  defs.push({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 });
-  defs.push({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 });
-  defs.push({ key: 'ov_wet', svg: wetOverlaySVG(), w: 520, h: 520 });
-
-  defs.push(
+  const big: SvgDef[] = [
     EQ_TABLE,
     EQ_MAT,
     EQ_TUB_BACK,
@@ -63,8 +69,44 @@ export function buildTextureDefs(): SvgDef[] {
     LOGO,
     CALM_BUBBLE,
     HAND_HINT,
-  );
+  ];
+  for (const d of big) defs.push(hires(d, 2));
 
-  defs.push(...UI_ICONS, ...PARTICLE_TEXTURES);
+  for (const id of PET_IDS) {
+    defs.push(hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25));
+  }
+  defs.push(
+    hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, 1.25),
+    hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, 1.25),
+    hires({ key: 'ov_wet', svg: wetOverlaySVG(), w: 520, h: 520 }, 1.25),
+  );
   return defs;
+}
+
+/** Все ключи текстур одного питомца (2 состояния шерсти × 4 эмоции). */
+export function petKeysFor(id: PetId): string[] {
+  const keys: string[] = [];
+  for (const fur of FUR_STATES) for (const expr of EXPRESSIONS) keys.push(petKey(id, fur, expr));
+  return keys;
+}
+
+/** Лениво генерирует 8 текстур питомца (≈ 13 МБ) — вызывается при приходе клиента/для меню. */
+export async function ensurePetTextures(scene: Phaser.Scene, id: PetId): Promise<void> {
+  const jobs: Array<Promise<void>> = [];
+  for (const fur of FUR_STATES) {
+    for (const expr of EXPRESSIONS) {
+      const key = petKey(id, fur, expr);
+      if (scene.textures.exists(key)) continue;
+      const def = hires({ key, svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25);
+      jobs.push(addSvgTexture(scene, key, def.svg));
+    }
+  }
+  await Promise.all(jobs);
+}
+
+/** Освобождает память: удаляет текстуры питомца, который больше не на сцене. */
+export function evictPetTextures(scene: Phaser.Scene, id: PetId): void {
+  for (const key of petKeysFor(id)) {
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+  }
 }

@@ -1,0 +1,123 @@
+import type Phaser from 'phaser';
+
+/**
+ * Адаптивная система отображения.
+ *
+ * Мир игры живёт в «дизайновых» координатах: безопасная зона 1280×720
+ * с центром в (640, 360). Камера всегда показывает её целиком и добавляет
+ * «вылет» (bleed) по той оси, по которой экран шире/выше 16:9 — поэтому
+ * на 20:9 телефоне, 4:3 планшете или 21:9 мониторе нет чёрных полей.
+ *
+ * Буфер canvas масштабируется с учётом devicePixelRatio (до 2560 px по
+ * большей стороне), так что картинка и текст остаются чёткими.
+ */
+
+export const DESIGN_W = 1280;
+export const DESIGN_H = 720;
+export const WORLD_CX = 640;
+export const WORLD_CY = 360;
+/** Максимальный размер буфера рендера (по большей стороне). */
+const MAX_RENDER = 2560;
+
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface Layout {
+  /** Размер контейнера в CSS-пикселях. */
+  cssW: number;
+  cssH: number;
+  /** Размер буфера canvas в пикселях. */
+  canvasW: number;
+  canvasH: number;
+  /** Пикселей буфера на 1 CSS-пиксель. */
+  dpr: number;
+  /** Пикселей буфера на 1 мировую единицу. */
+  zoom: number;
+  /** Видимая область мира (в мировых единицах). */
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  worldW: number;
+  worldH: number;
+  /** Малый экран (телефон / невысокое окно) → компактный крупный HUD. */
+  compact: boolean;
+}
+
+function measureCss(): { w: number; h: number } {
+  const vv = window.visualViewport;
+  const w = Math.round(vv?.width ?? window.innerWidth);
+  const h = Math.round(vv?.height ?? window.innerHeight);
+  return { w: Math.max(320, w), h: Math.max(240, h) };
+}
+
+export function computeLayout(cssW: number, cssH: number): Layout {
+  const rawDpr = Math.min(window.devicePixelRatio || 1, 3);
+  // ограничиваем буфер по большей стороне, сохраняя пропорции
+  const fit = Math.min(rawDpr, MAX_RENDER / Math.max(cssW, cssH));
+  const dpr = Math.max(0.5, fit);
+  const canvasW = Math.max(640, Math.round(cssW * dpr));
+  const canvasH = Math.max(360, Math.round(cssH * dpr));
+  const zoom = Math.min(canvasW / DESIGN_W, canvasH / DESIGN_H);
+  const worldW = canvasW / zoom;
+  const worldH = canvasH / zoom;
+  const left = WORLD_CX - worldW / 2;
+  const right = WORLD_CX + worldW / 2;
+  const top = WORLD_CY - worldH / 2;
+  const bottom = WORLD_CY + worldH / 2;
+  const compact = cssH < 480;
+  return { cssW, cssH, canvasW, canvasH, dpr, zoom, left, top, right, bottom, worldW, worldH, compact };
+}
+
+/** Глобальное состояние раскладки (единый источник правды для всех систем). */
+export const viewport = {
+  layout: computeLayout(1280, 720),
+  /** Масштаб интерфейса: на телефонах HUD крупнее. */
+  get uiScale(): number {
+    return this.layout.compact ? 1.3 : 1;
+  },
+  /** Разрешение рендера текста Phaser для текущего экрана. */
+  get textResolution(): number {
+    return Math.min(2.5, Math.max(1, this.layout.zoom));
+  },
+  /** Видимая область мира. */
+  get rect(): Rect {
+    const l = this.layout;
+    return { left: l.left, top: l.top, right: l.right, bottom: l.bottom };
+  },
+  refresh(): { layout: Layout; prev: Layout } {
+    const prev = this.layout;
+    const { w, h } = measureCss();
+    this.layout = computeLayout(w, h);
+    return { layout: this.layout, prev };
+  },
+};
+
+/** Применяет масштаб/центр к камере под текущую раскладку. */
+export function applyCamera(cam: Phaser.Cameras.Scene2D.Camera, layout: Layout = viewport.layout): void {
+  cam.setZoom(layout.zoom);
+  cam.centerOn(WORLD_CX, WORLD_CY);
+}
+
+/** Полезная функция для канвас-размеров: css-пиксели → буфер. */
+export function snapLayoutOnCanvas(
+  canvas: HTMLCanvasElement,
+  game: Phaser.Game,
+  layout: Layout,
+): void {
+  if (game.scale.width !== layout.canvasW || game.scale.height !== layout.canvasH) {
+    game.scale.resize(layout.canvasW, layout.canvasH);
+  }
+  canvas.style.width = `${layout.cssW}px`;
+  canvas.style.height = `${layout.cssH}px`;
+  canvas.style.left = '0px';
+  canvas.style.top = '0px';
+  canvas.style.position = 'absolute';
+  // пересчитываем canvasBounds и displayScale — иначе Phaser неверно переводит
+  // координаты указателя в пиксели буфера (ломается ввод после resize/DPR)
+  game.scale.refresh();
+}

@@ -228,4 +228,21 @@ export class PlatformHooks {
       /* ignore */
     }
   }
+
+  /**
+   * Rewarded-видео (заглушка): подключение рекламы Яндекс Игр / VK —
+   * на этапе интеграции площадок. Возвращает true, если награда получена.
+   */
+  showRewarded(_placementId: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  /**
+   * Таблица лидеров и «гости» других игроков (заглушка): сюда придёт отправка
+   * результата в лидерборд площадки (например, выручка за день / мастерство).
+   * Локальный рекорд уже копится в save.stats.bestDayCoins.
+   */
+  submitLeaderboardScore(_score: number, _meta?: Record<string, unknown>): Promise<void> {
+    return Promise.resolve();
+  }
 }

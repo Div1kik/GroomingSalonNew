@@ -1,3 +1,5 @@
+import type Phaser from 'phaser';
+
 /** Мини-помощники для генерации SVG-текстур. Все иллюстрации рисуются кодом. */
 
 export interface SvgDef {
@@ -8,6 +10,45 @@ export interface SvgDef {
 }
 
 export const svgUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+
+/**
+ * Повышает разрешение растровой текстуры SVG в `factor` раз без изменения
+ * viewBox: вектор растеризуется сразу в большем размере и остаётся чётким
+ * на HiDPI-экранах и при zoom камеры до 2×.
+ */
+export function hires(def: SvgDef, factor: number): SvgDef {
+  const svg = def.svg.replace(
+    /<svg ([^>]*?)width="([\d.]+)" height="([\d.]+)" viewBox="([^"]+)"/,
+    (_m, attrs: string, w: string, h: string, viewBox: string) =>
+      `<svg ${attrs}width="${Math.round(Number(w) * factor)}" height="${Math.round(Number(h) * factor)}" viewBox="${viewBox}"`,
+  );
+  return { key: def.key, svg, w: Math.round(def.w * factor), h: Math.round(def.h * factor) };
+}
+
+/** Загружает SVG в TextureManager как изображение (асинхронно). */
+export function addSvgTexture(scene: Phaser.Scene, key: string, svg: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (scene.textures.exists(key)) {
+      resolve();
+      return;
+    }
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        if (!scene.textures.exists(key)) scene.textures.addImage(key, img);
+      } catch (err) {
+        console.warn('[texture] add failed', key, err);
+      }
+      resolve();
+    };
+    img.onerror = () => {
+      console.warn('[texture] load failed', key);
+      resolve();
+    };
+    img.src = svgUrl(svg);
+  });
+}
 
 export function svgDoc(w: number, h: number, body: string, defs = ''): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${

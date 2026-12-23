@@ -1,12 +1,12 @@
 import Phaser from 'phaser';
-import { buildTextureDefs } from '../art';
-import { svgUrl } from '../art/svg';
+import { buildBaseTextureDefs, addSvgTexture } from '../art';
 import { FONT } from '../ui/widgets';
 
 /**
- * BootScene: генерирует все SVG-текстуры игры (фон, питомцы, оборудование,
- * иконки, частицы) и складывает их в TextureManager, попутно обновляя
- * HTML-экран загрузки.
+ * BootScene: генерирует базовый набор SVG-текстур (иконки, оборудование,
+ * инструменты, частицы, аватары) и складывает их в TextureManager.
+ * Тяжёлые текстуры (фон под текущую раскладку, питомцы под текущего клиента)
+ * создаются лениво уже на сценах — это ускоряет старт и экономит память.
  */
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -33,50 +33,39 @@ export class BootScene extends Phaser.Scene {
   }
 
   private async loadAll(): Promise<void> {
-    const defs = buildTextureDefs();
+    // ждём готовности шрифта Nunito, чтобы подписи в Phaser-тексте сразу были им
+    try {
+      await Promise.race([
+        Promise.all([
+          document.fonts.load('400 16px Nunito', 'Лапки и бантики 0123456789'),
+          document.fonts.load('700 16px Nunito', 'Лапки и бантики 0123456789'),
+          document.fonts.load('800 16px Nunito', 'Лапки и бантики 0123456789'),
+          document.fonts.load('900 16px Nunito', 'Лапки и бантики 0123456789'),
+        ]),
+        new Promise((r) => setTimeout(r, 2000)),
+      ]);
+    } catch {
+      /* шрифт не критичен */
+    }
+
+    const defs = buildBaseTextureDefs();
     const total = defs.length;
     let done = 0;
-    // грузим небольшими пачками, чтобы не блокировать поток
-    const batch = 6;
+    const batch = 8;
     for (let i = 0; i < total; i += batch) {
       const chunk = defs.slice(i, i + batch);
-      await Promise.all(chunk.map((d) => this.loadTexture(d.key, d.svg)));
+      await Promise.all(chunk.map((d) => addSvgTexture(this, d.key, d.svg)));
       done += chunk.length;
       this.setProgress(done / total);
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
     }
     this.setProgress(1);
     this.registry.set('texturesReady', true);
-    // прячем HTML-экран загрузки
     const boot = document.getElementById('boot-screen');
     if (boot) {
       boot.classList.add('hidden');
-      window.setTimeout(() => boot.remove(), 600);
+      window.setTimeout(() => boot.remove(), 650);
     }
     this.scene.start('Menu');
-  }
-
-  private loadTexture(key: string, svg: string): Promise<void> {
-    return new Promise((resolve) => {
-      if (this.textures.exists(key)) {
-        resolve();
-        return;
-      }
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        try {
-          if (!this.textures.exists(key)) this.textures.addImage(key, img);
-        } catch (err) {
-          console.warn('[Boot] texture add failed', key, err);
-        }
-        resolve();
-      };
-      img.onerror = () => {
-        console.warn('[Boot] texture load failed', key);
-        resolve();
-      };
-      img.src = svgUrl(svg);
-    });
   }
 }
