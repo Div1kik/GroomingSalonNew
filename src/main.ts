@@ -139,28 +139,54 @@ async function start(): Promise<void> {
 
   hooks.ready();
 
-  // ---- сворачивание вкладки / потеря фокуса: пауза и сохранение (требование площадок) ----
+  // ---- сворачивание вкладки / блокировка экрана / фон приложения: пауза звука и игры ----
   const emitApp = (ev: string): void => {
     game.events.emit(ev);
     for (const sc of game.scene.getScenes(true)) sc.events.emit(ev);
   };
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      audio.stopAllLoops();
-      emitApp('app-hidden');
-      void store.flush();
-    } else {
-      // вернулись на вкладку — возобновляем контекст, если браузер его приостановил
-      audio.unlock();
-      emitApp('app-visible');
+  let suspendedBySystem = false;
+  const suspendGame = (blur = false): void => {
+    suspendedBySystem = true;
+    audio.suspend();
+    emitApp(blur ? 'app-blur' : 'app-hidden');
+    try {
+      game.loop.sleep();
+    } catch {
+      /* цикл уже спит */
     }
+    void store.flush();
+  };
+  const resumeGame = (): void => {
+    if (!suspendedBySystem) return;
+    suspendedBySystem = false;
+    try {
+      game.loop.wake();
+    } catch {
+      /* ignore */
+    }
+    // звук возобновляем по следующему касанию, чтобы не «выстрелить» звуком при разблокировке
+    emitApp('app-visible');
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') suspendGame(false);
+    else resumeGame();
   });
   window.addEventListener('blur', () => {
+    // в браузере потеря фокуса окном тоже ставит игру на паузу (требование площадок)
     emitApp('app-blur');
   });
-  window.addEventListener('pagehide', () => {
-    void store.flush();
-  });
+  window.addEventListener('pagehide', () => suspendGame(false));
+  window.addEventListener('pageshow', () => resumeGame());
+  // нативные события из Android-оболочки (MainActivity: onPause/onResume)
+  window.addEventListener('gs-pause', () => suspendGame(false));
+  window.addEventListener('gs-resume', () => resumeGame());
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      if (document.visibilityState === 'visible') audio.resume();
+    },
+    { passive: true },
+  );
 }
 
 void start();

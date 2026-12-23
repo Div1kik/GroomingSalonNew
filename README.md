@@ -188,6 +188,11 @@ Workflow **`.github/workflows/android.yml`** на каждый push в `main` (�
 
 Локальная сборка APK (нужны JDK 21 и Android SDK): `CAP_BUILD=1 npm run build && npx cap sync android && cd android && ./gradlew assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+Особенности Android-оболочки:
+- **Иммерсивный полноэкранный режим**: `MainActivity` скрывает строку состояния и навигационную панель (sticky-immersive, включая вырезы экрана), ориентация зафиксирована `sensorLandscape`; экран не гаснет во время игры (`FLAG_KEEP_SCREEN_ON`).
+- **Пауза при блокировке/сворачивании**: `MainActivity.onPause()` шлёт в веб-часть событие `gs-pause` (плюс `visibilitychange`/`pagehide` в браузере) — `AudioContext` приостанавливается, звук полностью замолкает, игровой цикл и таймеры встают (`game.loop.sleep()`), активная смена автоматически открывает окно паузы; при возврате (`gs-resume`) цикл просыпается, звук возобновляется по первому касанию.
+- **Иконки и заставки** генерируются из SVG-исходника: `npm run gen:assets` (`scripts/gen-assets.mjs`) создаёт `mipmap-*/ic_launcher*.png` (обычные, круглые, адаптивные foreground), `drawable-*/splash.png` (портрет/ландшафт по плотностям) и веб-иконки (`public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon.svg`).
+
 ---
 
 ## Публикация на площадках (Яндекс Игры, VK, RuStore, Google Play)

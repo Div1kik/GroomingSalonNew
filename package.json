@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "gen:assets": "node scripts/gen-assets.mjs",
     "test:smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {

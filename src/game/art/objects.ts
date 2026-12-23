@@ -464,21 +464,27 @@ export const LOGO: SvgDef = {
       <path d="M704 40 C705.6 50 709 53.4 719 55 C709 56.6 705.6 60 704 70 C702.4 60 699 56.6 689 55 C699 53.4 702.4 50 704 40 Z"/>
       <circle cx="168" cy="126" r="4"/><circle cx="662" cy="108" r="3.4"/><circle cx="742" cy="86" r="2.6"/>
     </g>
-    <!-- эмблема -->
-    <g filter="url(#sh)">
-      <circle cx="410" cy="52" r="46" fill="#FFFFFF" opacity="0.95"/>
-      <circle cx="410" cy="52" r="39" fill="url(#emb)"/>
-      ${paw(410, 50, 46, '#FFFFFF')}
-    </g>
-    <!-- бантики по бокам эмблемы -->
-    <g filter="url(#sh)">
-      <path d="M338 52 L306 34 V70 Z" fill="url(#bow)" stroke="#D95A84" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M338 52 L370 34 V70 Z" fill="url(#bow)" stroke="#D95A84" stroke-width="3" stroke-linejoin="round"/>
-      <circle cx="338" cy="52" r="8" fill="#FFE08A" stroke="#E0A02A" stroke-width="3"/>
-      <path d="M482 52 L450 34 V70 Z" fill="url(#bow)" stroke="#D95A84" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M482 52 L514 34 V70 Z" fill="url(#bow)" stroke="#D95A84" stroke-width="3" stroke-linejoin="round"/>
-      <circle cx="482" cy="52" r="8" fill="#FFE08A" stroke="#E0A02A" stroke-width="3"/>
-    </g>
+    <!-- эмблема: аккуратный фестончатый медальон с лапкой (без бантов и лент) -->
+    ${(() => {
+      const cx = 410;
+      const cy = 50;
+      let scallops = '';
+      const N = 24;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        scallops += `<circle cx="${(cx + Math.cos(a) * 50).toFixed(1)}" cy="${(cy + Math.sin(a) * 50).toFixed(1)}" r="8.4" fill="#FFC4D7"/>`;
+      }
+      return `<g filter="url(#sh)">
+        ${scallops}
+        <circle cx="${cx}" cy="${cy}" r="51" fill="#FFFFFF" opacity="0.97"/>
+        <circle cx="${cx}" cy="${cy}" r="44.5" fill="url(#emb)"/>
+        <circle cx="${cx}" cy="${cy}" r="37.5" fill="none" stroke="#FFFFFF" stroke-width="2.5" opacity="0.7"/>
+        <ellipse cx="${cx - 18}" cy="${cy - 26}" rx="16" ry="7" fill="#FFFFFF" opacity="0.28" transform="rotate(-32 ${cx - 18} ${cy - 26})"/>
+        ${paw(cx, cy + 3, 48, '#FFFFFF')}
+        <path d="M ${cx - 62} ${cy - 34} l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" fill="#FFE08A"/>
+        <path d="M ${cx + 60} ${cy + 22} l2.2 6 6 2.2 -6 2.2 -2.2 6 -2.2 -6 -6 -2.2 6 -2.2 z" fill="#FFE08A" opacity="0.9"/>
+      </g>`;
+    })()}
     <!-- заголовок -->
     <!-- лента -->
     <g filter="url(#sh)">

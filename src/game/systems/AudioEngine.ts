@@ -267,6 +267,37 @@ export class AudioEngine {
     }
   }
 
+  /** Полная пауза звука (свёрнутая вкладка / заблокированный экран / фон приложения). */
+  suspend(): void {
+    this.stopAllLoops();
+    if (this.pumpTimer !== null) {
+      clearInterval(this.pumpTimer);
+      this.pumpTimer = null;
+    }
+    try {
+      // сбрасываем расписание, чтобы после возврата не проигрывались «накопленные» ноты
+      this.musicNext = 0;
+      this.ambNext = 0;
+      if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Возобновление после паузы (по жесту пользователя или при возврате в приложение). */
+  resume(): void {
+    try {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.musicNext = 0;
+        this.ambNext = 0;
+        void this.ctx.resume();
+      }
+      if (this.ambientOn) this.ensurePump();
+    } catch {
+      /* ignore */
+    }
+  }
+
   private init(): void {
     const Ctor: typeof AudioContext | undefined =
       window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

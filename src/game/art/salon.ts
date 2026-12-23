@@ -820,29 +820,24 @@ function windowValance(x: number, w: number, topY: number, p: Palette): string {
   </g>`;
 }
 
-/** Эмблема салона: розетка-медальон с фестончатым краем, лапкой, бантиком и лентами. */
-function salonEmblem(cx: number, cy: number, p: Palette): string {
+/** Эмблема салона: мягкий фестончатый медальон с лапкой — без бантов и лент. */
+function salonEmblem(cx: number, cy: number, _p: Palette): string {
   let scallops = '';
-  const N = 18;
+  const N = 24;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2;
-    scallops += `<circle cx="${(cx + Math.cos(a) * 58).toFixed(1)}" cy="${(cy + Math.sin(a) * 58).toFixed(1)}" r="11" fill="#F8C4D4"/>`;
+    scallops += `<circle cx="${(cx + Math.cos(a) * 55).toFixed(1)}" cy="${(cy + Math.sin(a) * 55).toFixed(1)}" r="9" fill="#FFC4D7"/>`;
   }
   return `
-    <path d="M ${cx - 20} ${cy + 52} L ${cx - 36} ${cy + 96} L ${cx - 12} ${cy + 84} L ${cx - 4} ${cy + 64} Z" fill="url(#emblem)" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M ${cx + 20} ${cy + 52} L ${cx + 36} ${cy + 96} L ${cx + 12} ${cy + 84} L ${cx + 4} ${cy + 64} Z" fill="url(#emblem)" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
     ${scallops}
-    <circle cx="${cx}" cy="${cy}" r="60" fill="#FCE3EA"/>
-    <circle cx="${cx}" cy="${cy}" r="60" fill="none" stroke="#FFFFFF" stroke-width="4"/>
-    <circle cx="${cx}" cy="${cy}" r="49" fill="#FFF9F4" stroke="#F6C6D5" stroke-width="2.5"/>
-    ${paw(cx, cy + 4, 46, '#F58BAE')}
-    ${heart(cx + 28, cy - 29, 17, '#FFB6CC')}
-    <g fill="#FFD98A"><circle cx="${cx - 36}" cy="${cy - 26}" r="3"/><circle cx="${cx - 26}" cy="${cy + 34}" r="2.4"/><circle cx="${cx + 34}" cy="${cy + 27}" r="2.6"/></g>
-    <g transform="translate(${cx} ${cy - 62})">
-      <path d="M 0 0 L -24 -13 V 13 Z" fill="#FFB0C8" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M 0 0 L 24 -13 V 13 Z" fill="#FFB0C8" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
-      <circle cx="0" cy="0" r="7" fill="#FFD35C" stroke="#D9982A" stroke-width="2.5"/>
-    </g>`;
+    <circle cx="${cx}" cy="${cy}" r="56" fill="#FFFFFF" opacity="0.97"/>
+    <circle cx="${cx}" cy="${cy}" r="49" fill="url(#emblem)"/>
+    <circle cx="${cx}" cy="${cy}" r="41" fill="none" stroke="#FFFFFF" stroke-width="2.5" opacity="0.75"/>
+    <ellipse cx="${cx - 20}" cy="${cy - 28}" rx="18" ry="7.5" fill="#FFFFFF" opacity="0.3" transform="rotate(-32 ${cx - 20} ${cy - 28})"/>
+    ${paw(cx, cy + 4, 48, '#FFFFFF')}
+    <path d="M ${cx - 74} ${cy - 38} l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 z" fill="#FFD98A"/>
+    <path d="M ${cx + 72} ${cy + 26} l2.4 6 6 2.4 -6 2.4 -2.4 6 -2.4 -6 -6 -2.4 6 -2.4 z" fill="#FFD98A" opacity="0.9"/>
+  `;
 }
 
 /** Настенное бра (ремонт «Освещение», уровень 1+). */

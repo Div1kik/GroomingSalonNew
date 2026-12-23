@@ -34,10 +34,11 @@ const CALM_X = 842;
 const CALM_Y = 336;
 /** Смещение рабочей части инструмента от центра его картинки 160×160 (в единицах текстуры). */
 const TOOL_ANCHOR: Record<string, { x: number; y: number }> = {
-  tool_clipper: { x: -6, y: -13 },
-  tool_sponge: { x: 2, y: 10 },
-  tool_towel: { x: 0, y: 0 },
-  tool_dryer: { x: -14, y: -2 },
+  // смещение рабочей части (лезвия, губки, полотенца, сопла) от центра картинки 160×160
+  tool_clipper: { x: -18, y: -36 },
+  tool_sponge: { x: 3, y: 17 },
+  tool_towel: { x: 0, y: -4 },
+  tool_dryer: { x: -46, y: 2 },
 };
 const BUBBLE_RADIUS = 60;
 /** Зона, в которой «работает» инструмент (питомец в центре сцены). */
