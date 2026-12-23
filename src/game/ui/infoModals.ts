@@ -1,0 +1,168 @@
+import Phaser from 'phaser';
+import { addText, COLORS, drawPanel, UIButton, type ModalHost } from './widgets';
+
+interface HowToRow {
+  icon: string;
+  color: number;
+  title: string;
+  text: string;
+}
+
+const ROWS: HowToRow[] = [
+  {
+    icon: 'icon_clipper',
+    color: 0xffdfe8,
+    title: 'Стрижка, мытьё и вытирание',
+    text: 'Зажми кнопку мыши или палец на питомце и води инструментом. Двигайся — дело идёт быстрее!',
+  },
+  {
+    icon: 'icon_heart',
+    color: 0xffe3ec,
+    title: 'Успокаивай питомца',
+    text: 'Нажимай на сердечко рядом с питомцем (или жми Пробел). Следи, чтобы шкала спокойствия не опустела.',
+  },
+  {
+    icon: 'icon_cabinet',
+    color: 0xe8e1ff,
+    title: 'Выбирай способ сушки',
+    text: 'Фен быстрый, но шумный. Тихий сушильный шкаф медленнее, зато не пугает и успокаивает.',
+  },
+  {
+    icon: 'icon_warning',
+    color: 0xfff0d2,
+    title: 'Учитывай характер гостя',
+    text: 'Питомцы бывают пугливыми, нетерпеливыми или не любят воду — подсказки появятся в карточке клиента.',
+  },
+  {
+    icon: 'icon_coin',
+    color: 0xfff3c4,
+    title: 'Развивай салон',
+    text: 'Получай звёзды и монеты, выполняй задания и покупай улучшения. С 3 уровня — помощница, с 5 — режим 24/7!',
+  },
+];
+
+/** Содержимое окна «Как играть» (используется и в меню, и на паузе). */
+export function buildHowTo(content: Phaser.GameObjects.Container, w: number, h: number): void {
+  const scene = content.scene;
+  const title = addText(scene, 0, -h / 2 + 46, 'Как играть', 38, COLORS.pinkDeep);
+  title.setOrigin(0.5);
+  content.add(title);
+
+  const startY = -h / 2 + 112;
+  const step = 84;
+  ROWS.forEach((row, i) => {
+    const y = startY + i * step;
+    const g = scene.add.graphics();
+    g.fillStyle(row.color, 1);
+    g.fillCircle(-w / 2 + 78, y, 34);
+    g.lineStyle(3, 0xffffff, 0.9);
+    g.strokeCircle(-w / 2 + 78, y, 34);
+    content.add(g);
+    const icon = scene.add.image(-w / 2 + 78, y, row.icon);
+    icon.setDisplaySize(42, 42);
+    content.add(icon);
+
+    const t = addText(scene, -w / 2 + 132, y - 24, row.title, 22, COLORS.brown);
+    content.add(t);
+    const d = addText(scene, -w / 2 + 132, y + 4, row.text, 16, COLORS.brownSoft, {
+      fontStyle: 'normal',
+      wordWrap: { width: w - 190 },
+      lineSpacing: 2,
+    });
+    content.add(d);
+  });
+}
+
+/** Открывает окно «Как играть» с кнопкой «Понятно». */
+export function openHowToModal(modal: ModalHost, scene: Phaser.Scene, onDone: () => void, w = 900, h = 640): void {
+  modal.open({
+    name: 'howto',
+    w,
+    h,
+    build: (content) => {
+      buildHowTo(content, w, h);
+      const btn = new UIButton(scene, {
+        x: 0,
+        y: h / 2 - 52,
+        w: 260,
+        h: 62,
+        label: 'Понятно',
+        color: 'pink',
+        fontSize: 26,
+        onClick: () => {
+          modal.close();
+          onDone();
+        },
+      });
+      content.add(btn);
+      modal.primaryAction = () => {
+        modal.close();
+        onDone();
+      };
+    },
+  });
+}
+
+/** Заголовок модалки с разделителем. */
+export function addModalHeader(
+  content: Phaser.GameObjects.Container,
+  scene: Phaser.Scene,
+  w: number,
+  h: number,
+  title: string,
+  subtitle?: string,
+): void {
+  const t = addText(scene, 0, -h / 2 + 42, title, 34, COLORS.pinkDeep);
+  t.setOrigin(0.5);
+  content.add(t);
+  if (subtitle) {
+    const s = addText(scene, 0, -h / 2 + 74, subtitle, 16, COLORS.brownSoft, { fontStyle: 'normal' });
+    s.setOrigin(0.5);
+    content.add(s);
+  }
+  const line = scene.add.graphics();
+  const lineY = -h / 2 + (subtitle ? 94 : 70);
+  line.lineStyle(2.5, 0xf3d8c9, 1);
+  line.lineBetween(-w / 2 + 44, lineY, w / 2 - 44, lineY);
+  content.add(line);
+}
+
+/** Круглая кнопка-крестик для угла модального окна. */
+export function addCloseButton(content: Phaser.GameObjects.Container, scene: Phaser.Scene, w: number, h: number, onClick: () => void): UIButton {
+  const btn = new UIButton(scene, {
+    x: w / 2 - 46,
+    y: -h / 2 + 44,
+    w: 48,
+    h: 48,
+    icon: 'icon_close',
+    color: 'cream',
+    radius: 24,
+    onClick,
+  });
+  content.add(btn);
+  return btn;
+}
+
+/** Полупрозрачная карточка внутри модального окна (левый верхний угол x,y). */
+export function addCard(
+  content: Phaser.GameObjects.Container,
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts: { fill?: number; fillAlpha?: number; border?: number; radius?: number } = {},
+): Phaser.GameObjects.Graphics {
+  const g = scene.add.graphics();
+  drawPanel(g, x, y, w, h, {
+    fill: opts.fill ?? 0xffffff,
+    fillAlpha: opts.fillAlpha ?? 0.78,
+    border: opts.border ?? 0xf0d5c6,
+    radius: opts.radius ?? 20,
+    shadow: false,
+    highlight: false,
+    strokeWidth: 2.5,
+  });
+  content.add(g);
+  return g;
+}

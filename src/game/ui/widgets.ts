@@ -1,0 +1,545 @@
+import Phaser from 'phaser';
+import { audio } from '../systems/AudioEngine';
+
+export const FONT = "Nunito, 'Segoe UI', 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif";
+
+export const COLORS = {
+  brown: '#5B4636',
+  brownSoft: '#8A6A58',
+  cream: '#FFF9F2',
+  creamDark: '#FFEEDD',
+  pink: '#F27FA2',
+  pinkDeep: '#D95F86',
+  pinkLight: '#FFB6CC',
+  mint: '#63C79C',
+  lavender: '#9C8AE0',
+  gold: '#F0A52A',
+  white: '#FFFFFF',
+};
+
+type ButtonColor = 'pink' | 'mint' | 'lavender' | 'gold' | 'cream' | 'danger' | 'sky';
+
+interface ButtonPalette {
+  top: string;
+  bottom: string;
+  edge: string;
+  text: string;
+  sub: string;
+}
+
+const BUTTON_COLORS: Record<ButtonColor, ButtonPalette> = {
+  pink: { top: '#FFBED3', bottom: '#F27FA2', edge: '#D45B84', text: '#FFFFFF', sub: '#FFE3EC' },
+  mint: { top: '#B4EED9', bottom: '#6FC9A8', edge: '#4BAF8A', text: '#FFFFFF', sub: '#DFF8EE' },
+  lavender: { top: '#D4C8FA', bottom: '#A08BE4', edge: '#7E68C8', text: '#FFFFFF', sub: '#EDE7FF' },
+  gold: { top: '#FFE69A', bottom: '#FFC24A', edge: '#E09A22', text: '#7A4E16', sub: '#FFF3C8' },
+  cream: { top: '#FFFFFF', bottom: '#FFEADB', edge: '#DFB9A2', text: '#6B5142', sub: '#A68670' },
+  danger: { top: '#FFB4B4', bottom: '#EF6E7B', edge: '#CC4D5C', text: '#FFFFFF', sub: '#FFE0E0' },
+  sky: { top: '#C4EBFF', bottom: '#7FC7F0', edge: '#559FD0', text: '#FFFFFF', sub: '#E3F6FF' },
+};
+
+const DISABLED: ButtonPalette = {
+  top: '#E8E0DA',
+  bottom: '#D2C8C1',
+  edge: '#B3A8A1',
+  text: '#9C9089',
+  sub: '#B8ADA7',
+};
+
+export function textStyle(
+  size: number,
+  color: string = COLORS.brown,
+  extra: Phaser.Types.GameObjects.Text.TextStyle = {},
+): Phaser.Types.GameObjects.Text.TextStyle {
+  return {
+    fontFamily: FONT,
+    fontSize: `${size}px`,
+    color,
+    fontStyle: 'bold',
+    ...extra,
+  };
+}
+
+export function addText(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  str: string,
+  size: number,
+  color: string = COLORS.brown,
+  extra: Phaser.Types.GameObjects.Text.TextStyle = {},
+): Phaser.GameObjects.Text {
+  return scene.add.text(x, y, str, textStyle(size, color, extra));
+}
+
+export interface UIButtonOptions {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+  icon?: string;
+  color?: ButtonColor;
+  fontSize?: number;
+  radius?: number;
+  onClick?: () => void;
+  silent?: boolean;
+  sublabel?: string;
+}
+
+/** «Конфетная» кнопка: тень, градиентная подложка, блик, отклик на наведение/нажатие. */
+export class UIButton extends Phaser.GameObjects.Container {
+  private bg: Phaser.GameObjects.Graphics;
+  private labelText: Phaser.GameObjects.Text | null = null;
+  private subText: Phaser.GameObjects.Text | null = null;
+  private iconImg: Phaser.GameObjects.Image | null = null;
+  private enabled = true;
+  private palette: ButtonPalette;
+  private hovered = false;
+  private pressed = false;
+  readonly bw: number;
+  readonly bh: number;
+  private color: ButtonColor;
+  private baseFont: number;
+  private rad: number;
+  private onClick?: () => void;
+  private silent: boolean;
+
+  constructor(scene: Phaser.Scene, o: UIButtonOptions) {
+    super(scene, o.x, o.y);
+    this.bw = o.w;
+    this.bh = o.h;
+    this.color = o.color ?? 'pink';
+    this.palette = BUTTON_COLORS[this.color];
+    this.baseFont = o.fontSize ?? 24;
+    this.rad = o.radius ?? Math.min(22, o.h / 2);
+    this.onClick = o.onClick;
+    this.silent = o.silent ?? false;
+
+    this.bg = scene.add.graphics();
+    this.add(this.bg);
+
+    if (o.icon) {
+      const size = Math.min(o.h - 16, 36);
+      this.iconImg = scene.add.image(0, 0, o.icon);
+      this.iconImg.setDisplaySize(size, size);
+      this.add(this.iconImg);
+    }
+    if (o.label !== undefined) {
+      this.labelText = scene.add.text(0, 0, o.label, textStyle(this.baseFont, this.palette.text, { align: 'center' }));
+      this.labelText.setOrigin(0.5);
+      this.add(this.labelText);
+    }
+    if (o.sublabel) {
+      this.subText = scene.add.text(0, 0, o.sublabel, textStyle(Math.round(this.baseFont * 0.52), this.palette.sub, { align: 'center' }));
+      this.subText.setOrigin(0.5);
+      this.add(this.subText);
+    }
+
+    this.layout();
+    this.redraw();
+
+    this.setSize(o.w, o.h);
+    // Phaser при hit-тесте контейнера прибавляет displayOrigin (w/2, h/2),
+    // поэтому прямоугольник зоны задаётся от (0, 0) размером w×h.
+    this.setInteractive(new Phaser.Geom.Rectangle(0, 0, o.w, o.h), Phaser.Geom.Rectangle.Contains);
+    this.input!.cursor = 'pointer';
+    this.on('pointerover', () => {
+      if (!this.enabled) return;
+      this.hovered = true;
+      this.animateScale(1.04);
+    });
+    this.on('pointerout', () => {
+      this.hovered = false;
+      this.pressed = false;
+      this.animateScale(1);
+    });
+    this.on('pointerdown', () => {
+      if (!this.enabled) return;
+      this.pressed = true;
+      this.animateScale(0.95);
+    });
+    this.on('pointerup', () => {
+      if (!this.enabled) return;
+      const wasPressed = this.pressed;
+      this.pressed = false;
+      this.animateScale(this.hovered ? 1.04 : 1);
+      if (wasPressed) {
+        if (!this.silent) audio.play('click');
+        this.onClick?.();
+      }
+    });
+
+    scene.add.existing(this);
+  }
+
+  private layout(): void {
+    const hasIcon = !!this.iconImg;
+    const hasText = !!this.labelText;
+    const hasSub = !!this.subText;
+    const iconSize = Math.min(this.bh - 16, 38);
+    const gap = 10;
+
+    if (hasIcon && hasText && hasSub) {
+      this.iconImg!.setPosition(-this.bw / 2 + 14 + iconSize / 2, 0);
+      const tx = -this.bw / 2 + 14 + iconSize + gap;
+      this.labelText!.setOrigin(0, 0.5).setPosition(tx, -this.bh * 0.14);
+      this.subText!.setOrigin(0, 0.5).setPosition(tx, this.bh * 0.22);
+      this.wrapLabel(this.bw - (tx + this.bw / 2) - 12);
+    } else if (hasIcon && hasText) {
+      const contentW = iconSize + gap + this.labelText!.width;
+      const startX = -contentW / 2;
+      this.iconImg!.setPosition(startX + iconSize / 2, 0);
+      this.labelText!.setOrigin(0, 0.5).setPosition(startX + iconSize + gap, 0);
+    } else if (hasIcon) {
+      this.iconImg!.setPosition(0, 0);
+    } else if (hasText && hasSub) {
+      this.labelText!.setOrigin(0.5).setPosition(0, -this.bh * 0.14).setWordWrapWidth(this.bw - 24);
+      this.subText!.setOrigin(0.5).setPosition(0, this.bh * 0.22);
+    } else if (hasText) {
+      this.labelText!.setOrigin(0.5).setPosition(0, 0).setWordWrapWidth(this.bw - 24);
+    }
+  }
+
+  private wrapLabel(width: number): void {
+    if (this.labelText) this.labelText.setWordWrapWidth(Math.max(40, width));
+  }
+
+  private animateScale(s: number): void {
+    this.scene.tweens.add({ targets: this, scale: s, duration: 110, ease: 'Back.easeOut' });
+  }
+
+  private redraw(): void {
+    const p = this.enabled ? this.palette : DISABLED;
+    const w = this.bw;
+    const h = this.bh;
+    const r = this.rad;
+    const g = this.bg;
+    g.clear();
+    // тень / нижний бортик
+    g.fillStyle(Phaser.Display.Color.HexStringToColor(p.edge).color, 0.85);
+    g.fillRoundedRect(-w / 2, -h / 2 + 5, w, h, r);
+    // основа
+    g.fillStyle(Phaser.Display.Color.HexStringToColor(p.bottom).color, 1);
+    g.fillRoundedRect(-w / 2, -h / 2, w, h, r);
+    // верхняя подсветка (имитация градиента)
+    g.fillStyle(Phaser.Display.Color.HexStringToColor(p.top).color, 1);
+    g.fillRoundedRect(-w / 2 + 3, -h / 2 + 2, w - 6, h * 0.52, Math.max(4, r - 2));
+    g.fillStyle(0xffffff, 0.35);
+    g.fillRoundedRect(-w / 2 + 10, -h / 2 + 4, w - 20, Math.max(3, h * 0.1), 4);
+    // рамка
+    g.lineStyle(2.5, Phaser.Display.Color.HexStringToColor(p.edge).color, 0.9);
+    g.strokeRoundedRect(-w / 2, -h / 2, w, h, r);
+  }
+
+  setLabel(label: string): this {
+    if (this.labelText) {
+      this.labelText.setText(label);
+      this.layout();
+    }
+    return this;
+  }
+
+  setSublabel(sub: string): this {
+    if (this.subText) {
+      this.subText.setText(sub);
+      this.layout();
+    }
+    return this;
+  }
+
+  setColor(color: ButtonColor): this {
+    this.color = color;
+    this.palette = BUTTON_COLORS[color];
+    this.redraw();
+    if (this.labelText) this.labelText.setColor(this.enabled ? this.palette.text : DISABLED.text);
+    if (this.subText) this.subText.setColor(this.enabled ? this.palette.sub : DISABLED.sub);
+    return this;
+  }
+
+  setEnabled(enabled: boolean): this {
+    if (this.enabled === enabled) return this;
+    this.enabled = enabled;
+    this.redraw();
+    if (this.labelText) this.labelText.setColor(enabled ? this.palette.text : DISABLED.text);
+    if (this.subText) this.subText.setColor(enabled ? this.palette.sub : DISABLED.sub);
+    if (this.input) this.input.cursor = enabled ? 'pointer' : 'default';
+    return this;
+  }
+
+  setSelected(selected: boolean): this {
+    this.setColor(selected ? 'gold' : 'cream');
+    return this;
+  }
+
+  setIconVisible(visible: boolean): this {
+    if (!this.iconImg || this.iconImg.visible === visible) return this;
+    this.iconImg.setVisible(visible);
+    this.layout();
+    return this;
+  }
+
+  setIcon(key: string): this {
+    if (this.iconImg) this.iconImg.setTexture(key);
+    return this;
+  }
+}
+
+export interface PanelStyle {
+  fill?: number;
+  fillAlpha?: number;
+  border?: number;
+  borderAlpha?: number;
+  radius?: number;
+  shadow?: boolean;
+  shadowAlpha?: number;
+  highlight?: boolean;
+  strokeWidth?: number;
+}
+
+/** Рисует аккуратную панель в локальных координатах (x,y — левый верхний угол). */
+export function drawPanel(
+  g: Phaser.GameObjects.Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  s: PanelStyle = {},
+): void {
+  const radius = s.radius ?? 26;
+  const fill = s.fill ?? 0xfff9f2;
+  const border = s.border ?? 0xf0c7b6;
+  if (s.shadow !== false) {
+    g.fillStyle(0x6b3f52, s.shadowAlpha ?? 0.16);
+    g.fillRoundedRect(x, y + (s.shadow ? 8 : 6), w, h, radius);
+  }
+  g.fillStyle(fill, s.fillAlpha ?? 0.97);
+  g.fillRoundedRect(x, y, w, h, radius);
+  if (s.highlight !== false) {
+    g.fillStyle(0xffffff, 0.55);
+    g.fillRoundedRect(x + 10, y + 5, w - 20, 7, 4);
+  }
+  g.lineStyle(s.strokeWidth ?? 3, border, s.borderAlpha ?? 1);
+  g.strokeRoundedRect(x, y, w, h, radius);
+}
+
+/** Рекурсивно отключает ввод у объекта и всех его потомков-контейнеров. */
+function disableInputDeep(obj: Phaser.GameObjects.GameObject): void {
+  const withInput = obj as Phaser.GameObjects.GameObject & { disableInteractive?: () => unknown };
+  if (withInput.input && typeof withInput.disableInteractive === 'function') withInput.disableInteractive();
+  const container = obj as Phaser.GameObjects.Container;
+  if (Array.isArray(container.list)) {
+    container.list.forEach((child) => disableInputDeep(child));
+  }
+}
+
+export interface ModalOptions {
+  name: string;
+  w: number;
+  h: number;
+  build: (content: Phaser.GameObjects.Container, w: number, h: number) => void;
+  /** Не затемнять и не блокировать фон (для лёгких карточек). */
+  dim?: boolean;
+  onClose?: () => void;
+}
+
+/** Хост модальных окон: затемнение, панель, пружинное появление. */
+export class ModalHost {
+  private root: Phaser.GameObjects.Container;
+  private dim: Phaser.GameObjects.Rectangle;
+  private panel: Phaser.GameObjects.Container | null = null;
+  private stale: Phaser.GameObjects.Container[] = [];
+  private currentName: string | null = null;
+  private onCloseCb: (() => void) | undefined;
+  primaryAction: (() => void) | null = null;
+
+  constructor(private scene: Phaser.Scene) {
+    this.root = scene.add.container(0, 0).setDepth(3000);
+    this.dim = scene.add.rectangle(640, 360, 1280, 720, 0x3a2636, 0.55).setInteractive();
+    this.dim.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+    });
+    this.root.add(this.dim);
+    this.root.setVisible(false);
+  }
+
+  get isOpen(): boolean {
+    return this.currentName !== null;
+  }
+
+  get name(): string | null {
+    return this.currentName;
+  }
+
+  open(o: ModalOptions): void {
+    this.destroyPanel();
+    // подчищаем панели, которые ещё доигрывают анимацию закрытия
+    this.stale.forEach((p) => p.destroy());
+    this.stale = [];
+    this.currentName = o.name;
+    this.onCloseCb = o.onClose;
+    this.primaryAction = null;
+    this.root.setVisible(true);
+    const useDim = o.dim !== false;
+    this.dim.setVisible(useDim);
+    this.dim.setAlpha(useDim ? 0.55 : 0);
+    this.dim.setFillStyle(0x3a2636, useDim ? 0.55 : 0);
+    if (useDim) this.dim.setInteractive();
+    else this.dim.disableInteractive();
+
+    const panel = this.scene.add.container(640, 360);
+    const g = this.scene.add.graphics();
+    drawPanel(g, -o.w / 2, -o.h / 2, o.w, o.h, { radius: 34, shadow: true, shadowAlpha: 0.22 });
+    // декоративная внутренняя рамка
+    g.lineStyle(2, 0xf6dccd, 0.9);
+    g.strokeRoundedRect(-o.w / 2 + 10, -o.h / 2 + 10, o.w - 20, o.h - 20, 26);
+    panel.add(g);
+
+    const content = this.scene.add.container(0, 0);
+    panel.add(content);
+    o.build(content, o.w, o.h);
+
+    panel.setScale(0.82);
+    panel.setAlpha(0);
+    this.root.add(panel);
+    this.panel = panel;
+    this.scene.tweens.add({ targets: panel, scale: 1, alpha: 1, duration: 260, ease: 'Back.easeOut' });
+    audio.play('open');
+  }
+
+  close(): void {
+    if (this.currentName === null) return;
+    audio.play('close');
+    this.finishClose();
+  }
+
+  /** Закрыть без звука и анимации (например, при переходе к следующему окну). */
+  closeSilent(): void {
+    const cb = this.onCloseCb;
+    this.onCloseCb = undefined;
+    this.primaryAction = null;
+    this.currentName = null;
+    this.dim.disableInteractive();
+    this.destroyPanel();
+    this.stale.forEach((p) => {
+      disableInputDeep(p);
+      p.destroy();
+    });
+    this.stale = [];
+    this.root.setVisible(false);
+    cb?.();
+  }
+
+  private finishClose(): void {
+    const cb = this.onCloseCb;
+    this.onCloseCb = undefined;
+    this.primaryAction = null;
+    this.currentName = null;
+    // сразу снимаем перехват ввода: даже если анимация закрытия ещё идёт,
+    // клики по HUD больше не блокируются
+    this.dim.disableInteractive();
+    const panel = this.panel;
+    this.panel = null;
+    if (panel) {
+      // у закрывающейся панели сразу отключаем ввод, чтобы «умирающие» кнопки
+      // не перехватывали клики по только что открытому следующему окну
+      disableInputDeep(panel);
+      this.stale.push(panel);
+      this.scene.tweens.add({
+        targets: panel,
+        scale: 0.9,
+        alpha: 0,
+        duration: 140,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          const idx = this.stale.indexOf(panel);
+          if (idx >= 0) this.stale.splice(idx, 1);
+          panel.destroy();
+          if (this.panel === null && this.currentName === null && this.stale.length === 0) this.root.setVisible(false);
+        },
+      });
+    } else if (this.currentName === null) {
+      this.root.setVisible(false);
+    }
+    cb?.();
+  }
+
+  private destroyPanel(): void {
+    if (this.panel) {
+      disableInputDeep(this.panel);
+      this.panel.destroy();
+      this.panel = null;
+    }
+  }
+}
+
+/** Всплывающее уведомление вверху экрана. */
+export function showToast(scene: Phaser.Scene, message: string, opts: { color?: ButtonColor; icon?: string; y?: number; duration?: number } = {}): void {
+  const color = opts.color ?? 'cream';
+  const p = BUTTON_COLORS[color];
+  const y = opts.y ?? 84;
+  const c = scene.add.container(640, -60).setDepth(3500);
+  const txt = scene.add.text(0, 0, message, textStyle(22, p.text === '#FFFFFF' ? COLORS.brown : p.text, { align: 'center' }));
+  txt.setOrigin(0.5);
+  const w = Math.min(900, txt.width + (opts.icon ? 100 : 64));
+  const g = scene.add.graphics();
+  const fill = Phaser.Display.Color.HexStringToColor(p.top).color;
+  g.fillStyle(0x6b3f52, 0.2);
+  g.fillRoundedRect(-w / 2, -26, w, 54, 27);
+  g.fillStyle(fill, 0.97);
+  g.fillRoundedRect(-w / 2, -28, w, 52, 26);
+  g.lineStyle(3, Phaser.Display.Color.HexStringToColor(p.edge).color, 1);
+  g.strokeRoundedRect(-w / 2, -28, w, 52, 26);
+  c.add(g);
+  if (opts.icon) {
+    const ic = scene.add.image(-w / 2 + 32, -2, opts.icon);
+    ic.setDisplaySize(32, 32);
+    c.add(ic);
+    txt.setX(16);
+  }
+  c.add(txt);
+  const dur = opts.duration ?? 2200;
+  scene.tweens.add({ targets: c, y, duration: 300, ease: 'Back.easeOut' });
+  scene.time.delayedCall(dur, () => {
+    scene.tweens.add({ targets: c, y: -70, alpha: 0, duration: 280, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
+  });
+}
+
+/** Круглая иконка-кнопка (звук, пауза, настройки). */
+export function iconButton(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  icon: string,
+  onClick: () => void,
+  opts: { size?: number; bg?: string; silent?: boolean } = {},
+): Phaser.GameObjects.Container {
+  const size = opts.size ?? 50;
+  const r = size / 2 - 2;
+  const c = scene.add.container(x, y);
+  const g = scene.add.graphics();
+  const fill = Phaser.Display.Color.HexStringToColor(opts.bg ?? '#FFF3E8').color;
+  g.fillStyle(0x6b3f52, 0.22);
+  g.fillCircle(0, 3, r);
+  g.fillStyle(fill, 0.97);
+  g.fillCircle(0, 0, r);
+  g.lineStyle(3, 0xe3b6a4, 1);
+  g.strokeCircle(0, 0, r);
+  g.fillStyle(0xffffff, 0.4);
+  g.fillEllipse(-r * 0.18, -r * 0.5, r * 0.9, r * 0.42);
+  c.add(g);
+  const img = scene.add.image(0, 0, icon);
+  const icSize = Math.round(size * 0.62);
+  img.setDisplaySize(icSize, icSize);
+  c.add(img);
+  c.setSize(size, size);
+  c.setInteractive(new Phaser.Geom.Rectangle(0, 0, size, size), Phaser.Geom.Rectangle.Contains);
+  c.input!.cursor = 'pointer';
+  c.on('pointerover', () => scene.tweens.add({ targets: c, scale: 1.08, duration: 100 }));
+  c.on('pointerout', () => scene.tweens.add({ targets: c, scale: 1, duration: 100 }));
+  c.on('pointerdown', () => scene.tweens.add({ targets: c, scale: 0.93, duration: 70, yoyo: true }));
+  c.on('pointerup', () => {
+    if (!opts.silent) audio.play('click');
+    onClick();
+  });
+  return c;
+}

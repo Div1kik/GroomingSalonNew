@@ -1,0 +1,802 @@
+import { svgDoc, lin, rad, dropShadow, blurFilter, paw, heart, type SvgDef } from './svg';
+import type { ThemeId } from '../types';
+
+/* =========================================================================
+ *  Фон салона «Лапки и бантики»: 1280×720, 4 варианта освещения
+ *  (утро / день / вечер / ночь) + слои декора за улучшение «Уютный интерьер».
+ * ========================================================================= */
+
+interface Palette {
+  wallTop: string;
+  wallBot: string;
+  pattern: string;
+  wainscot: string;
+  wainscotLight: string;
+  wainscotLine: string;
+  floorA: string;
+  floorB: string;
+  floorLine: string;
+  baseboard: string;
+  skyTop: string;
+  skyBot: string;
+  sun: string;
+  sunGlow: string;
+  cloud: string;
+  cloudShade: string;
+  hills: [string, string, string];
+  beam: string;
+  beamOp: number;
+  curtainA: string;
+  curtainB: string;
+  frame: string;
+  wood: string;
+  woodDark: string;
+  lampGlow: number;
+  rugA: string;
+  rugB: string;
+  leafA: string;
+  leafB: string;
+  pot: string;
+  sunY: number;
+  night: boolean;
+  vignette: string;
+  vignetteOp: number;
+}
+
+const PALETTES: Record<ThemeId, Palette> = {
+  morning: {
+    wallTop: '#FDF0E4',
+    wallBot: '#F9DFD6',
+    pattern: '#F3C9C0',
+    wainscot: '#FBEAE0',
+    wainscotLight: '#FFF6EF',
+    wainscotLine: '#E7C2B5',
+    floorA: '#F2D0AC',
+    floorB: '#E3B98F',
+    floorLine: '#D09F76',
+    baseboard: '#FFF7F0',
+    skyTop: '#A6DBFF',
+    skyBot: '#FFE9C9',
+    sun: '#FFD27A',
+    sunGlow: '#FFEDBE',
+    cloud: '#FFFFFF',
+    cloudShade: '#E4F0FB',
+    hills: ['#CDE8DB', '#B4D9CD', '#F3D2BE'],
+    beam: '#FFF0C4',
+    beamOp: 0.55,
+    curtainA: '#FFD6E1',
+    curtainB: '#F7A9C0',
+    frame: '#FFFBF5',
+    wood: '#F4D2AE',
+    woodDark: '#D9A57E',
+    lampGlow: 0.3,
+    rugA: '#FDE4E7',
+    rugB: '#F9C9D4',
+    leafA: '#A9E0B4',
+    leafB: '#6FC28C',
+    pot: '#F7A9A0',
+    sunY: 0.33,
+    night: false,
+    vignette: '#FFD9B8',
+    vignetteOp: 0.0,
+  },
+  day: {
+    wallTop: '#EFF9F3',
+    wallBot: '#D9EFE5',
+    pattern: '#CBE6DA',
+    wainscot: '#F5FBF8',
+    wainscotLight: '#FFFFFF',
+    wainscotLine: '#C7E1D6',
+    floorA: '#F5D8B8',
+    floorB: '#E7C099',
+    floorLine: '#D2A177',
+    baseboard: '#FFFFFF',
+    skyTop: '#8FD3FF',
+    skyBot: '#DFF4FF',
+    sun: '#FFE27A',
+    sunGlow: '#FFF6CE',
+    cloud: '#FFFFFF',
+    cloudShade: '#DDEBF8',
+    hills: ['#B9E2D0', '#9FD3C6', '#F2D9C6'],
+    beam: '#FFFFFF',
+    beamOp: 0.42,
+    curtainA: '#FFE1EB',
+    curtainB: '#F9B6CB',
+    frame: '#FFFFFF',
+    wood: '#F4D6B4',
+    woodDark: '#D9A982',
+    lampGlow: 0.18,
+    rugA: '#FDECEA',
+    rugB: '#FAD2D8',
+    leafA: '#A4E2AE',
+    leafB: '#64BE86',
+    pot: '#F7B1A8',
+    sunY: 0.27,
+    night: false,
+    vignette: '#FFE8D0',
+    vignetteOp: 0.0,
+  },
+  evening: {
+    wallTop: '#F8E0CC',
+    wallBot: '#EEBFB8',
+    pattern: '#E6B0AA',
+    wainscot: '#F6DCCD',
+    wainscotLight: '#FFE9DB',
+    wainscotLine: '#D9A79C',
+    floorA: '#EAC09A',
+    floorB: '#D6A47E',
+    floorLine: '#BD8B6A',
+    baseboard: '#FFEFE3',
+    skyTop: '#FF9E7A',
+    skyBot: '#FFDCA6',
+    sun: '#FF9A5A',
+    sunGlow: '#FFC78F',
+    cloud: '#FFE3D1',
+    cloudShade: '#F2B2A2',
+    hills: ['#D9A9A8', '#C796A0', '#F0B99E'],
+    beam: '#FFB680',
+    beamOp: 0.5,
+    curtainA: '#F9C4D0',
+    curtainB: '#E88CA8',
+    frame: '#FFF4EA',
+    wood: '#EBC3A0',
+    woodDark: '#CC9670',
+    lampGlow: 0.6,
+    rugA: '#F6D4D1',
+    rugB: '#EFB2B9',
+    leafA: '#9ACA9A',
+    leafB: '#6BAA74',
+    pot: '#EE9A8E',
+    sunY: 0.6,
+    night: false,
+    vignette: '#B05A4A',
+    vignetteOp: 0.2,
+  },
+  night: {
+    wallTop: '#4C5189',
+    wallBot: '#3B3F70',
+    pattern: '#5A609C',
+    wainscot: '#545A93',
+    wainscotLight: '#636AA6',
+    wainscotLine: '#373B6A',
+    floorA: '#6C5D7C',
+    floorB: '#564967',
+    floorLine: '#443856',
+    baseboard: '#8287C0',
+    skyTop: '#101840',
+    skyBot: '#3A4A90',
+    sun: '#FFF1B8',
+    sunGlow: '#BFCBFF',
+    cloud: '#7C86C6',
+    cloudShade: '#5A65A8',
+    hills: ['#2C3464', '#39427A', '#4B5088'],
+    beam: '#BFD0FF',
+    beamOp: 0.22,
+    curtainA: '#7C7AB8',
+    curtainB: '#5D5C9E',
+    frame: '#CBCDF2',
+    wood: '#8E7FA4',
+    woodDark: '#6A5C82',
+    lampGlow: 1.0,
+    rugA: '#6E6390',
+    rugB: '#8C78AC',
+    leafA: '#6E9A8E',
+    leafB: '#4A7A78',
+    pot: '#B08C9E',
+    sunY: 0.27,
+    night: true,
+    vignette: '#0F1338',
+    vignetteOp: 0.38,
+  },
+};
+
+function cloud(cx: number, cy: number, s: number, a: string, b: string, op = 1): string {
+  return `<g transform="translate(${cx} ${cy}) scale(${s})" opacity="${op}">
+    <ellipse cx="2" cy="8" rx="34" ry="14" fill="${b}"/>
+    <ellipse cx="-18" cy="2" rx="18" ry="14" fill="${a}"/>
+    <ellipse cx="10" cy="-6" rx="22" ry="18" fill="${a}"/>
+    <ellipse cx="28" cy="3" rx="16" ry="12" fill="${a}"/>
+  </g>`;
+}
+
+function windowSvg(
+  id: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  p: Palette,
+  variant: number,
+): { defs: string; body: string } {
+  const r = w / 2;
+  const defs = `
+    <clipPath id="wc${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/></clipPath>
+    ${lin(`sky${id}`, [
+      [0, p.skyTop],
+      [1, p.skyBot],
+    ])}
+    ${rad(`sun${id}`, [
+      [0, p.sunGlow, 0.95],
+      [0.45, p.sunGlow, 0.45],
+      [1, p.sunGlow, 0],
+    ])}
+    ${lin(`fr${id}`, [
+      [0, '#FFFFFF'],
+      [0.5, p.frame],
+      [1, p.wainscotLight],
+    ])}
+    ${lin(`cur${id}`, [
+      [0, p.curtainA],
+      [1, p.curtainB],
+    ])}
+  `;
+
+  const sunX = variant === 0 ? x + w * 0.66 : x + w * 0.34;
+  const sunY = y + h * p.sunY;
+  let sky = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#sky${id})"/>`;
+  // солнце / луна
+  sky += `<circle cx="${sunX}" cy="${sunY}" r="86" fill="url(#sun${id})"/>`;
+  if (p.night) {
+    // луна-полумесяц + звёзды
+    sky += `<g transform="translate(${sunX} ${sunY})">
+      <path d="M8 -22 A24 24 0 1 0 22 10 A19 19 0 1 1 8 -22 Z" fill="${p.sun}"/>
+      <circle cx="-52" cy="-34" r="2.2" fill="#FFF6D0"/><circle cx="40" cy="-44" r="1.8" fill="#FFF6D0"/>
+      <circle cx="54" cy="26" r="2" fill="#FFF6D0"/><circle cx="-44" cy="28" r="1.6" fill="#FFF6D0"/>
+      <circle cx="-16" cy="-52" r="1.5" fill="#FFF6D0"/><circle cx="22" cy="44" r="1.4" fill="#FFF6D0"/>
+      <path d="M-28 -10 l1.6 3.6 3.8 .6 -2.8 2.7 .7 3.9 -3.6 -1.9 -3.6 1.9 .7 -3.9 -2.8 -2.7 3.8 -.6z" fill="#FFF6D0" opacity="0.9"/>
+    </g>`;
+  } else {
+    sky += `<circle cx="${sunX}" cy="${sunY}" r="24" fill="${p.sun}"/>
+      <circle cx="${sunX - 8}" cy="${sunY - 8}" r="8" fill="#FFFFFF" opacity="0.45"/>`;
+  }
+  // облака
+  if (variant === 0) {
+    sky += cloud(x + w * 0.3, y + h * 0.34, 0.72, p.cloud, p.cloudShade, p.night ? 0.7 : 0.95);
+    sky += cloud(x + w * 0.72, y + h * 0.56, 0.55, p.cloud, p.cloudShade, p.night ? 0.55 : 0.85);
+    sky += cloud(x + w * 0.2, y + h * 0.72, 0.4, p.cloud, p.cloudShade, p.night ? 0.45 : 0.7);
+  } else {
+    sky += cloud(x + w * 0.74, y + h * 0.4, 0.68, p.cloud, p.cloudShade, p.night ? 0.7 : 0.95);
+    sky += cloud(x + w * 0.28, y + h * 0.58, 0.58, p.cloud, p.cloudShade, p.night ? 0.55 : 0.85);
+    sky += cloud(x + w * 0.78, y + h * 0.74, 0.38, p.cloud, p.cloudShade, p.night ? 0.45 : 0.7);
+  }
+  // далёкие холмы и крыши
+  sky += `<path d="M${x} ${y + h * 0.84} Q ${x + w * 0.24} ${y + h * 0.68} ${x + w * 0.5} ${y + h * 0.82} T ${x + w} ${y + h * 0.78} V${y + h} H${x} Z" fill="${p.hills[0]}"/>`;
+  sky += `<path d="M${x} ${y + h * 0.9} Q ${x + w * 0.3} ${y + h * 0.78} ${x + w * 0.62} ${y + h * 0.9} T ${x + w} ${y + h * 0.86} V${y + h} H${x} Z" fill="${p.hills[1]}"/>`;
+  // домики с огоньками
+  const bx = variant === 0 ? x + w * 0.12 : x + w * 0.58;
+  const by = y + h * 0.86;
+  sky += `<g transform="translate(${bx} ${by})">
+    <rect x="0" y="-22" width="26" height="24" rx="3" fill="${p.hills[2]}"/>
+    <path d="M-3 -22 L13 -36 L29 -22 Z" fill="${p.hills[2]}"/>
+    <rect x="30" y="-16" width="20" height="18" rx="3" fill="${p.hills[2]}"/>
+    <path d="M28 -16 L40 -28 L52 -16 Z" fill="${p.hills[2]}"/>
+    <rect x="6" y="-15" width="7" height="8" rx="1.5" fill="${p.night ? '#FFE08A' : '#FFF6E4'}"/>
+    <rect x="37" y="-10" width="6" height="7" rx="1.5" fill="${p.night ? '#FFE08A' : '#FFF6E4'}"/>
+  </g>`;
+
+  const body = `
+    <!-- тень окна -->
+    <rect x="${x - 12}" y="${y - 4}" width="${w + 24}" height="${h + 26}" rx="${r + 12}" fill="#6B3F52" opacity="0.12" filter="url(#soft)"/>
+    <!-- стекло -->
+    <g clip-path="url(#wc${id})">${sky}</g>
+    <!-- блик на стекле -->
+    <g clip-path="url(#wc${id})">
+      <path d="M${x + w * 0.12} ${y + h * 0.08} L${x + w * 0.34} ${y + h * 0.02} L${x + w * 0.2} ${y + h * 0.5} L${x + w * 0.04} ${y + h * 0.5} Z" fill="#FFFFFF" opacity="0.16"/>
+      <path d="M${x + w * 0.42} ${y + h * 0.02} L${x + w * 0.52} ${y + h * 0.02} L${x + w * 0.36} ${y + h * 0.5} L${x + w * 0.28} ${y + h * 0.5} Z" fill="#FFFFFF" opacity="0.12"/>
+    </g>
+    <!-- рама -->
+    <rect x="${x - 7}" y="${y - 7}" width="${w + 14}" height="${h + 14}" rx="${r + 7}" fill="none" stroke="url(#fr${id})" stroke-width="14"/>
+    <rect x="${x - 7}" y="${y - 7}" width="${w + 14}" height="${h + 14}" rx="${r + 7}" fill="none" stroke="${p.wainscotLine}" stroke-width="2.5" opacity="0.75"/>
+    <!-- переплёт -->
+    <path d="M${x + w / 2} ${y + 2} V${y + h - 2}" stroke="url(#fr${id})" stroke-width="8" stroke-linecap="round"/>
+    <path d="M${x + 2} ${y + h * 0.52} H${x + w - 2}" stroke="url(#fr${id})" stroke-width="8" stroke-linecap="round"/>
+    <path d="M${x + w / 2 - 2} ${y + 6} V${y + h - 4}" stroke="#FFFFFF" stroke-width="2" opacity="0.7"/>
+    <!-- подоконник -->
+    <rect x="${x - 24}" y="${y + h - 6}" width="${w + 48}" height="18" rx="9" fill="url(#fr${id})" stroke="${p.wainscotLine}" stroke-width="2.5"/>
+    <rect x="${x - 10}" y="${y + h + 12}" width="${w + 20}" height="8" rx="4" fill="#6B3F52" opacity="0.12" filter="url(#soft)"/>
+    <!-- шторы -->
+    <g>
+      <path d="M${x - 34} ${y - 14} H${x + 26} C${x + 22} ${y + h * 0.3} ${x + 40} ${y + h * 0.55} ${x + 22} ${y + h * 0.8} C${x + 26} ${y + h * 0.92} ${x + 18} ${y + h + 4} ${x + 12} ${y + h + 10} H${x - 34} Z" fill="url(#cur${id})" stroke="${p.curtainB}" stroke-width="2.5"/>
+      <path d="M${x - 18} ${y - 8} C${x - 14} ${y + h * 0.35} ${x - 2} ${y + h * 0.62} ${x - 14} ${y + h + 4}" stroke="#FFFFFF" stroke-width="3" fill="none" opacity="0.35" stroke-linecap="round"/>
+      <path d="M${x + 2} ${y - 8} C${x + 6} ${y + h * 0.3} ${x + 14} ${y + h * 0.62} ${x + 4} ${y + h + 4}" stroke="${p.curtainB}" stroke-width="2.5" fill="none" opacity="0.35" stroke-linecap="round"/>
+      <rect x="${x - 36}" y="${y + h * 0.64}" width="58" height="12" rx="6" fill="${p.curtainB}" transform="rotate(-6 ${x - 7} ${y + h * 0.64})"/>
+      <circle cx="${x - 6}" cy="${y + h * 0.66}" r="5" fill="#FFF6EE"/>
+    </g>
+    <g>
+      <path d="M${x + w + 34} ${y - 14} H${x + w - 26} C${x + w - 22} ${y + h * 0.3} ${x + w - 40} ${y + h * 0.55} ${x + w - 22} ${y + h * 0.8} C${x + w - 26} ${y + h * 0.92} ${x + w - 18} ${y + h + 4} ${x + w - 12} ${y + h + 10} H${x + w + 34} Z" fill="url(#cur${id})" stroke="${p.curtainB}" stroke-width="2.5"/>
+      <path d="M${x + w + 18} ${y - 8} C${x + w + 14} ${y + h * 0.35} ${x + w + 2} ${y + h * 0.62} ${x + w + 14} ${y + h + 4}" stroke="#FFFFFF" stroke-width="3" fill="none" opacity="0.35" stroke-linecap="round"/>
+      <rect x="${x + w - 22}" y="${y + h * 0.64}" width="58" height="12" rx="6" fill="${p.curtainB}" transform="rotate(6 ${x + w + 7} ${y + h * 0.64})"/>
+      <circle cx="${x + w + 6}" cy="${y + h * 0.66}" r="5" fill="#FFF6EE"/>
+    </g>
+    <!-- карниз -->
+    <rect x="${x - 42}" y="${y - 22}" width="${w + 84}" height="10" rx="5" fill="${p.woodDark}"/>
+    <circle cx="${x - 42}" cy="${y - 17}" r="8" fill="${p.woodDark}"/><circle cx="${x + w + 42}" cy="${y - 17}" r="8" fill="${p.woodDark}"/>
+    <circle cx="${x - 42}" cy="${y - 17}" r="3.5" fill="${p.wood}"/><circle cx="${x + w + 42}" cy="${y - 17}" r="3.5" fill="${p.wood}"/>
+  `;
+  return { defs, body };
+}
+
+function plant(x: number, y: number, s: number, p: Palette, flip = 1): string {
+  // Горшок стоит на y, растение тянется вверх примерно на 190*s
+  return `<g transform="translate(${x} ${y}) scale(${s * flip} ${s})">
+    <ellipse cx="0" cy="2" rx="46" ry="10" fill="#5A3A4A" opacity="0.18" filter="url(#soft)"/>
+    <!-- листья -->
+    <g stroke="${p.leafB}" stroke-width="3" stroke-linejoin="round">
+      <path d="M0 -52 C-20 -86 -62 -108 -78 -140 C-44 -138 -12 -112 0 -68 Z" fill="${p.leafB}"/>
+      <path d="M0 -56 C6 -96 34 -130 66 -150 C64 -112 40 -80 2 -60 Z" fill="${p.leafA}"/>
+      <path d="M0 -50 C-34 -58 -70 -72 -96 -100 C-58 -102 -24 -84 0 -62 Z" fill="${p.leafA}"/>
+      <path d="M0 -52 C30 -62 62 -78 88 -106 C56 -104 26 -88 2 -64 Z" fill="${p.leafB}"/>
+      <path d="M0 -58 C-12 -94 -20 -128 -8 -164 C12 -134 16 -94 4 -58 Z" fill="${p.leafA}"/>
+      <path d="M-8 -60 C-40 -78 -58 -96 -70 -124 C-40 -112 -18 -92 -2 -66 Z" fill="#FFFFFF" opacity="0.14"/>
+    </g>
+    <g stroke="${p.leafB}" stroke-width="2" fill="none" opacity="0.55" stroke-linecap="round">
+      <path d="M-4 -70 C-18 -92 -40 -114 -66 -134"/><path d="M4 -70 C18 -98 38 -124 58 -142"/>
+      <path d="M-4 -66 C-34 -76 -60 -86 -84 -98"/><path d="M4 -68 C30 -78 56 -90 80 -102"/>
+      <path d="M2 -72 V-150"/>
+    </g>
+    <!-- горшок -->
+    <path d="M-38 -54 H38 L30 -2 C29 6 22 10 16 10 H-16 C-22 10 -29 6 -30 -2 Z" fill="${p.pot}" stroke="#C97C74" stroke-width="3"/>
+    <rect x="-42" y="-62" width="84" height="14" rx="7" fill="${p.pot}" stroke="#C97C74" stroke-width="3"/>
+    <path d="M-30 -52 L-24 -10" stroke="#FFFFFF" stroke-width="5" opacity="0.35" stroke-linecap="round"/>
+    ${heart(0, -27, 18, '#FFFFFF', 'opacity="0.75"')}
+  </g>`;
+}
+
+function shelf(
+  x: number,
+  y: number,
+  w: number,
+  p: Palette,
+  kind: 0 | 1,
+): string {
+  const board = `<g>
+    <rect x="${x}" y="${y + 12}" width="${w}" height="12" rx="6" fill="#5A3A4A" opacity="0.16" filter="url(#soft)"/>
+    <rect x="${x}" y="${y}" width="${w}" height="14" rx="7" fill="url(#woodGrad)" stroke="${p.woodDark}" stroke-width="2"/>
+    <rect x="${x + 8}" y="${y + 2.5}" width="${w - 16}" height="4" rx="2" fill="#FFFFFF" opacity="0.35"/>
+    <path d="M${x + 22} ${y + 14} l0 18 l16 -18 Z" fill="${p.woodDark}"/>
+    <path d="M${x + w - 22} ${y + 14} l0 18 l-16 -18 Z" fill="${p.woodDark}"/>
+  </g>`;
+
+  if (kind === 0) {
+    // левая полка: флакончики, баночка с ватой, кактус, полотенца
+    return `${board}
+    <g>
+      <!-- пумповый флакон -->
+      <g transform="translate(${x + 21} ${y})">
+        <rect x="0" y="-52" width="28" height="52" rx="9" fill="#D9C9F5" stroke="#9F8AD6" stroke-width="2.5"/>
+        <rect x="6" y="-64" width="16" height="14" rx="4" fill="#FFF6FF" stroke="#9F8AD6" stroke-width="2.5"/>
+        <path d="M14 -64 V-72 H30 V-66 H22" fill="none" stroke="#9F8AD6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="3" y="-44" width="22" height="22" rx="5" fill="#FFF8FD"/>
+        ${heart(14, -33, 14, '#F58BAE')}
+        <path d="M6 -46 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+      </g>
+      <!-- спрей -->
+      <g transform="translate(${x + 60} ${y})">
+        <rect x="0" y="-58" width="30" height="58" rx="11" fill="#A9E4D0" stroke="#5BBB9D" stroke-width="2.5"/>
+        <rect x="7" y="-72" width="16" height="16" rx="5" fill="#FFF8F0" stroke="#5BBB9D" stroke-width="2.5"/>
+        <path d="M7 -66 H-4 V-58" fill="none" stroke="#5BBB9D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="15" cy="-32" r="9" fill="#FFFFFF" opacity="0.85"/>
+        ${paw(15, -31, 14, '#5BBB9D')}
+        <path d="M5 -52 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.45" stroke-linecap="round"/>
+      </g>
+      <!-- банка с ватой -->
+      <g transform="translate(${x + 100} ${y})">
+        <rect x="0" y="-44" width="46" height="44" rx="11" fill="#D6EFFF" stroke="#7FB8E0" stroke-width="2.5" opacity="0.95"/>
+        <g fill="#FFFFFF" stroke="#C6DDF0" stroke-width="1.5"><circle cx="13" cy="-22" r="9"/><circle cx="29" cy="-26" r="10"/><circle cx="22" cy="-13" r="8"/><circle cx="36" cy="-14" r="7"/></g>
+        <rect x="-3" y="-54" width="52" height="12" rx="6" fill="#F7A9C0" stroke="#D9738F" stroke-width="2.5"/>
+      </g>
+      <!-- кактус -->
+      <g transform="translate(${x + 172} ${y})">
+        <path d="M-16 -20 H16 L12 0 H-12 Z" fill="#F7A9A0" stroke="#C97C74" stroke-width="2.5"/>
+        <rect x="-19" y="-25" width="38" height="8" rx="4" fill="#F7A9A0" stroke="#C97C74" stroke-width="2.5"/>
+        <path d="M0 -25 C-14 -25 -13 -44 -6 -46 C-5 -36 -2 -34 0 -34 C2 -34 5 -36 6 -46 C13 -44 14 -25 0 -25 Z" fill="#8FD3A0" stroke="#5BAA78" stroke-width="2.5"/>
+        <path d="M-10 -32 C-18 -34 -18 -42 -14 -44" fill="none" stroke="#8FD3A0" stroke-width="7" stroke-linecap="round"/>
+        <circle cx="0" cy="-48" r="4.5" fill="#FF9EBC"/>
+      </g>
+      <!-- стопка полотенец -->
+      <g transform="translate(${x + 204} ${y})">
+        <rect x="0" y="-14" width="44" height="14" rx="7" fill="#FFD3DF" stroke="#E88AA6" stroke-width="2.2"/>
+        <rect x="2" y="-27" width="40" height="14" rx="7" fill="#C9F5E4" stroke="#58B99A" stroke-width="2.2"/>
+        <rect x="4" y="-40" width="36" height="14" rx="7" fill="#FFE7A8" stroke="#E0A93E" stroke-width="2.2"/>
+        <path d="M10 -33 h22 M8 -20 h26 M8 -7 h24" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
+      </g>
+    </g>`;
+  }
+  // правая полка: ампельное растение, флаконы, фоторамка, свеча
+  return `${board}
+    <g>
+      <!-- ампельное растение -->
+      <g transform="translate(${x + 34} ${y})">
+        <path d="M-18 -34 C-18 -52 18 -52 18 -34 C18 -22 -18 -22 -18 -34 Z" fill="#F6C7A8" stroke="#D19B78" stroke-width="2.5"/>
+        <rect x="-21" y="-40" width="42" height="8" rx="4" fill="#F6C7A8" stroke="#D19B78" stroke-width="2.5"/>
+        <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
+          <ellipse cx="-8" cy="-54" rx="11" ry="8" transform="rotate(-24 -8 -54)"/>
+          <ellipse cx="8" cy="-56" rx="11" ry="8" transform="rotate(22 8 -56)"/>
+          <ellipse cx="0" cy="-64" rx="10" ry="8"/>
+          <ellipse cx="-24" cy="-42" rx="10" ry="7" transform="rotate(-30 -24 -42)"/>
+          <ellipse cx="24" cy="-42" rx="10" ry="7" transform="rotate(30 24 -42)"/>
+        </g>
+        <g fill="${p.leafB}" stroke="${p.leafB}" stroke-width="1.5">
+          <path d="M-14 -28 C-30 -12 -30 14 -20 36" fill="none" stroke-width="3"/>
+          <ellipse cx="-26" cy="-8" rx="7" ry="5" transform="rotate(-30 -26 -8)"/><ellipse cx="-27" cy="8" rx="7" ry="5" transform="rotate(28 -27 8)"/>
+          <ellipse cx="-22" cy="24" rx="7" ry="5" transform="rotate(-26 -22 24)"/><ellipse cx="-20" cy="38" rx="6" ry="4.5"/>
+          <path d="M14 -28 C26 -10 28 16 18 44" fill="none" stroke-width="3"/>
+          <ellipse cx="24" cy="-6" rx="7" ry="5" transform="rotate(30 24 -6)"/><ellipse cx="26" cy="12" rx="7" ry="5" transform="rotate(-26 26 12)"/>
+          <ellipse cx="21" cy="28" rx="7" ry="5" transform="rotate(26 21 28)"/><ellipse cx="18" cy="46" rx="6" ry="4.5"/>
+        </g>
+      </g>
+      <!-- флаконы -->
+      <g transform="translate(${x + 72} ${y})">
+        <rect x="0" y="-46" width="26" height="46" rx="10" fill="#FFD3DF" stroke="#E07FA0" stroke-width="2.5"/>
+        <rect x="6" y="-58" width="14" height="14" rx="4" fill="#FFF6F0" stroke="#E07FA0" stroke-width="2.5"/>
+        ${heart(13, -24, 15, '#FFFFFF', 'opacity="0.85"')}
+        <path d="M5 -40 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
+      </g>
+      <g transform="translate(${x + 104} ${y})">
+        <rect x="0" y="-38" width="30" height="38" rx="9" fill="#FFF3C4" stroke="#E0B04E" stroke-width="2.5"/>
+        <rect x="4" y="-46" width="22" height="10" rx="4" fill="#E0B04E"/>
+        ${paw(15, -19, 17, '#E0B04E')}
+        <path d="M6 -32 V-8" stroke="#FFFFFF" stroke-width="3" opacity="0.6" stroke-linecap="round"/>
+      </g>
+      <!-- фоторамка -->
+      <g transform="translate(${x + 152} ${y})">
+        <rect x="0" y="-58" width="46" height="58" rx="8" fill="#FFF8F1" stroke="${p.woodDark}" stroke-width="4"/>
+        <rect x="7" y="-51" width="32" height="36" rx="5" fill="#FFE3EC"/>
+        ${paw(23, -32, 22, '#F58BAE')}
+        <path d="M0 0 l10 -10 l10 10 Z" fill="${p.woodDark}"/>
+        <path d="M46 0 l-10 -10 l-10 10 Z" fill="${p.woodDark}"/>
+      </g>
+      <!-- свеча -->
+      <g transform="translate(${x + 210} ${y})">
+        <rect x="0" y="-34" width="24" height="34" rx="8" fill="#D9C9F5" stroke="#9F8AD6" stroke-width="2.5"/>
+        <ellipse cx="12" cy="-34" rx="9" ry="3.5" fill="#FFF6FF" stroke="#9F8AD6" stroke-width="2"/>
+        <path d="M12 -42 C7 -47 10 -52 12 -56 C14 -52 17 -47 12 -42 Z" fill="#FFC24A" stroke="#F09A1E" stroke-width="1.5"/>
+        <circle cx="12" cy="-47" r="10" fill="#FFE08A" opacity="0.35" filter="url(#soft)"/>
+      </g>
+    </g>`;
+}
+
+function lamp(x: number, p: Palette, colorA: string, colorB: string): string {
+  const glow = 0.35 + p.lampGlow * 0.6;
+  return `<g>
+    <path d="M${x} 0 V92" stroke="${p.woodDark}" stroke-width="4"/>
+    <circle cx="${x}" cy="92" r="7" fill="${p.woodDark}"/>
+    <ellipse cx="${x}" cy="150" rx="70" ry="46" fill="#FFE08A" opacity="${0.18 * glow}" filter="url(#bigSoft)"/>
+    <path d="M${x - 40} 134 C${x - 40} 104 ${x - 22} 92 ${x} 92 C${x + 22} 92 ${x + 40} 104 ${x + 40} 134 Z" fill="url(#lamp${x})" stroke="${colorB}" stroke-width="3"/>
+    <path d="M${x - 30} 112 C${x - 22} 102 ${x - 10} 98 ${x} 98" stroke="#FFFFFF" stroke-width="4" fill="none" opacity="0.55" stroke-linecap="round"/>
+    <ellipse cx="${x}" cy="134" rx="40" ry="9" fill="${colorB}"/>
+    <ellipse cx="${x}" cy="135" rx="30" ry="6" fill="#FFF3C4"/>
+    <circle cx="${x}" cy="142" r="12" fill="#FFF6D0" opacity="${0.5 + p.lampGlow * 0.4}" filter="url(#soft)"/>
+  </g>`;
+}
+
+/** Собирает SVG-фон салона для заданного времени суток. */
+export function salonBackground(theme: ThemeId): SvgDef {
+  const p = PALETTES[theme];
+  const defs = `
+    ${lin('wall', [
+      [0, p.wallTop],
+      [1, p.wallBot],
+    ])}
+    ${lin('floor', [
+      [0, p.floorB],
+      [0.45, p.floorA],
+      [1, p.floorB],
+    ])}
+    ${lin('woodGrad', [
+      [0, p.wood],
+      [1, p.woodDark],
+    ])}
+    ${lin('beamA', [
+      [0, p.beam, p.beamOp],
+      [1, p.beam, 0],
+    ])}
+    ${rad('floorLight', [
+      [0, p.beam, p.beamOp * 0.85],
+      [0.6, p.beam, p.beamOp * 0.3],
+      [1, p.beam, 0],
+    ])}
+    ${rad('vig', [
+      [0, p.vignette, 0],
+      [0.62, p.vignette, 0],
+      [1, p.vignette, p.vignetteOp],
+    ])}
+    ${lin('lamp420', [[0, '#FFDDB8'], [1, '#F6A0B4']])}
+    ${lin('lamp860', [
+      [0, '#C9F5E4'],
+      [1, '#7FD5B8'],
+    ])}
+    ${rad('emblem', [
+      [0, '#FFE3EC'],
+      [1, '#F7A5C0'],
+    ])}
+    ${dropShadow('sh', 4, 5, '#7a4a4a', 0.22)}
+    ${blurFilter('soft', 7)}
+    ${blurFilter('bigSoft', 18)}
+    <pattern id="wallDots" width="76" height="76" patternUnits="userSpaceOnUse" patternTransform="rotate(8)">
+      <circle cx="18" cy="20" r="3.2" fill="${p.pattern}" opacity="0.55"/>
+      <circle cx="56" cy="54" r="4.6" fill="${p.pattern}" opacity="0.35"/>
+      <circle cx="60" cy="16" r="1.8" fill="${p.pattern}" opacity="0.6"/>
+    </pattern>
+    <clipPath id="floorClip"><rect x="0" y="548" width="1280" height="172"/></clipPath>
+    <clipPath id="wallClip"><rect x="0" y="0" width="1280" height="376"/></clipPath>
+  `;
+
+  const winA = windowSvg('A', 56, 96, 228, 224, p, 0);
+  const winB = windowSvg('B', 996, 96, 228, 224, p, 1);
+
+  // перспективные доски пола
+  const seams: string[] = [];
+  for (const bx of [-260, -40, 180, 400, 620, 840, 1060, 1280, 1500, 1720]) {
+    const tx = 640 + (bx - 640) * 0.4;
+    seams.push(`<path d="M${bx} 720 L${tx} 548" stroke="${p.floorLine}" stroke-width="2.5" opacity="0.5"/>`);
+  }
+  const horizontals = [588, 624, 662, 700].map(
+    (yy) => `<path d="M0 ${yy} H1280" stroke="${p.floorLine}" stroke-width="2.5" opacity="0.45"/>`,
+  );
+
+  const body = `
+    <!-- стена -->
+    <rect x="0" y="0" width="1280" height="380" fill="url(#wall)"/>
+    <rect x="0" y="0" width="1280" height="372" fill="url(#wallDots)" clip-path="url(#wallClip)"/>
+    <rect x="0" y="0" width="1280" height="30" fill="#FFFFFF" opacity="0.14"/>
+
+    <!-- панели-вагонка -->
+    <rect x="0" y="380" width="1280" height="168" fill="${p.wainscot}"/>
+    <rect x="0" y="374" width="1280" height="12" rx="6" fill="${p.wainscotLight}" stroke="${p.wainscotLine}" stroke-width="2"/>
+    <g fill="${p.wainscotLight}" stroke="${p.wainscotLine}" stroke-width="4">
+      <rect x="24" y="406" width="268" height="116" rx="12"/>
+      <rect x="330" y="406" width="290" height="116" rx="12"/>
+      <rect x="660" y="406" width="290" height="116" rx="12"/>
+      <rect x="986" y="406" width="268" height="116" rx="12"/>
+    </g>
+    <g fill="none" stroke="${p.wainscotLine}" stroke-width="2" opacity="0.7">
+      <rect x="34" y="416" width="248" height="96" rx="8"/>
+      <rect x="340" y="416" width="270" height="96" rx="8"/>
+      <rect x="670" y="416" width="270" height="96" rx="8"/>
+      <rect x="996" y="416" width="248" height="96" rx="8"/>
+    </g>
+
+    <!-- окна -->
+    ${winA.body}
+    ${winB.body}
+
+    <!-- световые лучи -->
+    <g clip-path="url(#wallClip)" opacity="0.9">
+      <path d="M70 300 L290 130 L640 720 L210 720 Z" fill="url(#beamA)" opacity="0.55"/>
+      <path d="M1010 300 L1230 130 L1150 720 L800 720 Z" fill="url(#beamA)" opacity="0.4"/>
+    </g>
+
+    <!-- подвесные лампы -->
+    ${lamp(420, p, '#FFD6B0', '#F59BB0')}
+    ${lamp(860, p, '#D6F7EA', '#8FD9BE')}
+
+    <!-- эмблема салона -->
+    <g filter="url(#sh)">
+      <circle cx="640" cy="146" r="60" fill="url(#emblem)" stroke="#FFFFFF" stroke-width="6"/>
+      <circle cx="640" cy="146" r="47" fill="#FFF9F3" stroke="#F9C2D2" stroke-width="3"/>
+      ${paw(640, 142, 54, '#F58BAE')}
+      ${heart(590, 118, 20, '#FFC2D4')}
+      ${heart(692, 172, 16, '#FFC2D4')}
+      <g fill="#FFE08A"><path d="M596 166 l2.4 5 5.4 .8 -4 3.8 .9 5.4 -4.7 -2.5 -4.7 2.5 .9 -5.4 -4 -3.8 5.4 -.8z"/><path d="M690 112 l2 4 4.2 .6 -3 2.9 .7 4.2 -3.9 -2 -3.9 2 .7 -4.2 -3 -2.9 4.2 -.6z"/></g>
+    </g>
+    <!-- листочки у эмблемы -->
+    <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
+      <ellipse cx="566" cy="150" rx="14" ry="8" transform="rotate(-28 566 150)"/>
+      <ellipse cx="714" cy="138" rx="14" ry="8" transform="rotate(28 714 138)"/>
+      <ellipse cx="574" cy="168" rx="11" ry="6.5" transform="rotate(18 574 168)"/>
+      <ellipse cx="706" cy="162" rx="11" ry="6.5" transform="rotate(-18 706 162)"/>
+    </g>
+
+    <!-- полки -->
+    ${shelf(330, 262, 226, p, 0)}
+    ${shelf(724, 262, 226, p, 1)}
+
+    <!-- растения в правом углу -->
+    ${plant(1090, 632, 1, p)}
+    <!-- пуфик с подушкой и корзинка -->
+    <g filter="url(#sh)">
+      <ellipse cx="1196" cy="626" rx="62" ry="16" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
+      <path d="M1140 592 C1140 566 1252 566 1252 592 L1248 622 C1244 640 1148 640 1144 622 Z" fill="url(#pouf)" stroke="#D98BA0" stroke-width="3"/>
+      <ellipse cx="1196" cy="588" rx="56" ry="20" fill="#FFE3EC" stroke="#D98BA0" stroke-width="3"/>
+      <path d="M1160 586 C1168 574 1224 574 1232 586 C1224 598 1168 598 1160 586 Z" fill="#FFF8F2" stroke="#F3B7C8" stroke-width="2.5"/>
+      <path d="M1172 586 h48" stroke="#F3B7C8" stroke-width="2.5" stroke-dasharray="5 5"/>
+      <circle cx="1196" cy="586" r="5" fill="#F58BAE"/>
+    </g>
+
+    <!-- цоколь и пол -->
+    <rect x="0" y="540" width="1280" height="20" fill="${p.baseboard}"/>
+    <rect x="0" y="540" width="1280" height="5" fill="#FFFFFF" opacity="0.6"/>
+    <rect x="0" y="557" width="1280" height="6" fill="#5A3A4A" opacity="0.12"/>
+    <rect x="0" y="560" width="1280" height="160" fill="url(#floor)"/>
+    <g clip-path="url(#floorClip)">${seams.join('')}${horizontals.join('')}</g>
+    <rect x="0" y="560" width="1280" height="22" fill="#5A3A4A" opacity="0.1"/>
+    <!-- блики света на полу -->
+    <ellipse cx="330" cy="640" rx="250" ry="70" fill="url(#floorLight)" opacity="0.9"/>
+    <ellipse cx="1030" cy="640" rx="230" ry="64" fill="url(#floorLight)" opacity="0.7"/>
+
+    <!-- ковёр в центре -->
+    <g>
+      <ellipse cx="640" cy="650" rx="312" ry="56" fill="#5A3A4A" opacity="0.13" filter="url(#soft)"/>
+      <ellipse cx="640" cy="644" rx="304" ry="54" fill="${p.rugB}" stroke="${p.baseboard}" stroke-width="5"/>
+      <ellipse cx="640" cy="644" rx="262" ry="44" fill="${p.rugA}"/>
+      <ellipse cx="640" cy="644" rx="222" ry="35" fill="none" stroke="${p.rugB}" stroke-width="4" stroke-dasharray="12 10"/>
+      <ellipse cx="640" cy="644" rx="150" ry="24" fill="${p.rugB}" opacity="0.55"/>
+      ${paw(640, 645, 40, '#FFFFFF', 'opacity="0.55"')}
+      <g fill="#FFFFFF" opacity="0.45">
+        <circle cx="430" cy="620" r="5"/><circle cx="850" cy="620" r="5"/><circle cx="640" cy="590" r="5"/><circle cx="640" cy="698" r="5"/>
+      </g>
+    </g>
+
+    <!-- виньетка -->
+    <rect x="0" y="0" width="1280" height="720" fill="url(#vig)"/>
+    ${p.night ? `<rect x="0" y="0" width="1280" height="720" fill="#1A2258" opacity="0.12"/>` : ''}
+  `;
+
+  const extraDefs = lin('pouf', [
+    [0, '#FFD6E1'],
+    [1, '#F4A3BC'],
+  ]);
+
+  return {
+    key: `bg_${theme}`,
+    svg: svgDoc(1280, 720, body, defs + extraDefs),
+    w: 1280,
+    h: 720,
+  };
+}
+
+
+/* =========================================================================
+ *  Декоративные слои за улучшение «Уютный интерьер» (уровни 1..3)
+ * ========================================================================= */
+
+export function decorLayer(level: 1 | 2 | 3): SvgDef {
+  const fairy = `
+    <g>
+      <path d="M330 74 Q 470 128 640 96 Q 810 128 950 74" stroke="#C9A07E" stroke-width="3" fill="none"/>
+      <g>
+        ${[
+          [360, 85, '#FF9EBC'],
+          [410, 98, '#FFD35C'],
+          [462, 105, '#8FDCC4'],
+          [516, 107, '#B9A7E8'],
+          [572, 103, '#FF9EBC'],
+          [640, 98, '#FFD35C'],
+          [706, 103, '#8FDCC4'],
+          [762, 107, '#FF9EBC'],
+          [818, 105, '#FFD35C'],
+          [868, 98, '#B9A7E8'],
+          [920, 85, '#8FDCC4'],
+        ]
+          .map(
+            ([bx, by, c], i) =>
+              `<g transform="translate(${bx} ${by})"><circle r="17" fill="${c}" opacity="0.28" filter="url(#soft)"/><rect x="${i % 2 === 0 ? -5 : -6}" y="-8" width="${i % 2 === 0 ? 10 : 12}" height="14" rx="5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/><ellipse cx="-1.5" cy="-4" rx="2.4" ry="1.6" fill="#FFFFFF" opacity="0.8"/></g>`,
+          )
+          .join('')}
+      </g>
+    </g>`;
+
+  const frames = `
+    <g filter="url(#sh)">
+      ${(
+        [
+          [478, 112, '#FFE3EC', '#F58BAE', 'heart'],
+          [532, 96, '#DDF4EC', '#63C79C', 'paw'],
+          [586, 114, '#FFF3C4', '#E0A93E', 'star'],
+        ] as Array<[number, number, string, string, string]>
+      )
+        .map(
+          ([fx, fy, bg, fg, kind], idx) => `
+        <g transform="translate(${fx} ${fy}) rotate(${(idx - 1) * 5})">
+          <rect x="-25" y="-31" width="50" height="62" rx="9" fill="#FFF9F3" stroke="#E2B79E" stroke-width="4"/>
+          <rect x="-18" y="-24" width="36" height="44" rx="6" fill="${bg}"/>
+          ${
+            kind === 'heart'
+              ? heart(0, -2, 24, fg)
+              : kind === 'paw'
+                ? paw(0, 0, 26, fg)
+                : `<path d="M0 -14 L4.4 -4.6 L14.6 -3.7 L6.8 3.4 L9 13.4 L0 8.2 L-9 13.4 L-6.8 3.4 L-14.6 -3.7 L-4.4 -4.6 Z" fill="${fg}"/>`
+          }
+        </g>`,
+        )
+        .join('')}
+    </g>`;
+
+  const hangingPlants = `
+    <g>
+      <path d="M350 0 V70" stroke="#B98E76" stroke-width="3"/>
+      <g transform="translate(350 70)">
+        <path d="M-26 0 C-26 -22 26 -22 26 0 L20 34 C18 44 -18 44 -20 34 Z" fill="#FFF4E8" stroke="#D9B08E" stroke-width="3"/>
+        <g fill="#8FD3A0" stroke="#5BAA78" stroke-width="2">
+          <ellipse cx="-14" cy="-6" rx="15" ry="9" transform="rotate(-28 -14 -6)"/>
+          <ellipse cx="14" cy="-8" rx="15" ry="9" transform="rotate(28 14 -8)"/>
+          <ellipse cx="0" cy="-16" rx="13" ry="9"/>
+        </g>
+        <g fill="#6FC28C" stroke="#4E9E62" stroke-width="1.6">
+          <path d="M-18 34 C-30 58 -30 88 -18 118" fill="none" stroke-width="3"/>
+          <ellipse cx="-29" cy="52" rx="8" ry="5.5" transform="rotate(-30 -29 52)"/><ellipse cx="-30" cy="74" rx="8" ry="5.5" transform="rotate(28 -30 74)"/><ellipse cx="-24" cy="96" rx="8" ry="5.5" transform="rotate(-26 -24 96)"/><ellipse cx="-18" cy="118" rx="7" ry="5"/>
+          <path d="M18 34 C30 58 30 92 16 124" fill="none" stroke-width="3"/>
+          <ellipse cx="29" cy="54" rx="8" ry="5.5" transform="rotate(30 29 54)"/><ellipse cx="30" cy="78" rx="8" ry="5.5" transform="rotate(-28 30 78)"/><ellipse cx="24" cy="102" rx="8" ry="5.5" transform="rotate(26 24 102)"/><ellipse cx="16" cy="124" rx="7" ry="5"/>
+        </g>
+      </g>
+      <path d="M930 0 V70" stroke="#B98E76" stroke-width="3"/>
+      <g transform="translate(930 70)">
+        <path d="M-26 0 C-26 -22 26 -22 26 0 L20 34 C18 44 -18 44 -20 34 Z" fill="#FFE3EC" stroke="#E39AB4" stroke-width="3"/>
+        <g fill="#A4E2AE" stroke="#64BE86" stroke-width="2">
+          <ellipse cx="-14" cy="-6" rx="15" ry="9" transform="rotate(-28 -14 -6)"/>
+          <ellipse cx="14" cy="-8" rx="15" ry="9" transform="rotate(28 14 -8)"/>
+          <ellipse cx="0" cy="-16" rx="13" ry="9"/>
+        </g>
+        <g fill="#6FC28C" stroke="#4E9E62" stroke-width="1.6">
+          <path d="M-18 34 C-26 56 -26 82 -16 108" fill="none" stroke-width="3"/>
+          <ellipse cx="-26" cy="52" rx="8" ry="5.5" transform="rotate(-30 -26 52)"/><ellipse cx="-26" cy="74" rx="8" ry="5.5" transform="rotate(28 -26 74)"/><ellipse cx="-16" cy="108" rx="7" ry="5"/>
+          <path d="M18 34 C28 56 28 86 18 112" fill="none" stroke-width="3"/>
+          <ellipse cx="27" cy="52" rx="8" ry="5.5" transform="rotate(30 27 52)"/><ellipse cx="27" cy="76" rx="8" ry="5.5" transform="rotate(-28 27 76)"/><ellipse cx="18" cy="112" rx="7" ry="5"/>
+        </g>
+      </g>
+    </g>`;
+
+  const bunting = `
+    <g>
+      <path d="M300 66 Q 460 116 640 84 Q 820 116 980 66" stroke="#C9A07E" stroke-width="3" fill="none"/>
+      ${(
+        [
+          [340, '#FF9EBC'],
+          [396, '#FFD35C'],
+          [452, '#8FDCC4'],
+          [508, '#B9A7E8'],
+          [564, '#FF9EBC'],
+          [640, '#FFD35C'],
+          [716, '#8FDCC4'],
+          [772, '#FF9EBC'],
+          [828, '#FFD35C'],
+          [884, '#B9A7E8'],
+          [940, '#8FDCC4'],
+        ] as Array<[number, string]>
+      )
+        .map(
+          ([fx, c], i) =>
+            `<path d="M${fx - 17} ${82 + Math.abs(i - 5) * 2} L${fx + 17} ${82 + Math.abs(i - 5) * 2} L${fx} ${118 + Math.abs(i - 5) * 2} Z" fill="${c}" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>`,
+        )
+        .join('')}
+    </g>
+    <g>
+      <!-- вазоны с цветами у эмблемы -->
+      ${[556, 724]
+        .map(
+          (vx) => `
+        <g transform="translate(${vx} 366)">
+          <path d="M-16 0 C-18 -18 18 -18 16 0 L12 30 C10 38 -10 38 -12 30 Z" fill="#CFE6F7" stroke="#8FB8DC" stroke-width="3"/>
+          <g stroke="#6FC28C" stroke-width="3" fill="none" stroke-linecap="round"><path d="M-4 0 C-8 -16 -12 -24 -10 -36"/><path d="M4 0 C8 -18 12 -26 10 -42"/><path d="M0 0 V-30"/></g>
+          <circle cx="-10" cy="-38" r="8" fill="#FF9EBC" stroke="#E06A8E" stroke-width="2"/><circle cx="10" cy="-44" r="8" fill="#FFD35C" stroke="#E0A93E" stroke-width="2"/><circle cx="0" cy="-32" r="7" fill="#B9A7E8" stroke="#8F7AD0" stroke-width="2"/>
+          <circle cx="-10" cy="-38" r="3" fill="#FFF3C4"/><circle cx="10" cy="-44" r="3" fill="#FFF8DC"/><circle cx="0" cy="-32" r="2.6" fill="#FFF3C4"/>
+        </g>`,
+        )
+        .join('')}
+    </g>`;
+
+  const trophyShelf = `
+    <g transform="translate(770 330)">
+      <rect x="0" y="0" width="150" height="12" rx="6" fill="#F1C9A3" stroke="#C99469" stroke-width="2.5"/>
+      <path d="M16 12 l0 18 l16 -18 Z" fill="#C99469"/><path d="M134 12 l0 18 l-16 -18 Z" fill="#C99469"/>
+      <g transform="translate(36 0)">
+        <path d="M-16 -46 H16 V-28 C16 -18 9 -12 0 -12 C-9 -12 -16 -18 -16 -28 Z" fill="#FFD35C" stroke="#E0A02A" stroke-width="2.5"/>
+        <path d="M-16 -42 H-24 V-34 C-24 -28 -20 -26 -15 -26 M16 -42 H24 V-34 C24 -28 20 -26 15 -26" fill="none" stroke="#E0A02A" stroke-width="3.5"/>
+        <rect x="-4" y="-12" width="8" height="7" fill="#E0A02A"/><rect x="-11" y="-6" width="22" height="6" rx="3" fill="#FFD35C" stroke="#E0A02A" stroke-width="2"/>
+      </g>
+      <g transform="translate(96 0)">
+        <rect x="-10" y="-36" width="20" height="36" rx="7" fill="#B9A7E8" stroke="#8F7AD0" stroke-width="2.5"/>
+        <rect x="-4" y="-46" width="8" height="12" rx="3" fill="#E0A02A"/>
+        <circle cx="0" cy="-20" r="6" fill="#FFF3C4" opacity="0.9"/>
+      </g>
+    </g>`;
+
+  let body = '';
+  if (level >= 1) body += fairy;
+  if (level >= 2) body += frames + hangingPlants;
+  if (level >= 3) body += bunting + trophyShelf;
+
+  const defs = `${blurFilter('soft', 5)}${dropShadow('sh', 3, 4, '#7a4a4a', 0.2)}`;
+  return { key: `decor_${level}`, svg: svgDoc(1280, 720, body, defs), w: 1280, h: 720 };
+}

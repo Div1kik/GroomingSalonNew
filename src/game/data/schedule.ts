@@ -1,0 +1,108 @@
+import type { PetId, ThemeId } from '../types';
+import { PET_ORDER } from './pets';
+import { seededRandom } from './quests';
+
+export interface Slot {
+  /** Время прихода клиента в игровых минутах от полуночи (может быть > 1440 для ночной смены). */
+  minute: number;
+  petId: PetId;
+  night: boolean;
+}
+
+export const OPEN_MINUTE = 10 * 60; // 10:00
+export const CLOSE_MINUTE = 22 * 60; // 22:00
+export const NIGHT_END_MINUTE = 24 * 60 + 5; // 00:05 следующих суток
+
+const DAY_START = 10 * 60;
+const DAY_LAST_SLOT = 20 * 60 + 50; // 20:50
+
+/** Расписание клиентов на день: детерминировано для дня и уровня. */
+export function buildDaySchedule(day: number, level: number, mode247: boolean): Slot[] {
+  const rnd = seededRandom(day * 104729 + 7);
+  const slots: Slot[] = [];
+
+  if (day === 1) {
+    // Первый день — знакомство со всеми четырьмя питомцами.
+    const minutes = [600, 795, 990, 1185]; // 10:00, 13:15, 16:30, 19:45
+    const pets: PetId[] = ['luna', 'barsik', 'mia', 'archi'];
+    minutes.forEach((m, i) => slots.push({ minute: m, petId: pets[i], night: false }));
+    return slots;
+  }
+
+  let count = 4;
+  if (level >= 2) count += 1;
+  if (level >= 4 && day % 3 === 0) count += 1;
+  count = Math.min(count, 6);
+
+  const gap = count > 1 ? (DAY_LAST_SLOT - DAY_START) / (count - 1) : 0;
+  let prev: PetId | null = null;
+  for (let i = 0; i < count; i++) {
+    let pet = pickPet(rnd, prev);
+    let guard = 0;
+    while (pet === prev && guard++ < 8) pet = pickPet(rnd, prev);
+    prev = pet;
+    const minute = Math.round((DAY_START + gap * i) / 5) * 5;
+    slots.push({ minute, petId: pet, night: false });
+  }
+
+  if (mode247) {
+    const nightPets = nightShiftPets(day);
+    slots.push({ minute: 22 * 60 + 5, petId: nightPets[0], night: true });
+    slots.push({ minute: 23 * 60 + 20, petId: nightPets[1], night: true });
+  }
+  return slots;
+}
+
+function pickPet(rnd: () => number, prev: PetId | null): PetId {
+  const pool = prev ? PET_ORDER.filter((p) => p !== prev) : PET_ORDER;
+  return pool[Math.floor(rnd() * pool.length)];
+}
+
+export function nightShiftPets(day: number): [PetId, PetId] {
+  const rnd = seededRandom(day * 3571 + 99);
+  const first = PET_ORDER[Math.floor(rnd() * PET_ORDER.length)];
+  const second = pickPet(rnd, first);
+  return [first, second];
+}
+
+/** Тема освещения по игровым часам. */
+export function themeForClock(clock: number): ThemeId {
+  const m = ((clock % 1440) + 1440) % 1440;
+  const h = m / 60;
+  if (h >= 22 || h < 5) return 'night';
+  if (h < 13) return 'morning';
+  if (h < 17) return 'day';
+  return 'evening';
+}
+
+export function formatClock(clock: number): string {
+  const total = Math.floor(((clock % 1440) + 1440) % 1440);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+const START_DATE_UTC = Date.UTC(2026, 11, 23); // день 1 — 23 декабря 2026
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Дата игрового дня: «23 декабря, ср». */
+export function formatDate(day: number): string {
+  const date = new Date(START_DATE_UTC + (day - 1) * DAY_MS);
+  try {
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      weekday: 'short',
+      timeZone: 'UTC',
+    })
+      .format(date)
+      .replace(' г.', '');
+  } catch {
+    return `День ${day}`;
+  }
+}
+
+/** Ближайший подходящий слот для старта дня (для тестов и отладки). */
+export function slotsSummary(slots: Slot[]): string {
+  return slots.map((s) => `${formatClock(s.minute)} ${s.petId}${s.night ? ' (ночь)' : ''}`).join(' → ');
+}

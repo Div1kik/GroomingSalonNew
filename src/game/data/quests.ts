@@ -1,0 +1,139 @@
+import type { QuestState } from '../types';
+import type { SaveData } from '../systems/Save';
+
+export type QuestMetric =
+  | 'served'
+  | 'starsEarned'
+  | 'petsGiven'
+  | 'noPanicClients'
+  | 'cabinetUses'
+  | 'threeStarClients';
+
+export interface QuestTemplate {
+  id: string;
+  metric: QuestMetric;
+  title: (n: number) => string;
+  targets: [number, number];
+  rewardBase: number;
+}
+
+export const QUEST_TEMPLATES: QuestTemplate[] = [
+  { id: 'serve', metric: 'served', title: (n) => `Обслужи ${n} питомцев`, targets: [3, 4], rewardBase: 40 },
+  { id: 'stars', metric: 'starsEarned', title: (n) => `Собери ${n} звёзд за день`, targets: [6, 8], rewardBase: 50 },
+  { id: 'calm', metric: 'petsGiven', title: (n) => `Погладь питомцев ${n} раз`, targets: [10, 14], rewardBase: 30 },
+  { id: 'nopanic', metric: 'noPanicClients', title: (n) => `Обслужи ${n} питомцев без паники`, targets: [2, 3], rewardBase: 60 },
+  { id: 'cabinet', metric: 'cabinetUses', title: (n) => `Используй сушильный шкаф ${n} раза`, targets: [2, 2], rewardBase: 35 },
+  { id: 'three', metric: 'threeStarClients', title: (n) => `Получи ${n}× три звезды за клиента`, targets: [1, 2], rewardBase: 45 },
+];
+
+export const QUEST_BY_ID: Record<string, QuestTemplate> = QUEST_TEMPLATES.reduce(
+  (acc, q) => {
+    acc[q.id] = q;
+    return acc;
+  },
+  {} as Record<string, QuestTemplate>,
+);
+
+/** Детерминированный ГПСЧ (mulberry32) — чтобы задания дня были одинаковыми после перезагрузки. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Три ежедневных задания, зависят от номера дня и уровня салона. */
+export function generateDailyQuests(day: number, level: number): QuestState[] {
+  const rnd = seededRandom(day * 7919 + 17);
+  const tier = level >= 4 ? 1 : 0;
+  const picked: string[] = ['serve'];
+  if (day === 1) {
+    picked.push('calm', 'stars');
+  } else {
+    const pool = QUEST_TEMPLATES.map((q) => q.id).filter((id) => id !== 'serve' && !(id === 'cabinet' && day < 2));
+    while (picked.length < 3 && pool.length > 0) {
+      const idx = Math.floor(rnd() * pool.length);
+      picked.push(pool.splice(idx, 1)[0]);
+    }
+  }
+  return picked.map((id) => {
+    const tpl = QUEST_BY_ID[id];
+    const target = tpl.targets[tier];
+    const reward = tpl.rewardBase + Math.min(40, (level - 1) * 5);
+    return { templateId: id, title: tpl.title(target), target, progress: 0, reward, claimed: false };
+  });
+}
+
+export interface GoalDef {
+  id: string;
+  title: string;
+  desc: string;
+  reward: number;
+  progress: (s: SaveData) => { value: number; target: number };
+}
+
+export const GOALS: GoalDef[] = [
+  {
+    id: 'level3',
+    title: 'Растущий салон',
+    desc: 'Достигни 3 уровня салона',
+    reward: 100,
+    progress: (s) => ({ value: s.level, target: 3 }),
+  },
+  {
+    id: 'staff',
+    title: 'Команда мечты',
+    desc: 'Найми помощника-грумера Таню',
+    reward: 120,
+    progress: (s) => ({ value: s.upgrades.staff > 0 ? 1 : 0, target: 1 }),
+  },
+  {
+    id: 'pets10',
+    title: 'Лапки в надёжных руках',
+    desc: 'Обслужи 10 питомцев',
+    reward: 80,
+    progress: (s) => ({ value: s.stats.totalPets, target: 10 }),
+  },
+  {
+    id: 'level5',
+    title: 'Звёздный грумер',
+    desc: 'Достигни 5 уровня салона',
+    reward: 180,
+    progress: (s) => ({ value: s.level, target: 5 }),
+  },
+  {
+    id: 'perfect3',
+    title: 'Идеальный день',
+    desc: 'Получи 3 звезды за 3 клиентов',
+    reward: 100,
+    progress: (s) => ({ value: s.stats.threeStarClients, target: 3 }),
+  },
+  {
+    id: 'mode247',
+    title: 'Салон не спит',
+    desc: 'Открой режим 24/7',
+    reward: 250,
+    progress: (s) => ({ value: s.upgrades.mode247 > 0 ? 1 : 0, target: 1 }),
+  },
+  {
+    id: 'pets25',
+    title: 'Лучший салон района',
+    desc: 'Обслужи 25 питомцев',
+    reward: 160,
+    progress: (s) => ({ value: s.stats.totalPets, target: 25 }),
+  },
+  {
+    id: 'upgrades3',
+    title: 'Мастер апгрейдов',
+    desc: 'Купи 3 улучшения',
+    reward: 80,
+    progress: (s) => ({
+      value: Object.values(s.upgrades).reduce((a, b) => a + b, 0),
+      target: 3,
+    }),
+  },
+];
