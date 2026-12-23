@@ -1379,7 +1379,8 @@ export class SalonScene extends Phaser.Scene {
 
     // удержание сердечка — авто-поглаживания
     const p = this.input.activePointer;
-    if (this.petHold && p.isDown && this.isOverBubble(p.x, p.y)) this.tryPet(time);
+    p.updateWorldPoint(this.cameras.main);
+    if (this.petHold && p.isDown && this.isOverBubble(p.worldX, p.worldY)) this.tryPet(time);
 
     // паника: таймер восстановления
     if (c.panicked) {
@@ -1427,11 +1428,15 @@ export class SalonScene extends Phaser.Scene {
 
   private updateWorkStage(c: ClientRuntime, dt: number): void {
     const p = this.input.activePointer;
-    const inZone = WORK_RECT.contains(p.x, p.y);
+    // pointer.x/y — экранные пиксели буфера; в мир переводим через камеру (zoom/scroll)
+    p.updateWorldPoint(this.cameras.main);
+    const wx = p.worldX;
+    const wy = p.worldY;
+    const inZone = WORK_RECT.contains(wx, wy);
     const working = p.isDown && inZone && !this.petHold && !c.panicked && !this.modal.isOpen;
-    const moved = Phaser.Math.Distance.Between(p.x, p.y, this.lastPtrX, this.lastPtrY) > 1.4;
-    this.lastPtrX = p.x;
-    this.lastPtrY = p.y;
+    const moved = Phaser.Math.Distance.Between(wx, wy, this.lastPtrX, this.lastPtrY) > 1.4;
+    this.lastPtrX = wx;
+    this.lastPtrY = wy;
 
     this.setWorkLoop(working ? this.loopForStage(c) : null);
     const b = this.store.bonuses;
@@ -1452,8 +1457,8 @@ export class SalonScene extends Phaser.Scene {
       this.fxTimer -= dt;
       if (this.fxTimer <= 0) {
         this.fxTimer = 0.08;
-        const px = Phaser.Math.Clamp(p.x, 560, 720);
-        const py = Phaser.Math.Clamp(p.y, 290, 480);
+        const px = Phaser.Math.Clamp(wx, 560, 720);
+        const py = Phaser.Math.Clamp(wy, 290, 480);
         if (c.stage === 'cut') {
           this.fx.fur(px, py, 3);
           if (Math.random() < 0.3) audio.play('snip');
@@ -1794,15 +1799,19 @@ export class SalonScene extends Phaser.Scene {
     }
     this.toolBox.setVisible(true);
     const p = this.input.activePointer;
+    // мировые координаты точки касания (pointer.x/y — пиксели буфера, на телефоне с zoom ≠ 1 дают смещение)
+    p.updateWorldPoint(this.cameras.main);
+    const wx = p.worldX;
+    const wy = p.worldY;
     // инструмент приклеен к точке касания без сглаживания и «полёта»
-    const vx = this.toolShown ? p.x - this.toolBox.x : 0;
-    this.toolBox.setPosition(p.x, p.y);
+    const vx = this.toolShown ? wx - this.toolBox.x : 0;
+    this.toolBox.setPosition(wx, wy);
     this.toolShown = true;
     if (!this.cursorHidden) {
       this.input.setDefaultCursor('none');
       this.cursorHidden = true;
     }
-    const working = p.isDown && WORK_RECT.contains(p.x, p.y) && !this.petHold;
+    const working = p.isDown && WORK_RECT.contains(wx, wy) && !this.petHold;
     // лёгкий наклон по направлению движения (вокруг точки касания)
     let angle = Phaser.Math.Clamp(vx * 0.9, -10, 10);
     if (working) angle += Math.sin(this.time.now / 34) * 4;
