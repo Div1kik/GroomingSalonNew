@@ -287,6 +287,123 @@ export class UIButton extends Phaser.GameObjects.Container {
   }
 }
 
+/* ============================ Ползунок громкости ============================ */
+
+export interface VolumeSliderOptions {
+  x: number;
+  y: number;
+  w: number;
+  value: number;
+  /** Цвет заполненной части (0xRRGGBB). */
+  color: number;
+  onChange?: (v: number) => void;
+  onRelease?: (v: number) => void;
+}
+
+/** Горизонтальный ползунок 0..1: дорожка, заливка, круглая ручка; тянется мышью и пальцем. */
+export class VolumeSlider extends Phaser.GameObjects.Container {
+  private fillG: Phaser.GameObjects.Graphics;
+  private knob: Phaser.GameObjects.Container;
+  private v: number;
+  private dragging = false;
+  private readonly sw: number;
+  private readonly fillColor: number;
+  private readonly onChangeCb?: (v: number) => void;
+  private readonly onReleaseCb?: (v: number) => void;
+
+  constructor(scene: Phaser.Scene, o: VolumeSliderOptions) {
+    super(scene, o.x, o.y);
+    this.sw = o.w;
+    this.fillColor = o.color;
+    this.v = Phaser.Math.Clamp(o.value, 0, 1);
+    this.onChangeCb = o.onChange;
+    this.onReleaseCb = o.onRelease;
+
+    const bg = scene.add.graphics();
+    bg.fillStyle(0xffe6dc, 1);
+    bg.fillRoundedRect(-o.w / 2, -8, o.w, 16, 8);
+    bg.lineStyle(2.5, 0xe3b6a4, 1);
+    bg.strokeRoundedRect(-o.w / 2, -8, o.w, 16, 8);
+    bg.fillStyle(0xffffff, 0.35);
+    bg.fillRoundedRect(-o.w / 2 + 5, -5, o.w - 10, 4, 2);
+    this.add(bg);
+
+    this.fillG = scene.add.graphics();
+    this.add(this.fillG);
+
+    this.knob = scene.add.container(0, 0);
+    const kg = scene.add.graphics();
+    kg.fillStyle(0x6b3f52, 0.2);
+    kg.fillCircle(0, 3, 15);
+    kg.fillStyle(0xffffff, 1);
+    kg.fillCircle(0, 0, 15);
+    kg.lineStyle(4.5, o.color, 1);
+    kg.strokeCircle(0, 0, 14);
+    kg.fillStyle(o.color, 0.3);
+    kg.fillCircle(0, 0, 6.5);
+    this.knob.add(kg);
+    this.add(this.knob);
+
+    this.setSize(o.w + 28, 44);
+    // Phaser прибавляет displayOrigin к локальной точке при hit-тесте — прямоугольник (0,0,w,h)
+    this.setInteractive(new Phaser.Geom.Rectangle(0, 0, o.w + 28, 44), Phaser.Geom.Rectangle.Contains);
+    this.input!.cursor = 'pointer';
+
+    this.on('pointerdown', (pointer: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+      this.dragging = true;
+      this.updateFromPointer(pointer);
+    });
+    const onMove = (pointer: Phaser.Input.Pointer): void => {
+      if (this.dragging && pointer.isDown) this.updateFromPointer(pointer);
+    };
+    const onUp = (): void => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      this.onReleaseCb?.(this.v);
+    };
+    scene.input.on('pointermove', onMove);
+    scene.input.on('pointerup', onUp);
+    scene.input.on('pointerupoutside', onUp);
+    this.once('destroy', () => {
+      scene.input.off('pointermove', onMove);
+      scene.input.off('pointerup', onUp);
+      scene.input.off('pointerupoutside', onUp);
+    });
+    this.redraw();
+  }
+
+  get value(): number {
+    return this.v;
+  }
+
+  setValue(v: number, emit = false): this {
+    this.v = Phaser.Math.Clamp(v, 0, 1);
+    this.redraw();
+    if (emit) this.onChangeCb?.(this.v);
+    return this;
+  }
+
+  private updateFromPointer(pointer: Phaser.Input.Pointer): void {
+    const m = this.getWorldTransformMatrix();
+    const lx = m.applyInverse(pointer.worldX, pointer.worldY).x;
+    const nv = Phaser.Math.Clamp((lx + this.sw / 2) / this.sw, 0, 1);
+    if (Math.abs(nv - this.v) < 0.0005) return;
+    this.setValue(nv, true);
+  }
+
+  private redraw(): void {
+    this.fillG.clear();
+    const half = this.sw / 2;
+    const fillW = Math.max(16, this.v * this.sw);
+    this.fillG.fillStyle(this.fillColor, 1);
+    this.fillG.fillRoundedRect(-half, -8, fillW, 16, 8);
+    this.fillG.fillStyle(0xffffff, 0.35);
+    this.fillG.fillRoundedRect(-half + 4, -5, Math.max(4, fillW - 10), 4, 2);
+    this.knob.setPosition(-half + this.v * this.sw, 0);
+  }
+}
+
 export interface PanelStyle {
   fill?: number;
   fillAlpha?: number;
@@ -394,6 +511,7 @@ export class ModalHost {
   }
 
   open(o: ModalOptions): void {
+    dismissToasts(this.scene);
     this.destroyPanel();
     // подчищаем панели, которые ещё доигрывают анимацию закрытия
     this.stale.forEach((p) => p.destroy());
@@ -508,11 +626,25 @@ export class ModalHost {
 }
 
 /** Всплывающее уведомление вверху экрана. */
+const activeToasts = new Set<Phaser.GameObjects.Container>();
+
+/** Убирает активные тосты сцены (вызывается при открытии модального окна, чтобы они не перекрывали заголовок). */
+export function dismissToasts(scene: Phaser.Scene): void {
+  for (const t of [...activeToasts]) {
+    if (t.scene !== scene) continue;
+    activeToasts.delete(t);
+    scene.tweens.killTweensOf(t);
+    t.destroy();
+  }
+}
+
 export function showToast(scene: Phaser.Scene, message: string, opts: { color?: ButtonColor; icon?: string; y?: number; duration?: number } = {}): void {
   const color = opts.color ?? 'cream';
   const p = BUTTON_COLORS[color];
   const y = opts.y ?? 84;
   const c = scene.add.container(640, y - 120).setDepth(3100);
+  activeToasts.add(c);
+  c.once('destroy', () => activeToasts.delete(c));
   const txt = scene.add.text(0, 0, message, textStyle(22, p.text === '#FFFFFF' ? COLORS.brown : p.text, { align: 'center', wordWrap: { width: 760 } }));
   txt.setResolution(viewport.textResolution);
   txt.setOrigin(0.5);
@@ -536,6 +668,7 @@ export function showToast(scene: Phaser.Scene, message: string, opts: { color?: 
   const dur = opts.duration ?? 2200;
   scene.tweens.add({ targets: c, y, duration: 300, ease: 'Back.easeOut' });
   scene.time.delayedCall(dur, () => {
+    if (!c.active || !c.scene) return;
     scene.tweens.add({ targets: c, y: -70, alpha: 0, duration: 280, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
   });
 }

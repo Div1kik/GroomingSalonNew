@@ -4,7 +4,8 @@ import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import { applyCamera, viewport, type Layout } from '../systems/Viewport';
 import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, UIButton } from '../ui/widgets';
-import { openHowToModal } from '../ui/infoModals';
+import { addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
+import { addSoundControls } from '../ui/soundPanel';
 
 /** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
@@ -46,6 +47,7 @@ export class MenuScene extends Phaser.Scene {
     this.gamePromise = null;
     this.sparkles = [];
     this.modal = new ModalHost(this);
+    audio.setScene('menu');
     this.cameras.main.setBackgroundColor('#F6DAD2');
     applyCamera(this.cameras.main);
     this.cameras.main.fadeIn(340, 255, 236, 226);
@@ -64,7 +66,7 @@ export class MenuScene extends Phaser.Scene {
           this.onPrimary();
         }
       } else if (ev.key === 'Escape' && this.modal.isOpen) {
-        if (this.modal.name === 'confirm') this.modal.close();
+        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto') this.modal.close();
       }
     });
 
@@ -231,7 +233,7 @@ export class MenuScene extends Phaser.Scene {
     });
     this.resetBtn.setDepth(30);
 
-    this.soundBtn = iconButton(this, 1236, 44, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 54 });
+    this.soundBtn = iconButton(this, 1236, 44, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.openSoundModal(), { size: 54 });
     this.soundBtn.setDepth(40);
 
     this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.1 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
@@ -318,17 +320,42 @@ export class MenuScene extends Phaser.Scene {
     this.startGame();
   }
 
-  private toggleSound(): void {
-    const muted = !this.store.data.muted;
-    this.store.data.muted = muted;
-    audio.setMuted(muted);
-    this.store.requestSave();
-    if (!muted) {
-      audio.unlock();
-      audio.startAmbient();
-    }
+  private refreshSoundIcon(): void {
     const img = this.soundBtn.list.find((o) => o instanceof Phaser.GameObjects.Image) as Phaser.GameObjects.Image | undefined;
-    img?.setTexture(muted ? 'icon_sound_off' : 'icon_sound_on');
+    img?.setTexture(this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on');
+  }
+
+  /** Окно настроек звука из главного меню: ползунки громкости и mute. */
+  private openSoundModal(): void {
+    audio.unlock();
+    audio.startAmbient();
+    const w = 560;
+    const h = 430;
+    this.modal.open({
+      name: 'sound',
+      w,
+      h,
+      dismissible: true,
+      build: (content) => {
+        addModalHeader(content, this, w, h, 'Звук');
+        addCloseButton(content, this, w, h, () => this.modal.close());
+        const ctl = addSoundControls(this, this.store, { y: -48, onMute: () => this.refreshSoundIcon() });
+        content.add(ctl.root);
+        content.add(
+          new UIButton(this, {
+            x: 0,
+            y: h / 2 - 56,
+            w: 230,
+            h: 54,
+            label: 'Готово',
+            color: 'pink',
+            fontSize: 24,
+            onClick: () => this.modal.close(),
+          }),
+        );
+        this.modal.primaryAction = () => this.modal.close();
+      },
+    });
   }
 
   private confirmReset(): void {

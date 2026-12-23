@@ -150,6 +150,50 @@ async function main() {
   const menuOk = await page.evaluate(() => window.__GS_DEBUG__.game.scene.isActive('Menu'));
   check('Меню загружено', menuOk);
 
+  // ================= 1b. Звук: окно настроек, ползунки, mute =================
+  console.log('\n[1b] Звук: сэмпловый банк, адаптивная музыка, громкость');
+  const audioState = () => page.evaluate(() => ({ ...window.__GS_DEBUG__.audio.debugState(), modal: window.__GS_DEBUG__.salon?.getSnapshot?.().modal ?? null }));
+  const menuModalName = () => page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
+  const a0 = await audioState();
+  check('До первого жеста звук не запущен', a0.unlocked === false && a0.ctx !== 'running', `ctx=${a0.ctx}`);
+
+  await clickW(1236, 44); // кнопка «Звук» в правом верхнем углу меню
+  await sleep(700);
+  check('Окно настроек звука открылось', (await menuModalName()) === 'sound');
+  await shot('20-sound-modal.png');
+  let a = await audioState();
+  check('Звук разблокирован по жесту, сэмплы синтезированы', a.unlocked === true && a.samples >= 20 && a.loops === 4 && a.beds === 4, `ctx=${a.ctx}, samples=${a.samples}, render=${a.renderMs}ms`);
+  check('Адаптивная музыка меню запущена (настроение «menu»)', a.mood === 'menu' && a.scheduledNotes > 0, `mood=${a.mood}, notes=${a.scheduledNotes}`);
+
+  // ползунок «Музыка» → ~25% (дорожка центрирована в (674, 312), ширина 160)
+  await page.mouse.move(674, 312);
+  await page.mouse.down();
+  await page.mouse.move(594 + 40, 312, { steps: 6 });
+  await page.mouse.up();
+  await sleep(200);
+  // ползунок «Эффекты» → ~50% (строка на y=358)
+  await page.mouse.move(674, 358);
+  await page.mouse.down();
+  await page.mouse.move(594 + 80, 358, { steps: 6 });
+  await page.mouse.up();
+  await sleep(200);
+  a = await audioState();
+  const volStore = await page.evaluate(() => ({ m: window.__GS_DEBUG__.store.data.musicVolume, s: window.__GS_DEBUG__.store.data.sfxVolume }));
+  check('Ползунок музыки меняет громкость (25%)', Math.abs(volStore.m - 0.25) < 0.06 && Math.abs(a.musicVolume - volStore.m) < 0.001, `store=${volStore.m.toFixed(2)}, engine=${a.musicVolume.toFixed(2)}`);
+  check('Ползунок эффектов меняет громкость (50%)', Math.abs(volStore.s - 0.5) < 0.06 && Math.abs(a.sfxVolume - volStore.s) < 0.001, `store=${volStore.s.toFixed(2)}, engine=${a.sfxVolume.toFixed(2)}`);
+  // переключатель mute
+  await clickW(640, 420);
+  await sleep(200);
+  const mOn = await page.evaluate(() => ({ s: window.__GS_DEBUG__.store.data.muted, e: window.__GS_DEBUG__.audio.muted }));
+  await clickW(640, 420);
+  await sleep(200);
+  const mOff = await page.evaluate(() => ({ s: window.__GS_DEBUG__.store.data.muted, e: window.__GS_DEBUG__.audio.muted }));
+  check('Переключатель «Звук вкл/выкл» работает', mOn.s === true && mOn.e === true && mOff.s === false && mOff.e === false, `${mOn.s}→${mOff.s}`);
+  await shot('20b-sound-modal-after.png');
+  await clickW(640, 519); // «Готово»
+  await sleep(500);
+  check('Окно звука закрывается кнопкой «Готово»', (await menuModalName()) === null);
+
   // ================= 2. Вход в игру и интро клиента =================
   console.log('\n[2] Старт игры и карточка клиента');
   await clickW(640, 392);
@@ -191,6 +235,15 @@ async function main() {
   console.log('\n[3] Стрижка → мытьё → вытирание → сушка');
   await sleep(500);
   await shot('03-cut.png');
+  // адаптивная музыка переключилась на дневное настроение, эмбиент — на утро
+  await page
+    .waitForFunction(() => window.__GS_DEBUG__.audio.debugState().mood === 'day', null, { timeout: 8000 })
+    .catch(() => undefined);
+  const sa1 = await audioState();
+  const notes1 = sa1.scheduledNotes;
+  await sleep(1300);
+  const sa2 = await audioState();
+  check('Музыка салона адаптировалась (день, утро) и продолжает звучать', sa1.mood === 'day' && sa1.ambience === 'morning' && sa1.pads === 6 && sa2.scheduledNotes > notes1, `mood=${sa1.mood}, amb=${sa1.ambience}, pads=${sa1.pads}, notes ${notes1}→${sa2.scheduledNotes}`);
 
   /** Водим инструментом по питомцу и периодически гладим (сердечко). */
   async function workUntil(pred, timeoutMs = 60000) {
@@ -376,6 +429,21 @@ async function main() {
   check('Пауза открылась', s?.modal === 'pause');
   await sleep(300);
   await shot('13-pause.png');
+  // в окне паузы — настройки звука: mute и ползунок громкости музыки
+  await clickW(640, 502);
+  await sleep(220);
+  const pm1 = await page.evaluate(() => window.__GS_DEBUG__.store.data.muted);
+  await clickW(640, 502);
+  await sleep(220);
+  const pm2 = await page.evaluate(() => window.__GS_DEBUG__.store.data.muted);
+  check('Переключатель звука в окне паузы работает', pm1 === true && pm2 === false, `${pm1}→${pm2}`);
+  await page.mouse.move(await gx(634), await gy(394));
+  await page.mouse.down();
+  await page.mouse.move(await gx(594 + 112), await gy(394), { steps: 6 });
+  await page.mouse.up();
+  await sleep(220);
+  const pv = await page.evaluate(() => ({ s: window.__GS_DEBUG__.store.data.musicVolume, e: window.__GS_DEBUG__.audio.musicVolume }));
+  check('Громкость музыки регулируется в паузе (~70%)', Math.abs(pv.s - 0.7) < 0.06 && Math.abs(pv.e - pv.s) < 0.001, `store=${pv.s.toFixed(2)}, engine=${pv.e.toFixed(2)}`);
   await page.keyboard.press('Escape');
   await sleep(350);
 
@@ -385,7 +453,7 @@ async function main() {
   const pauseAgain = await waitFor((x) => x.modal === 'pause', 3000);
   check('Пауза открывается повторно', pauseAgain?.modal === 'pause', `modal=${pauseAgain?.modal}`);
   await sleep(250);
-  await clickW(640, 428);
+  await clickW(640, 295); // кнопка «В главное меню» в обновлённом окне паузы
   let backToMenu = true;
   try {
     await page.waitForFunction(() => window.__GS_DEBUG__.game.scene.isActive('Menu'), null, { timeout: 8000 });
@@ -406,9 +474,10 @@ async function main() {
   await sleep(800);
   const afterReload = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
-    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day };
+    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume };
   });
   check('Прогресс восстановлен после перезагрузки', afterReload.coins === bought.coins && afterReload.clipper === 1 && afterReload.stars >= 1 && afterReload.xp > 0, JSON.stringify(afterReload));
+  check('Громкость звука сохраняется между запусками', Math.abs(afterReload.musicVolume - 0.7) < 0.06 && Math.abs(afterReload.sfxVolume - 0.5) < 0.06, `music=${afterReload.musicVolume.toFixed(2)}, sfx=${afterReload.sfxVolume.toFixed(2)}`);
   await refreshBox();
   await shot('14-menu-after-reload.png');
 

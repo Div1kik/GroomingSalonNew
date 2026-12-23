@@ -12,6 +12,7 @@ import type { PlatformHooks } from '../systems/Storage';
 import { applyCamera, viewport } from '../systems/Viewport';
 import type { PetDef, PetId, StageId, ThemeId, RewardResult, Snapshot, DryMethod } from '../types';
 import { addCard, addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
+import { addSoundControls } from '../ui/soundPanel';
 import { addText, COLORS, drawPanel, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
 
 /* ============================ Константы сцены ============================ */
@@ -269,6 +270,9 @@ export class SalonScene extends Phaser.Scene {
     this.events.on('layout-changed', () => this.onLayoutChanged());
 
     this.cameras.main.fadeIn(320, 255, 240, 230);
+    audio.setScene('salon');
+    audio.setTimeTheme(this.theme);
+    audio.setIntensity(0);
     if (audio.unlocked) audio.startAmbient();
     this.hooks.gameplayStart();
 
@@ -777,6 +781,7 @@ export class SalonScene extends Phaser.Scene {
   private setTheme(t: ThemeId): void {
     if (t === this.theme) return;
     this.theme = t;
+    audio.setTimeTheme(t);
     this.topSun?.setTexture(t === 'night' ? 'icon_moon' : 'icon_sun');
     void this.refreshBg(t, false);
   }
@@ -786,6 +791,7 @@ export class SalonScene extends Phaser.Scene {
     this.lastClockStr = '';
     const t = themeForClock(minute);
     this.theme = t;
+    audio.setTimeTheme(t);
     this.topSun?.setTexture(t === 'night' ? 'icon_moon' : 'icon_sun');
     this.refreshClockUI();
     void this.refreshBg(t, true);
@@ -1420,6 +1426,8 @@ export class SalonScene extends Phaser.Scene {
     if (this.workLoop === name) return;
     if (this.workLoop) audio.stopLoop(this.workLoop);
     this.workLoop = name;
+    // во время активной работы музыка добавляет ритмичный слой (адаптивность)
+    audio.setIntensity(name ? 1 : 0);
     if (name) audio.startLoop(name);
   }
 
@@ -1464,7 +1472,7 @@ export class SalonScene extends Phaser.Scene {
         const drop = activeTrigger ? 9 : 4;
         c.calm = Math.max(0, c.calm - drop);
         this.fx.floatText(STAGE_X + 104, 276, `−${drop}`, '#E8688E', 28, '#FFFFFF');
-        audio.play('whine');
+        audio.voice(c.def.id, c.def.kind, 'upset');
         if (activeTrigger) {
           const word = c.stage === 'dry' ? 'Шумно!' : c.stage === 'wash' ? 'Вода!' : 'Ой!';
           const col = c.stage === 'dry' ? '#E08A2E' : '#3F96CC';
@@ -1802,7 +1810,7 @@ export class SalonScene extends Phaser.Scene {
     this.fx.pulse(CALM_X, CALM_Y, 0xffb6cc, 38, 1.9);
     if (real > 0) this.fx.floatText(CALM_X, CALM_Y - 78, `+${real}`, '#FF7FA6', 30, '#FFFFFF');
     audio.play('heart');
-    if (Math.random() < 0.4) audio.play(d.kind === 'cat' ? 'purr' : 'pop');
+    if (Math.random() < 0.45) audio.voice(d.id, d.kind, 'happy');
     if (d.triggers.includes('love_petting') && Math.random() < 0.5) this.fx.notes(CALM_X - 20, CALM_Y - 40, 1);
     if (!this.store.data.flags.calmTipSeen) {
       this.store.data.flags.calmTipSeen = true;
@@ -1892,7 +1900,7 @@ export class SalonScene extends Phaser.Scene {
     this.setPromptFor(this.current);
     this.pet.moveTo(STAGE_X, FLOOR_FEET_Y, 720, 'Sine.easeInOut', () => {
       if (token !== this.flowToken || !this.current) return;
-      audio.play(def.kind === 'cat' ? 'meow' : 'bark');
+      audio.voice(def.id, def.kind, 'greet');
       this.pet.hop(18, 220);
       this.openClientCard();
     });
@@ -2500,7 +2508,7 @@ export class SalonScene extends Phaser.Scene {
     audio.stopAllLoops();
     this.hooks.gameplayStop();
     const w = 520;
-    const h = 540;
+    const h = 610;
     this.modal.open({
       name: 'pause',
       w,
@@ -2511,18 +2519,18 @@ export class SalonScene extends Phaser.Scene {
       },
       build: (content) => {
         addModalHeader(content, this, w, h, 'Пауза');
-        const y0 = -h / 2 + 122;
-        const step = 72;
+        const y0 = -h / 2 + 112;
+        const step = 64;
         content.add(
           new UIButton(this, {
             x: 0,
             y: y0,
             w: 330,
-            h: 60,
+            h: 56,
             icon: 'icon_play',
             label: 'Продолжить',
             color: 'pink',
-            fontSize: 24,
+            fontSize: 23,
             onClick: () => this.modal.close(),
           }),
         );
@@ -2531,44 +2539,27 @@ export class SalonScene extends Phaser.Scene {
             x: 0,
             y: y0 + step,
             w: 330,
-            h: 56,
+            h: 52,
             icon: 'icon_info',
             label: 'Как играть',
             color: 'cream',
-            fontSize: 21,
+            fontSize: 20,
             onClick: () => {
               this.modal.closeSilent();
               openHowToModal(this.modal, this, () => this.openPause(), 900, 640);
             },
           }),
         );
-        const sound = new UIButton(this, {
-          x: 0,
-          y: y0 + step * 2,
-          w: 330,
-          h: 56,
-          icon: this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on',
-          label: this.store.data.muted ? 'Звук: выключен' : 'Звук: включён',
-          color: 'cream',
-          fontSize: 21,
-          onClick: () => {
-            this.toggleSound();
-            const muted = this.store.data.muted;
-            sound.setLabel(muted ? 'Звук: выключен' : 'Звук: включён');
-            sound.setIcon(muted ? 'icon_sound_off' : 'icon_sound_on');
-          },
-        });
-        content.add(sound);
         content.add(
           new UIButton(this, {
             x: 0,
-            y: y0 + step * 3,
+            y: y0 + step * 2,
             w: 330,
-            h: 56,
+            h: 52,
             icon: 'icon_home',
             label: 'В главное меню',
             color: 'cream',
-            fontSize: 21,
+            fontSize: 20,
             onClick: () => {
               void this.store.saveNow();
               this.hooks.gameplayStop();
@@ -2578,11 +2569,20 @@ export class SalonScene extends Phaser.Scene {
             },
           }),
         );
-        const note = addText(this, 0, h / 2 - 34, 'Прогресс сохраняется автоматически', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
+        // настройки звука: громкость музыки и эффектов + mute
+        const ctl = addSoundControls(this, this.store, { y: 34, onMute: () => this.toggleSoundIconRefresh() });
+        content.add(ctl.root);
+        const note = addText(this, 0, h / 2 - 30, 'Прогресс сохраняется автоматически', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
         content.add(note);
         this.modal.primaryAction = () => this.modal.close();
       },
     });
+  }
+
+  /** Обновляет иконку динамика в топбаре (после смены mute из окна паузы). */
+  private toggleSoundIconRefresh(): void {
+    const img = this.soundBtn?.list.find((o) => o instanceof Phaser.GameObjects.Image) as Phaser.GameObjects.Image | undefined;
+    img?.setTexture(this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on');
   }
 
   /* ======================================================================

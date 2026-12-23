@@ -25,6 +25,7 @@ export interface GSDebug {
   salon: SalonScene | null;
   errors: string[];
   viewport: typeof viewport;
+  audio: typeof audio;
 }
 
 declare global {
@@ -44,10 +45,11 @@ async function start(): Promise<void> {
     store = await GameStore.load(platform.adapter);
   }
   audio.setMuted(store.data.muted);
+  audio.setVolumes(store.data.musicVolume, store.data.sfxVolume);
   // сброс дневной статистики при каждом запуске/перезагрузке страницы
   store.prepareDay();
 
-  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, errors: [], viewport };
+  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, errors: [], viewport, audio };
   window.__GS_DEBUG__ = debug;
   window.addEventListener('error', (e) => {
     debug.errors.push(String(e.message));
@@ -148,6 +150,8 @@ async function start(): Promise<void> {
       emitApp('app-hidden');
       void store.flush();
     } else {
+      // вернулись на вкладку — возобновляем контекст, если браузер его приостановил
+      audio.unlock();
       emitApp('app-visible');
     }
   });

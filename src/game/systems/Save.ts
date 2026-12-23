@@ -25,6 +25,10 @@ export interface SaveData {
   upgrades: Record<UpgradeId, number>;
   tutorialSeen: boolean;
   muted: boolean;
+  /** Громкость музыки и эмбиента, 0..1. */
+  musicVolume: number;
+  /** Громкость эффектов и голосов питомцев, 0..1. */
+  sfxVolume: number;
   flags: { dryChoiceSeen: boolean; calmTipSeen: boolean };
   stats: {
     totalPets: number;
@@ -63,6 +67,8 @@ export function createDefaultSave(muted = false): SaveData {
     upgrades: emptyUpgrades(),
     tutorialSeen: false,
     muted,
+    musicVolume: 0.7,
+    sfxVolume: 0.8,
     flags: { dryChoiceSeen: false, calmTipSeen: false },
     stats: {
       totalPets: 0,
@@ -107,6 +113,8 @@ export function sanitizeSave(raw: unknown): SaveData {
     upgrades: { ...emptyUpgrades() },
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
+    musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
+    sfxVolume: Math.min(1, Math.max(0, num(r.sfxVolume, def.sfxVolume))),
     flags: {
       dryChoiceSeen: Boolean((r.flags as SaveData['flags'] | undefined)?.dryChoiceSeen),
       calmTipSeen: Boolean((r.flags as SaveData['flags'] | undefined)?.calmTipSeen),
@@ -392,7 +400,11 @@ export class GameStore {
 
   resetAll(): void {
     const muted = this.data.muted;
+    const musicVolume = this.data.musicVolume;
+    const sfxVolume = this.data.sfxVolume;
     this.data = createDefaultSave(muted);
+    this.data.musicVolume = musicVolume;
+    this.data.sfxVolume = sfxVolume;
     this.requestSave();
   }
 }
