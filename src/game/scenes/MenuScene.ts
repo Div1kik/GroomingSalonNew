@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import { ensurePetTextures, salonBackgroundView, addSvgTexture } from '../art';
+import { ensurePetTexture, salonBackgroundView, addSvgTexture } from '../art';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
-import { applyCamera, viewport, type Layout } from '../systems/Viewport';
+import { applyCamera, isTouchDevice, requestFullscreen, toggleFullscreen, viewport, type Layout } from '../systems/Viewport';
 import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, UIButton } from '../ui/widgets';
 import { addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
@@ -12,6 +12,7 @@ export class MenuScene extends Phaser.Scene {
   private store!: GameStore;
   private modal!: ModalHost;
   private soundBtn!: Phaser.GameObjects.Container;
+  private fsBtn!: Phaser.GameObjects.Container;
   private starting = false;
   private built = false;
 
@@ -76,7 +77,8 @@ export class MenuScene extends Phaser.Scene {
   private async loadAndBuild(): Promise<void> {
     // фоновые текстуры не зависят от питомцев — стартуем параллельно
     void this.refreshBg();
-    await Promise.all([ensurePetTextures(this, 'luna'), ensurePetTextures(this, 'mia')]);
+    // меню показывает только happy-кадр: не тратим время на остальные 18 текстур
+    await Promise.all([ensurePetTexture(this, 'luna', 'shaggy', 'happy'), ensurePetTexture(this, 'mia', 'shaggy', 'happy')]);
     if (!this.scene.isActive()) return;
     this.buildVisuals();
     this.built = true;
@@ -237,6 +239,8 @@ export class MenuScene extends Phaser.Scene {
 
     this.soundBtn = iconButton(this, 1236, 44, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.openSoundModal(), { size: 54 });
     this.soundBtn.setDepth(40);
+    this.fsBtn = iconButton(this, 1172, 44, 'icon_fullscreen', () => toggleFullscreen(), { size: 54, silent: true });
+    this.fsBtn.setDepth(40);
 
     this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.1 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
     this.footer.setOrigin(0.5).setAlpha(0.78).setDepth(30);
@@ -305,6 +309,7 @@ export class MenuScene extends Phaser.Scene {
 
     this.statsCard.setPosition(left + 22, top + 22);
     this.soundBtn.setPosition(right - 44, top + 44);
+    this.fsBtn.setPosition(right - 108, top + 44);
     this.footer.setPosition(640, bottom - 14);
 
     this.luna.setPosition(left + 176, bottom + 30);
@@ -417,6 +422,8 @@ export class MenuScene extends Phaser.Scene {
   private startGame(): void {
     if (this.starting || !this.built) return;
     this.starting = true;
+    // на телефоне сразу разворачиваем игру на весь экран (в пределах жеста пользователя)
+    if (isTouchDevice()) requestFullscreen();
     audio.unlock();
     audio.startAmbient();
     audio.play('click');

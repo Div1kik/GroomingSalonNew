@@ -300,22 +300,25 @@ export class AudioEngine {
     this.ambBus.connect(comp);
     this.applyVolumes(0.01);
 
-    // 1) «ядро» синтезируем сразу: интерфейс, эффекты, голоса питомцев, инструменты музыки
-    const t0 = performance.now();
+    // Синтез сэмплов идёт порциями уже после жеста (в setTimeout), чтобы первый тап
+    // и запуск звука не подвешивали кадр. Порядок: ядро (UI/эффекты/голоса) → инструменты
+    // музыки → лупы → подложки времени суток → фанфары → пэд-аккорды.
     const sr = ctx.sampleRate;
-    const core = { ...buildLightSfx(sr), ...buildVoices(sr) };
-    for (const [name, list] of Object.entries(core)) {
-      this.oneShots.set(
-        name,
-        list.map((b) => this.toBuffer(b)),
-      );
-    }
-    for (const [name, b] of Object.entries(buildInst(sr))) this.instBuffers.set(name, this.toBuffer(b));
-    this.renderMs = performance.now() - t0;
-
-    // 2) тяжёлое (лупы, подложки времени суток, фанфары, пэды) — фоновыми порциями,
-    //    чтобы первый жест пользователя не подвешивал кадр
     this.deferred = [
+      () => {
+        const t0 = performance.now();
+        const core = { ...buildLightSfx(sr), ...buildVoices(sr) };
+        for (const [name, list] of Object.entries(core)) {
+          this.oneShots.set(
+            name,
+            list.map((b) => this.toBuffer(b)),
+          );
+        }
+        this.renderMs = performance.now() - t0;
+      },
+      () => {
+        for (const [name, b] of Object.entries(buildInst(sr))) this.instBuffers.set(name, this.toBuffer(b));
+      },
       () => {
         for (const [name, b] of Object.entries(buildLoops(sr))) this.loopBuffers.set(name as LoopName, this.toBuffer(b));
       },
@@ -341,7 +344,7 @@ export class AudioEngine {
         this.padsReady += 1;
       }),
     ];
-    this.pumpDeferred();
+    this.deferredTimer = window.setTimeout(() => this.pumpDeferred(), 20);
   }
 
   private pumpDeferred(): void {
@@ -777,17 +780,18 @@ export class AudioEngine {
       const r = this.hash(when * 91.7 + this.ambSeq++ * 13.3);
       const r2 = this.hash(when * 37.1 + this.ambSeq * 7.7);
       if (th === 'morning') {
-        if (r < 0.9) this.ambShot(this.birdBuffers, when, 0.55 + r2 * 0.35, 0.9 + r2 * 0.25);
-        this.ambNext += 0.9 + r * 1.7;
+        // птицы поют не постоянно: короткая перекличка раз в 4–8 секунд
+        if (r < 0.55) this.ambShot(this.birdBuffers, when, 0.45 + r2 * 0.3, 0.9 + r2 * 0.22);
+        this.ambNext += 3.8 + r * 4.4;
       } else if (th === 'day') {
-        if (r < 0.55) this.ambShot(this.birdBuffers, when, 0.32 + r2 * 0.25, 0.9 + r2 * 0.22);
-        this.ambNext += 2.0 + r * 2.8;
+        if (r < 0.45) this.ambShot(this.birdBuffers, when, 0.28 + r2 * 0.22, 0.9 + r2 * 0.2);
+        this.ambNext += 6.0 + r * 6.0;
       } else if (th === 'evening') {
-        this.ambShot(this.cricketBuffers, when, 0.42 + r2 * 0.3, 0.94 + r2 * 0.14);
-        this.ambNext += 0.65 + r * 1.25;
+        this.ambShot(this.cricketBuffers, when, 0.38 + r2 * 0.26, 0.94 + r2 * 0.14);
+        this.ambNext += 0.9 + r * 1.5;
       } else {
-        if (r < 0.78) this.ambShot(this.cricketBuffers, when, 0.22 + r2 * 0.2, 0.86 + r2 * 0.14);
-        this.ambNext += 1.5 + r * 2.4;
+        if (r < 0.7) this.ambShot(this.cricketBuffers, when, 0.2 + r2 * 0.18, 0.86 + r2 * 0.14);
+        this.ambNext += 2.2 + r * 3.0;
       }
     }
   }

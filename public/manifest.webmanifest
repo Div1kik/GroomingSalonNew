@@ -1,0 +1,20 @@
+{
+  "name": "Груминг-салон «Лапки и бантики»",
+  "short_name": "Лапки и бантики",
+  "description": "Уютная 2D-игра о груминг-салоне: стрижка, мытьё, сушка и забота о питомцах.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#f7dcd3",
+  "theme_color": "#f7b6c8",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

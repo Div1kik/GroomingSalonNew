@@ -12,6 +12,9 @@
     "test:smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "@fontsource/nunito": "^5.3.1",
     "phaser": "^3.90.0"
   },

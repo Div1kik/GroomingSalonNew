@@ -158,8 +158,20 @@ async function main() {
   check('До первого жеста звук не запущен', a0.unlocked === false && a0.ctx !== 'running', `ctx=${a0.ctx}`);
 
   await clickW(1236, 44); // кнопка «Звук» в правом верхнем углу меню
-  await sleep(700);
+  await sleep(500);
   check('Окно настроек звука открылось', (await menuModalName()) === 'sound');
+  // синтез сэмплов идёт порциями уже после жеста — ждём готовности ядра, лупов, подложек и пэдов
+  await page
+    .waitForFunction(
+      () => {
+        const a = window.__GS_DEBUG__.audio.debugState();
+        return a.unlocked && a.samples >= 20 && a.loops === 4 && a.beds === 4 && a.pads === 6;
+      },
+      null,
+      { timeout: 9000 },
+    )
+    .catch(() => undefined);
+  await sleep(350);
   await shot('20-sound-modal.png');
   let a = await audioState();
   check('Звук разблокирован по жесту, сэмплы синтезированы', a.unlocked === true && a.samples >= 20 && a.loops === 4 && a.beds === 4, `ctx=${a.ctx}, samples=${a.samples}, render=${a.renderMs}ms`);
@@ -390,7 +402,7 @@ async function main() {
   s = await snap();
   check('Игра продолжается после снятия паузы', s?.modal === null && s?.stage === 'cut', `modal=${s?.modal}, stage=${s?.stage}`);
 
-  await clickW(968, 34);
+  await clickW(935, 34);
   s = await waitFor((x) => x.modal === 'shop', 3000);
   check('Магазин улучшений открылся', s?.modal === 'shop');
   await sleep(350);
@@ -410,7 +422,7 @@ async function main() {
   await page.keyboard.press('Escape');
   await sleep(350);
 
-  await clickW(812, 34);
+  await clickW(793, 34);
   s = await waitFor((x) => x.modal === 'quests', 3000);
   check('Окно заданий и целей открылось', s?.modal === 'quests');
   await sleep(350);
@@ -420,7 +432,7 @@ async function main() {
   await sleep(500);
   s = await snap();
   check('Окно заданий закрывается кликом мимо', s?.modal === null && !s?.modalOpen, `modal=${s?.modal}`);
-  await clickW(812, 34);
+  await clickW(793, 34);
   await waitFor((x) => x.modal === 'quests', 3000);
   await page.keyboard.press('Escape');
   await sleep(400);
@@ -461,11 +473,40 @@ async function main() {
     window.__GS_DEBUG__.salon.refreshHudBadges();
   });
   await sleep(250);
-  await clickW(1058, 34); // кнопка «Ремонт» в топбаре
+  await clickW(1075, 34); // кнопка «Ремонт» в топбаре
   s = await waitFor((x) => x.modal === 'renovation', 3000);
   check('Окно «Ремонт и гости» открылось', s?.modal === 'renovation', `modal=${s?.modal}`);
   await sleep(400);
   await shot('30-reno-zones.png');
+  const zonesText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(window.__GS_DEBUG__.salon.modal.root);
+    walk(window.__GS_DEBUG__.salon.modal.panel);
+    return out.join(' | ');
+  });
+  check('В «Ремонте» 5 зон, включая «Уголок отдыха»', zonesText.includes('Уголок отдыха') && zonesText.includes('Стены и обои') && zonesText.includes('Освещение'), '');
+  // репутация: высокая приводит дополнительного клиента; в салоне копится по звёздам за заказы
+  const flow = await page.evaluate(() => {
+    const s = window.__GS_DEBUG__.store;
+    const oldDay = s.data.day;
+    const oldRep = s.data.reputation;
+    s.data.day = 2;
+    s.data.reputation = 4.5;
+    const hi = s.currentSchedule().filter((x) => !x.night).length;
+    s.data.reputation = 2;
+    const lo = s.currentSchedule().filter((x) => !x.night).length;
+    s.data.day = oldDay;
+    s.data.reputation = oldRep;
+    s.data.level = 3;
+    return { hi, lo, repNow: oldRep };
+  });
+  check('Высокая репутация увеличивает поток клиентов', flow.hi === flow.lo + 1, JSON.stringify(flow));
+  check('Репутация салона обновляется по звёздам за заказы', Math.abs(flow.repNow - 2.78) < 0.03, `rep=${flow.repNow.toFixed(2)}`);
   const renoState = () => page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
     return { reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], coins: d.coins, collection: [...d.collection], visited: [...(d.social.visitDay === d.day ? d.social.visited : [])], bg: window.__GS_DEBUG__.salon.bgKey };
@@ -473,24 +514,24 @@ async function main() {
   let r0 = await renoState();
   const bgBefore = r0.bg;
   // «Стены и обои» — первый уровень (120)
-  await clickW(510, 316);
+  await clickW(512, 235);
   await sleep(500);
   let r1 = await renoState();
   check('Ремонт зоны «Стены и обои» куплен', r1.reno.walls === 1 && r1.coins === r0.coins - 120, `walls=${r1.reno.walls}, coins ${r0.coins}→${r1.coins}`);
   // «Пол и ковёр» — первый уровень (140)
-  await clickW(1036, 316);
+  await clickW(1038, 235);
   await sleep(500);
   let r2 = await renoState();
   check('Ремонт зоны «Пол и ковёр» куплен', r2.reno.floor === 1 && r2.coins === r1.coins - 140, `floor=${r2.reno.floor}, coins ${r1.coins}→${r2.coins}`);
   await page.waitForFunction((prev) => window.__GS_DEBUG__.salon.bgKey !== prev, bgBefore, { timeout: 6000 }).catch(() => undefined);
   let r3 = await renoState();
-  check('Фон салона перестроился под ремонт', r3.bg !== bgBefore && r3.bg.includes('1100_classic'), `bg=${r3.bg}`);
+  check('Фон салона перестроился под ремонт', r3.bg !== bgBefore && r3.bg.includes("11000_classic"), `bg=${r3.bg}`);
 
   // вкладка «Стили» и покупка «Мятного бриза» (220)
   await clickW(518, 124);
   await sleep(400);
   await shot('31-reno-styles.png');
-  await clickW(640, 550);
+  await clickW(640, 344);
   await sleep(500);
   let r4 = await renoState();
   check('Стиль «Мятный бриз» куплен и применён', r4.style === 'mint' && r4.owned.includes('mint') && r4.coins === r3.coins - 220, `style=${r4.style}, coins ${r3.coins}→${r4.coins}`);
@@ -535,16 +576,25 @@ async function main() {
   });
   check('Таблица лидеров недели отрисована с игроком', socialText.includes('Таблица лидеров недели') && socialText.includes('Лапки и бантики'), '');
   const beforeVisit = await renoState();
-  await clickW(534, 247); // «В гости +N» у первого гостя
+  await clickW(534, 247); // кнопка «В гости» у первого гостя
+  s = await waitFor((x) => x.modal === 'guestSalon', 6000);
+  check('Салон гостя открывается по кнопке «В гости»', s?.modal === 'guestSalon', `modal=${s?.modal}`);
+  await sleep(500);
+  await shot('34-guest-salon.png');
+  await clickW(494, 659); // «Подарок +N» внутри салона гостя
   await sleep(500);
   const afterVisit = await renoState();
-  check('Визит к гостю приносит подарок', afterVisit.visited.length === 1 && afterVisit.coins > beforeVisit.coins, `visited=${JSON.stringify(afterVisit.visited)}, coins ${beforeVisit.coins}→${afterVisit.coins}`);
-  await shot('34-reno-social-after.png');
-  // повторный клик по тому же гостю не даёт награду
-  await clickW(534, 247);
+  check('Подарок в гостях приносит монеты', afterVisit.visited.length === 1 && afterVisit.coins > beforeVisit.coins, `visited=${JSON.stringify(afterVisit.visited)}, coins ${beforeVisit.coins}→${afterVisit.coins}`);
+  await shot('34b-guest-salon-gift.png');
+  // повторный клик по кнопке подарка не даёт награду
+  await clickW(494, 659);
   await sleep(350);
   const afterVisit2 = await renoState();
-  check('Повторный визит к тому же гостю недоступен', afterVisit2.visited.length === 1 && afterVisit2.coins === afterVisit.coins, `coins=${afterVisit2.coins}`);
+  check('Повторный подарок тому же гостю недоступен', afterVisit2.visited.length === 1 && afterVisit2.coins === afterVisit.coins, `coins=${afterVisit2.coins}`);
+  await clickW(816, 659); // «Назад» — возврат в окно ремонта (вкладка «Гости»)
+  s = await waitFor((x) => x.modal === 'renovation', 5000);
+  check('Из гостей можно вернуться в окно ремонта', s?.modal === 'renovation', `modal=${s?.modal}`);
+  await sleep(450);
   await page.keyboard.press('Escape');
   await sleep(500);
   s = await snap();

@@ -16,8 +16,24 @@ export const NIGHT_END_MINUTE = 24 * 60 + 5; // 00:05 следующих сут�
 const DAY_START = 10 * 60;
 const DAY_LAST_SLOT = 20 * 60 + 50; // 20:50
 
-/** Расписание клиентов на день: детерминировано для дня и уровня. */
-export function buildDaySchedule(day: number, level: number, mode247: boolean): Slot[] {
+/** Репутация салона (0..5) определяет поток клиентов и размер чаевых. */
+export function reputationTier(rep: number): { label: string; hint: string } {
+  if (rep >= 4.3) return { label: 'Салон мечты', hint: 'Клиенты идут потоком, чаевые щедрые' };
+  if (rep >= 3.6) return { label: 'Популярный салон', hint: '+1 клиент в день и больше чаевых' };
+  if (rep >= 2.9) return { label: 'Уютный салон', hint: 'Стабильный поток клиентов' };
+  return { label: 'Новичок', hint: 'Чаевых меньше — поднимайте репутацию звёздами' };
+}
+
+/** Надбавка к чаевым от репутации (доля от базовой оплаты). */
+export function reputationTip(rep: number): number {
+  if (rep >= 4.3) return 0.08;
+  if (rep >= 3.6) return 0.05;
+  if (rep >= 2.9) return 0.02;
+  return -0.04;
+}
+
+/** Расписание клиентов на день: детерминировано для дня, уровня и репутации. */
+export function buildDaySchedule(day: number, level: number, mode247: boolean, reputation = 3): Slot[] {
   const rnd = seededRandom(day * 104729 + 7);
   const slots: Slot[] = [];
 
@@ -31,8 +47,9 @@ export function buildDaySchedule(day: number, level: number, mode247: boolean): 
 
   let count = 4;
   if (level >= 2) count += 1;
+  if (reputation >= 3.6) count += 1; // высокая репутация приводит дополнительного клиента
   if (level >= 4 && day % 3 === 0) count += 1;
-  count = Math.min(count, 6);
+  count = Math.min(count, 7);
 
   const gap = count > 1 ? (DAY_LAST_SLOT - DAY_START) / (count - 1) : 0;
   let prev: PetId | null = null;

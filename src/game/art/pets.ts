@@ -17,12 +17,16 @@ import type { PetId, Expression, FurState } from '../types';
 const OUT = '#5B3D36';
 const OL = 5; // радиус общей обводки силуэта (в единицах 520×520)
 
-const OUTLINE_FILTER =
-  `<filter id="ol" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">` +
-  `<feMorphology in="SourceAlpha" operator="dilate" radius="${OL}" result="d"/>` +
-  `<feFlood flood-color="${OUT}" result="c"/>` +
+const outlineFilter = (id: string, color: string, r: number): string =>
+  `<filter id="${id}" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">` +
+  `<feMorphology in="SourceAlpha" operator="dilate" radius="${r}" result="d"/>` +
+  `<feFlood flood-color="${color}" result="c"/>` +
   `<feComposite in="c" in2="d" operator="in" result="o"/>` +
   `<feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+
+const OUTLINE_FILTER = outlineFilter('ol', OUT, OL);
+/** Мягкая обводка для аватаров — без «резкого» тёмного контура на маленьком портрете. */
+const OUTLINE_SOFT = outlineFilter('olSoft', '#8A655C', 4.2);
 
 interface Layers {
   /** Силуэт: всё, что получает общую обводку. */
@@ -194,6 +198,8 @@ function catBodyBase(F: string, sh: boolean): string {
     s += circ(152, 374, 26, F) + circ(150, 416, 24, F) + circ(368, 374, 26, F) + circ(370, 416, 24, F) + circ(188, 320, 22, F) + circ(332, 320, 22, F);
   }
   s += ell(260, 372, sh ? 110 : 106, 120, F);
+  // опора-«седалище»: соединяет туловище с задними лапами, чтобы они не «летали» отдельно
+  s += ell(260, 456, 110, 42, F);
   s += ell(154, 488, 34, 17, F) + ell(366, 488, 34, 17, F);
   s += `<rect x="214" y="406" width="42" height="86" rx="21" fill="${F}"/>`;
   s += `<rect x="264" y="406" width="42" height="86" rx="21" fill="${F}"/>`;
@@ -309,6 +315,8 @@ function miaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
     base += circ(152, 374, 26, F) + circ(150, 416, 24, F) + circ(368, 374, 26, F) + circ(370, 416, 24, F) + circ(188, 320, 22, F) + circ(332, 320, 22, F);
   }
   base += ell(260, 372, sh ? 112 : 108, 120, F);
+  // опора-«седалище» соединяет туловище с задними лапами
+  base += ell(260, 456, 112, 40, F);
   // короткие лапы
   base += ell(154, 488, 34, 17, F) + ell(366, 488, 34, 17, F);
   base += `<rect x="216" y="420" width="40" height="72" rx="20" fill="${F}"/>`;
@@ -366,6 +374,8 @@ function archiLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
     base += circ(150, 366, 30, F) + circ(146, 408, 28, F) + circ(164, 446, 26, F) + circ(370, 366, 30, F) + circ(374, 408, 28, F) + circ(356, 446, 26, F) + circ(184, 316, 26, F) + circ(336, 316, 26, F);
   }
   base += ell(260, 372, sh ? 110 : 104, 118, F);
+  // опора-«седалище» под помпонами задних лап
+  base += ell(260, 452, 108, 42, F);
   // лапы-помпоны
   base += ell(154, 488, 36, 18, P) + ell(366, 488, 36, 18, P);
   base += `<rect x="214" y="408" width="42" height="84" rx="21" fill="${F}"/>`;
@@ -483,6 +493,7 @@ function petDefs(id: PetId): string {
   }
   d += blurFilter('soft', 6);
   d += OUTLINE_FILTER;
+  d += OUTLINE_SOFT;
   return d;
 }
 
@@ -499,9 +510,9 @@ function petLayers(id: PetId, fur: FurState, expr: Expression, blink: boolean): 
   }
 }
 
-function petMarkup(id: PetId, fur: FurState, expr: Expression, blink: boolean): string {
+function petMarkup(id: PetId, fur: FurState, expr: Expression, blink: boolean, filterId = 'ol'): string {
   const l = petLayers(id, fur, expr, blink);
-  return `<g filter="url(#ol)">${l.base}</g>${l.top}`;
+  return `<g filter="url(#${filterId})">${l.base}</g>${l.top}`;
 }
 
 /**
@@ -515,8 +526,12 @@ export function petSVG(id: PetId, fur: FurState, expr: Expression, blink = false
 
 /** Круглый аватар (портрет) 240×240 для карточек, окон и меню. */
 export function avatarSVG(id: PetId, expr: Expression = 'happy'): string {
-  const body = petMarkup(id, 'trimmed', expr, false);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="112 26 296 296"><defs>${petDefs(id)}<clipPath id="avClip"><circle cx="260" cy="186" r="142"/></clipPath></defs><circle cx="260" cy="186" r="146" fill="#FFECF2"/><g clip-path="url(#avClip)">${body}</g><circle cx="260" cy="186" r="137.5" fill="none" stroke="#F4A7BC" stroke-width="9"/></svg>`;
+  const body = petMarkup(id, 'trimmed', expr, false, 'olSoft');
+  const bg = rad('avBg', [
+    [0, '#FFF7F9'],
+    [1, '#FFE6EE'],
+  ]);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="112 26 296 296"><defs>${petDefs(id)}${bg}<clipPath id="avClip"><circle cx="260" cy="186" r="142"/></clipPath></defs><circle cx="260" cy="186" r="146" fill="#FFF3F6"/><circle cx="260" cy="186" r="143" fill="url(#avBg)"/><g clip-path="url(#avClip)">${body}</g><circle cx="260" cy="186" r="138.5" fill="none" stroke="#F9C8D6" stroke-width="7"/></svg>`;
 }
 
 /* ============================ Наложения состояний ============================ */

@@ -26,7 +26,7 @@ export interface SocialSave {
 }
 
 export function emptyReno(): RenoLevels {
-  return { walls: 0, floor: 0, windows: 0, lighting: 0 };
+  return { walls: 0, floor: 0, windows: 0, lighting: 0, lounge: 0 };
 }
 
 export interface SaveData {
@@ -56,6 +56,8 @@ export interface SaveData {
   collection: string[];
   /** Гости: кого уже навестили сегодня. */
   social: SocialSave;
+  /** Репутация салона 0..5: растёт от звёзд за заказы, влияет на поток клиентов и чаевые. */
+  reputation: number;
   tutorialSeen: boolean;
   muted: boolean;
   /** Громкость музыки и эмбиента, 0..1. */
@@ -103,6 +105,7 @@ export function createDefaultSave(muted = false): SaveData {
     stylesOwned: ['classic'],
     collection: [],
     social: { visitDay: 0, visited: [] },
+    reputation: 3,
     tutorialSeen: false,
     muted,
     musicVolume: 0.7,
@@ -154,6 +157,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     stylesOwned: ['classic'],
     collection: [],
     social: { visitDay: 0, visited: [] },
+    reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
     musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
@@ -514,7 +518,15 @@ export class GameStore {
   /* ------------------------- Дни ------------------------- */
 
   currentSchedule(): Slot[] {
-    return buildDaySchedule(this.data.day, this.data.level, this.data.upgrades.mode247 > 0);
+    return buildDaySchedule(this.data.day, this.data.level, this.data.upgrades.mode247 > 0, this.data.reputation);
+  }
+
+  /** Обновляет репутацию салона по звёздам за заказ (скользящее среднее). */
+  updateReputation(stars: number): number {
+    const r = this.data.reputation;
+    this.data.reputation = Math.min(5, Math.max(0, r + (stars - r) * 0.22));
+    this.requestSave();
+    return this.data.reputation;
   }
 
   dayEndMinute(): number {

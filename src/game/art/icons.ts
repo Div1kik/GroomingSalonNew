@@ -470,6 +470,15 @@ export const UI_ICONS: SvgDef[] = [
       <path d="M13 52 Q 32 62 51 52" fill="none" stroke="#FFE28A" stroke-width="2.6" stroke-linecap="round" opacity="0.8"/>
     </g>`,
   ),
+  // развернуть на весь экран
+  I(
+    'icon_fullscreen',
+    `${SH}`,
+    `<g filter="url(#sh)" fill="none" stroke="#E06A8E" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 25 V12 H25"/><path d="M39 12 H52 V25"/><path d="M52 39 V52 H39"/><path d="M25 52 H12 V39"/>
+    </g>
+    <rect x="23" y="23" width="18" height="18" rx="5" fill="#FFB6CC"/>`,
+  ),
 ];
 
 /* ============================ Частицы ============================ */

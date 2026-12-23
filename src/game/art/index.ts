@@ -95,10 +95,11 @@ export function petKeysFor(id: PetId): string[] {
   return keys;
 }
 
-/** Лениво генерирует 10 текстур питомца — вызывается при приходе клиента/для меню. */
-export async function ensurePetTextures(scene: Phaser.Scene, id: PetId): Promise<void> {
+/** Лениво генерирует текстуры питомца: для одного состояния шерсти (5 шт.) или для обоих (10 шт.). */
+export async function ensurePetTextures(scene: Phaser.Scene, id: PetId, onlyFur?: FurState): Promise<void> {
   const jobs: Array<Promise<void>> = [];
-  for (const fur of FUR_STATES) {
+  const furs = onlyFur ? [onlyFur] : FUR_STATES;
+  for (const fur of furs) {
     for (const expr of EXPRESSIONS) {
       const key = petKey(id, fur, expr);
       if (scene.textures.exists(key)) continue;
@@ -112,6 +113,14 @@ export async function ensurePetTextures(scene: Phaser.Scene, id: PetId): Promise
     }
   }
   await Promise.all(jobs);
+}
+
+/** Одна текстура питомца (быстрый старт меню: нужен только happy-кадр). */
+export async function ensurePetTexture(scene: Phaser.Scene, id: PetId, fur: FurState, expr: Expression): Promise<void> {
+  const key = petKey(id, fur, expr);
+  if (scene.textures.exists(key)) return;
+  const def = hires({ key, svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25);
+  await addSvgTexture(scene, key, def.svg);
 }
 
 /** Освобождает память: удаляет текстуры питомца, который больше не на сцене. */

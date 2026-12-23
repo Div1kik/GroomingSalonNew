@@ -121,3 +121,52 @@ export function snapLayoutOnCanvas(
   // координаты указателя в пиксели буфера (ломается ввод после resize/DPR)
   game.scale.refresh();
 }
+
+/** Полноэкранный режим (в мобильном браузере убирает адресную строку и панели). */
+export function requestFullscreen(): void {
+  try {
+    if (document.fullscreenElement) return;
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    const req = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.();
+    if (req && typeof (req as Promise<void>).then === 'function') {
+      void (req as Promise<void>)
+        .then(() => {
+          try {
+            const so = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+            const lockPromise = so?.lock?.('landscape');
+            // на десктопе/в headless lock() может отклоняться — глушим, чтобы не было unhandled rejection
+            if (lockPromise && typeof (lockPromise as Promise<void>).catch === 'function') {
+              void (lockPromise as Promise<void>).catch(() => undefined);
+            }
+          } catch {
+            /* блокировка ориентации не поддерживается */
+          }
+        })
+        .catch(() => undefined);
+    }
+  } catch {
+    /* полноэкранный режим недоступен */
+  }
+}
+
+export function exitFullscreen(): void {
+  try {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+  } catch {
+    /* ignore */
+  }
+}
+
+export function toggleFullscreen(): void {
+  if (document.fullscreenElement) exitFullscreen();
+  else requestFullscreen();
+}
+
+/** Сенсорное устройство (телефон/планшет)? */
+export function isTouchDevice(): boolean {
+  try {
+    return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || 'ontouchstart' in window;
+  } catch {
+    return false;
+  }
+}

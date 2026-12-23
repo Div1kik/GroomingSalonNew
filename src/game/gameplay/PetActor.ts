@@ -194,8 +194,14 @@ export class PetActor {
 
   /** Меняет текстуру и возвращает дизайновый размер (иначе setTexture сбросит масштаб). */
   private setSpriteTexture(key: string): void {
-    this.sprite.setTexture(key);
+    // текстура могла ещё не успеть сгенерироваться (ленивая загрузка) — не роняем спрайт
+    if (this.scene.textures.exists(key)) this.sprite.setTexture(key);
     this.sprite.setDisplaySize(PET_DESIGN_SIZE, PET_DESIGN_SIZE);
+  }
+
+  /** Переприменить текущую текстуру (например, когда фоновая генерация кадров завершилась). */
+  refresh(): void {
+    this.refreshTexture();
   }
 
   private squash(scale = 0.94): void {

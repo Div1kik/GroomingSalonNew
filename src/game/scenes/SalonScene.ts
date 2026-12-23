@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { addSvgTexture, avatarKey, ensurePetTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
-import { PETS, TRIGGERS } from '../data/pets';
+import { PETS, PET_ORDER, TRIGGERS } from '../data/pets';
 import { GOALS } from '../data/quests';
-import { STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
+import { MAX_RENO, STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
 import { GUESTS_PER_DAY, buildLeaderboard, guestsForDay, type GuestDef } from '../data/social';
-import { OPEN_MINUTE, formatClock, formatDate, themeForClock, type Slot } from '../data/schedule';
+import { OPEN_MINUTE, formatClock, formatDate, reputationTier, reputationTip, themeForClock, type Slot } from '../data/schedule';
 import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, levelProgress } from '../data/upgrades';
 import { Fx } from '../gameplay/Fx';
 import { PetActor } from '../gameplay/PetActor';
@@ -34,10 +34,10 @@ const CALM_X = 842;
 const CALM_Y = 336;
 /** Смещение рабочей части инструмента от центра его картинки 160×160 (в единицах текстуры). */
 const TOOL_ANCHOR: Record<string, { x: number; y: number }> = {
-  tool_clipper: { x: -11, y: -25 },
-  tool_sponge: { x: 3, y: 19 },
+  tool_clipper: { x: -6, y: -13 },
+  tool_sponge: { x: 2, y: 10 },
   tool_towel: { x: 0, y: 0 },
-  tool_dryer: { x: -26, y: -2 },
+  tool_dryer: { x: -14, y: -2 },
 };
 const BUBBLE_RADIUS = 60;
 /** Зона, в которой «работает» инструмент (питомец в центре сцены). */
@@ -124,6 +124,7 @@ export class SalonScene extends Phaser.Scene {
   private toolImg!: Phaser.GameObjects.Image;
   private toolRing!: Phaser.GameObjects.Graphics;
   private toolShown = false;
+  private cursorHidden = false;
   private toolKey = '';
   private hintHand!: Phaser.GameObjects.Image;
   private bubble!: Phaser.GameObjects.Container;
@@ -603,11 +604,11 @@ export class SalonScene extends Phaser.Scene {
     // ---------- левая группа: уровень + монеты + звёзды ----------
     const L = this.topLeftBox;
     const badge = this.add.graphics();
-    const coinsX = compact ? 68 : 236;
-    const coinW = compact ? 132 : 142;
+    const coinsX = compact ? 68 : 214;
+    const coinW = compact ? 132 : 136;
     const coinH = compact ? 46 : 44;
-    const starsX = compact ? 210 : 390;
-    const starsW = compact ? 120 : 120;
+    const starsX = compact ? 210 : 358;
+    const starsW = compact ? 120 : 104;
     badge.fillStyle(0xd9ccf7, 1);
     badge.fillCircle(compact ? 30 : 36, 0, compact ? 27 : 25);
     badge.lineStyle(3, 0xa08be4, 1);
@@ -645,18 +646,18 @@ export class SalonScene extends Phaser.Scene {
     // ---------- центр: часы и дата ----------
     const C = this.topCenterBox;
     const cg = this.add.graphics();
-    const pw = compact ? 244 : 232;
+    const pw = compact ? 244 : 216;
     const ph = compact ? 56 : 52;
     cg.fillStyle(0xffffff, 0.95);
     cg.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
     cg.lineStyle(2.5, 0xf0c9b8, 1);
     cg.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
     C.add(cg);
-    this.topSun = this.add.image(compact ? -92 : -88, 0, 'icon_sun').setDisplaySize(compact ? 32 : 30, compact ? 32 : 30);
+    this.topSun = this.add.image(compact ? -92 : -80, 0, 'icon_sun').setDisplaySize(compact ? 32 : 28, compact ? 32 : 28);
     C.add(this.topSun);
-    this.topClockText = addText(this, compact ? -68 : -66, compact ? -11 : -10, '10:00', compact ? 27 : 24, COLORS.brown).setOrigin(0, 0.5);
+    this.topClockText = addText(this, compact ? -68 : -58, compact ? -11 : -10, '10:00', compact ? 27 : 24, COLORS.brown).setOrigin(0, 0.5);
     C.add(this.topClockText);
-    this.topDateText = addText(this, compact ? -68 : -66, compact ? 13 : 12, '', compact ? 15 : 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    this.topDateText = addText(this, compact ? -68 : -58, compact ? 13 : 12, '', compact ? 15 : 12, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
     C.add(this.topDateText);
 
     // ---------- правая группа: задания, улучшения, звук, пауза ----------
@@ -683,54 +684,54 @@ export class SalonScene extends Phaser.Scene {
       this.soundBtn = null;
     } else {
       const questsBtn = new UIButton(this, {
-        x: -522,
+        x: -479,
         y: 0,
-        w: 148,
+        w: 124,
         h: 44,
         icon: 'icon_quest',
         label: 'Задания',
         color: 'cream',
-        fontSize: 17,
+        fontSize: 16,
         radius: 22,
         onClick: () => this.openQuests(),
       });
       const shopBtn = new UIButton(this, {
-        x: -364,
+        x: -337,
         y: 0,
-        w: 164,
+        w: 148,
         h: 44,
         icon: 'icon_shop',
         label: 'Улучшения',
         color: 'cream',
-        fontSize: 17,
+        fontSize: 16,
         radius: 22,
         onClick: () => this.openShop(),
       });
       const renoBtn = new UIButton(this, {
-        x: -214,
+        x: -197,
         y: 0,
-        w: 128,
+        w: 120,
         h: 44,
         icon: 'icon_roller',
         label: 'Ремонт',
         color: 'cream',
-        fontSize: 17,
+        fontSize: 16,
         radius: 22,
         onClick: () => this.openRenovation(),
       });
-      const sound = iconButton(this, -110, 0, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 46 });
+      const sound = iconButton(this, -108, 0, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 46 });
       const pause = iconButton(this, -54, 0, 'icon_pause', () => this.openPause(), { size: 46 });
       R.add([questsBtn, shopBtn, renoBtn, sound, pause]);
       this.soundBtn = sound;
-      const qb = this.makeBadge(-522 + 62, -18, 0xe84f7a, '#FFFFFF');
+      const qb = this.makeBadge(-479 + 62, -18, 0xe84f7a, '#FFFFFF');
       this.questBadge = qb.c;
       this.questBadgeText = qb.t;
       R.add(this.questBadge);
-      const sb = this.makeBadge(-364 + 70, -18, 0xffb52e, '#7A4E16');
+      const sb = this.makeBadge(-337 + 70, -18, 0xffb52e, '#7A4E16');
       this.shopBadge = sb.c;
       this.shopBadgeText = sb.t;
       R.add(this.shopBadge);
-      const rb = this.makeBadge(-156, -17, 0xffb52e, '#7A4E16');
+      const rb = this.makeBadge(-152, -15, 0xffb52e, '#7A4E16');
       this.renoBadge = rb.c;
       this.renoBadgeText = rb.t;
       R.add(this.renoBadge);
@@ -753,7 +754,8 @@ export class SalonScene extends Phaser.Scene {
 
     const cy = l.top + (this.compact ? 38 : 34);
     this.topLeftBox.setPosition(l.left + 10, cy);
-    this.topCenterBox.setPosition(640, cy);
+    // на десктопе часы чуть левее центра, чтобы справа поместились все кнопки без наложений
+    this.topCenterBox.setPosition(this.compact ? 640 : 602, cy);
     this.topRightBox.setPosition(l.right - 8, cy);
 
     // на телефоне приподнимаем карточку клиента, чтобы она не пересекалась с подсказкой
@@ -773,12 +775,12 @@ export class SalonScene extends Phaser.Scene {
     if (bar) {
       bar.clear();
       bar.fillStyle(0xf3dcd2, 1);
-      bar.fillRoundedRect(72, -1, 148, 14, 7);
+      bar.fillRoundedRect(72, -1, 132, 14, 7);
       if (bounds.ratio > 0.01) {
         bar.fillStyle(0xffc24a, 1);
-        bar.fillRoundedRect(72, -1, Math.max(14, 148 * bounds.ratio), 14, 7);
+        bar.fillRoundedRect(72, -1, Math.max(14, 132 * bounds.ratio), 14, 7);
         bar.fillStyle(0xffffff, 0.45);
-        bar.fillRoundedRect(78, 1, Math.max(4, 148 * bounds.ratio - 12), 4, 2);
+        bar.fillRoundedRect(78, 1, Math.max(4, 132 * bounds.ratio - 12), 4, 2);
       }
     }
     this.topCoinText.setText(String(d.coins));
@@ -1783,36 +1785,36 @@ export class SalonScene extends Phaser.Scene {
     if (!isWorkTool || this.modal.isOpen || this.transitioning) {
       this.toolBox.setVisible(false);
       this.toolShown = false;
+      if (this.cursorHidden) {
+        this.input.setDefaultCursor('default');
+        this.cursorHidden = false;
+      }
       return;
     }
     this.toolBox.setVisible(true);
     const p = this.input.activePointer;
-    // при появлении или «прыжке» курсора инструмент встаёт точно под точку касания,
-    // без полёта через весь экран; далее — лишь лёгкое сглаживание движения
-    if (!this.toolShown || Phaser.Math.Distance.Between(p.x, p.y, this.toolBox.x, this.toolBox.y) > 220) {
-      this.toolBox.setPosition(p.x, p.y);
-    } else {
-      const k = Math.min(1, rawDt * 42);
-      const prevX = this.toolBox.x;
-      this.toolBox.x = prevX + (p.x - prevX) * k;
-      this.toolBox.y = this.toolBox.y + (p.y - this.toolBox.y) * k;
-    }
+    // инструмент приклеен к точке касания без сглаживания и «полёта»
+    const vx = this.toolShown ? p.x - this.toolBox.x : 0;
+    this.toolBox.setPosition(p.x, p.y);
     this.toolShown = true;
+    if (!this.cursorHidden) {
+      this.input.setDefaultCursor('none');
+      this.cursorHidden = true;
+    }
     const working = p.isDown && WORK_RECT.contains(p.x, p.y) && !this.petHold;
-    // лёгкий наклон по направлению движения
-    const vx = p.x - this.toolBox.x;
-    let angle = Phaser.Math.Clamp(vx * 1.2, -14, 14);
-    if (working) angle += Math.sin(this.time.now / 34) * 6;
+    // лёгкий наклон по направлению движения (вокруг точки касания)
+    let angle = Phaser.Math.Clamp(vx * 0.9, -10, 10);
+    if (working) angle += Math.sin(this.time.now / 34) * 4;
     this.toolBox.angle = Phaser.Math.Linear(this.toolBox.angle, angle, 0.35);
-    const s = working ? 0.98 + Math.sin(this.time.now / 42) * 0.035 : 0.9;
+    const s = working ? 0.94 + Math.sin(this.time.now / 42) * 0.03 : 0.86;
     this.toolBox.setScale(s);
     // пульсирующее кольцо в точке касания, пока инструмент работает
     this.toolRing.clear();
     if (working) {
-      const r = 24 + Math.sin(this.time.now / 60) * 3;
-      this.toolRing.lineStyle(4, 0xffffff, 0.8);
+      const r = 20 + Math.sin(this.time.now / 60) * 3;
+      this.toolRing.lineStyle(4, 0xffffff, 0.85);
       this.toolRing.strokeCircle(0, 0, r);
-      this.toolRing.fillStyle(0xffffff, 0.2);
+      this.toolRing.fillStyle(0xffffff, 0.22);
       this.toolRing.fillCircle(0, 0, r);
     }
   }
@@ -1938,7 +1940,11 @@ export class SalonScene extends Phaser.Scene {
     this.slotIndex += 1;
 
     // ленивая генерация текстур питомца + освобождение текстур предыдущего
-    await ensurePetTextures(this, def.id);
+    // сначала только лохматый вид — он нужен сразу; подстриженный догружаем фоном, пока идёт стрижка
+    await ensurePetTextures(this, def.id, 'shaggy');
+    void ensurePetTextures(this, def.id, 'trimmed').then(() => {
+      if (this.current?.def.id === def.id && this.pet) this.pet.refresh();
+    });
     if (token !== this.flowToken) return;
     if (this.loadedPetId && this.loadedPetId !== def.id) {
       this.pet.prepareSwitch();
@@ -2002,7 +2008,7 @@ export class SalonScene extends Phaser.Scene {
     this.setStage('cut');
     audio.play('stage');
     // питомец за это время доезжает до столика — подпись появляется над головой
-    this.time.delayedCall(340, () => this.fx.floatText(STAGE_X, 132, 'За работу!', '#FFFFFF', 34));
+    this.time.delayedCall(340, () => this.fx.floatText(STAGE_X, 168, 'За работу!', '#FFFFFF', 34));
   }
 
   /* ======================================================================
@@ -2199,7 +2205,7 @@ export class SalonScene extends Phaser.Scene {
     const base = c.def.reward;
     let coins = base * starMult * b.rewardMult;
     const tipRate =
-      (avgCalm >= 85 ? 0.15 : 0) + b.staffTip + (c.totalTime <= c.def.parTime ? 0.05 : 0);
+      (avgCalm >= 85 ? 0.15 : 0) + b.staffTip + (c.totalTime <= c.def.parTime ? 0.05 : 0) + reputationTip(this.store.data.reputation);
     const nightMult = c.slot.night ? 1.25 : 1;
     const total = Math.max(1, Math.round((coins + coins * tipRate) * nightMult));
     const tip = Math.round(total - Math.round(coins * nightMult));
@@ -2237,6 +2243,8 @@ export class SalonScene extends Phaser.Scene {
     if (r.stars === 3) s.questProgress('threeStarClients', 1);
     if (r.dryMethod === 'cabinet') s.questProgress('cabinetUses', 1);
     if (r.panics === 0) s.questProgress('noPanicClients', 1);
+    // репутация салона тянется к свежей оценке клиента
+    s.updateReputation(r.stars);
     const xpInfo = s.addXp(r.xp);
     if (!d.tutorialSeen && d.servedToday >= 1) d.tutorialSeen = true;
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
@@ -2500,7 +2508,7 @@ export class SalonScene extends Phaser.Scene {
     this.refreshHudBadges();
 
     const w = 780;
-    const h = 600;
+    const h = 640;
     this.modal.open({
       name: 'summary',
       w,
@@ -2512,6 +2520,7 @@ export class SalonScene extends Phaser.Scene {
           ['icon_coin', 'Заработано монет', `${coins}`],
           ['icon_star', 'Собрано звёзд', `${stars}`],
           ['icon_trophy', 'Лучший рейтинг', best > 0 ? '★'.repeat(best) + '☆'.repeat(3 - best) : '—'],
+          ['icon_heart', 'Репутация салона', `${d.reputation.toFixed(1)} · ${reputationTier(d.reputation).label}`],
           ['icon_warning', 'Паник за день', `${panics}`],
         ];
         rows.forEach(([icon, label, val], i) => {
@@ -2723,51 +2732,51 @@ export class SalonScene extends Phaser.Scene {
   private buildRenoZonesTab(c: Phaser.GameObjects.Container): void {
     const d = this.store.data;
     const cardW = 500;
-    const cardH = 212;
+    const cardH = 150;
     ZONES.forEach((z, i) => {
       const col = i % 2;
       const row = Math.floor(i / 2);
       const x = -516 + col * 526;
-      const y = -194 + row * 230;
+      const y = -200 + row * 164;
       addCard(c, this, x, y, cardW, cardH, { fill: 0xffffff, fillAlpha: 0.82 });
       // иконка зоны
       const ig = this.add.graphics();
       ig.fillStyle(0xfff1e6, 1);
-      ig.fillCircle(x + 48, y + 52, 32);
+      ig.fillCircle(x + 44, y + 46, 28);
       ig.lineStyle(3, 0xf2cdb9, 1);
-      ig.strokeCircle(x + 48, y + 52, 32);
+      ig.strokeCircle(x + 44, y + 46, 28);
       c.add(ig);
-      c.add(this.add.image(x + 48, y + 52, z.icon).setDisplaySize(34, 34));
-      c.add(addText(this, x + 92, y + 24, z.name, 23, COLORS.brown).setOrigin(0, 0.5));
+      c.add(this.add.image(x + 44, y + 46, z.icon).setDisplaySize(30, 30));
+      c.add(addText(this, x + 84, y + 26, z.name, 21, COLORS.brown).setOrigin(0, 0.5));
 
       // уровни-пипсы
       const lvl = d.reno[z.id] ?? 0;
       const pg = this.add.graphics();
       for (let k = 0; k < z.levels.length; k++) {
-        const px = x + 100 + k * 26;
-        const py = y + 56;
+        const px = x + 92 + k * 24;
+        const py = y + 54;
         pg.fillStyle(k < lvl ? 0x63c79c : 0xefe2d9, 1);
-        pg.fillCircle(px, py, 8);
+        pg.fillCircle(px, py, 7.5);
         pg.lineStyle(2, k < lvl ? 0xffffff : 0xd9c7bb, 1);
-        pg.strokeCircle(px, py, 8);
+        pg.strokeCircle(px, py, 7.5);
       }
       c.add(pg);
-      for (let k = 0; k < lvl; k++) c.add(this.add.image(x + 100 + k * 26, y + 56, 'icon_check').setDisplaySize(12, 12));
-      c.add(addText(this, x + 194, y + 56, `${lvl} / ${z.levels.length}`, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+      for (let k = 0; k < lvl; k++) c.add(this.add.image(x + 92 + k * 24, y + 54, 'icon_check').setDisplaySize(11, 11));
+      c.add(addText(this, x + 180, y + 54, `${lvl} / ${z.levels.length}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
       if (lvl >= z.levels.length) {
-        c.add(addText(this, x + 24, y + 92, 'Зона полностью отремонтирована!', 18, '#3E9F7C').setOrigin(0, 0.5));
+        c.add(addText(this, x + 22, y + 86, 'Зона отремонтирована!', 16, '#3E9F7C').setOrigin(0, 0.5));
         c.add(
-          addText(this, x + 24, y + 124, z.levels.map((l) => l.name).join(' · '), 15, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 48 } }).setOrigin(0, 0),
+          addText(this, x + 22, y + 110, z.levels.map((l) => l.name).join(' · '), 14, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 210 } }).setOrigin(0, 0),
         );
-        const done = new UIButton(this, { x: x + cardW - 116, y: y + 166, w: 192, h: 48, icon: 'icon_check', label: 'Готово', color: 'gold', fontSize: 19, radius: 24, onClick: () => undefined });
+        const done = new UIButton(this, { x: x + cardW - 112, y: y + 78, w: 190, h: 48, icon: 'icon_check', label: 'Готово', color: 'gold', fontSize: 19, radius: 24, onClick: () => undefined });
         done.setEnabled(false);
         c.add(done);
       } else {
         const next = z.levels[lvl];
         const chk = this.store.canRenovate(z.id);
-        c.add(addText(this, x + 24, y + 92, `Следующий шаг: ${next.name}`, 18, COLORS.brown).setOrigin(0, 0.5));
-        c.add(addText(this, x + 24, y + 116, next.desc, 15, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 240 }, lineSpacing: 1 }).setOrigin(0, 0));
+        c.add(addText(this, x + 22, y + 86, `Следующий шаг: ${next.name}`, 17, COLORS.brown).setOrigin(0, 0.5));
+        c.add(addText(this, x + 22, y + 108, next.desc, 14, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 230 }, lineSpacing: 1 }).setOrigin(0, 0));
         let label = String(next.cost);
         let icon = 'icon_coin';
         let color: 'mint' | 'cream' = chk.ok ? 'mint' : 'cream';
@@ -2777,15 +2786,15 @@ export class SalonScene extends Phaser.Scene {
           color = 'cream';
         }
         const btn = new UIButton(this, {
-          x: x + cardW - 114,
-          y: y + 150,
-          w: 196,
-          h: 52,
+          x: x + cardW - 112,
+          y: y + 74,
+          w: 190,
+          h: 50,
           icon: icon || undefined,
           label,
           color,
-          fontSize: 21,
-          radius: 26,
+          fontSize: 20,
+          radius: 25,
           onClick: () => this.doRenovation(z.id),
         });
         if (!chk.ok) btn.setEnabled(false);
@@ -2797,10 +2806,14 @@ export class SalonScene extends Phaser.Scene {
   private buildRenoStylesTab(c: Phaser.GameObjects.Container): void {
     const d = this.store.data;
     const cardW = 320;
-    const cardH = 420;
+    const cardH = 204;
+    const pos: Array<[number, number]> = [];
+    for (let i = 0; i < STYLES.length; i++) {
+      if (i < 3) pos.push([-500 + i * 340, -192]);
+      else pos.push([STYLES.length === 5 ? -330 + (i - 3) * 340 : -500 + (i - 3) * 340, 24]);
+    }
     STYLES.forEach((s, i) => {
-      const x = -500 + i * 340;
-      const y = -186;
+      const [x, y] = pos[i];
       addCard(c, this, x, y, cardW, cardH, { fill: 0xffffff, fillAlpha: 0.85 });
       // образец палитры
       const g = this.add.graphics();
@@ -2808,28 +2821,28 @@ export class SalonScene extends Phaser.Scene {
       const c1 = Phaser.Display.Color.HexStringToColor(s.swatch[1]).color;
       const c2 = Phaser.Display.Color.HexStringToColor(s.swatch[2]).color;
       g.fillStyle(c0, 1);
-      g.fillRoundedRect(x + 22, y + 22, cardW - 44, 108, 18);
+      g.fillRoundedRect(x + 18, y + 16, cardW - 36, 56, 14);
       g.fillStyle(c1, 1);
-      for (let k = 0; k < 5; k++) g.fillCircle(x + 52 + k * 54, y + 62, 9);
+      for (let k = 0; k < 5; k++) g.fillCircle(x + 44 + k * 52, y + 44, 6.5);
       g.lineStyle(3, 0xf0d5c6, 1);
-      g.strokeRoundedRect(x + 22, y + 22, cardW - 44, 108, 18);
+      g.strokeRoundedRect(x + 18, y + 16, cardW - 36, 56, 14);
       g.fillStyle(c2, 1);
-      g.fillRoundedRect(x + 22, y + 140, (cardW - 44) * 0.56, 22, 11);
+      g.fillRoundedRect(x + 18, y + 78, (cardW - 36) * 0.56, 14, 7);
       g.fillStyle(c1, 1);
-      g.fillRoundedRect(x + 22 + (cardW - 44) * 0.56 + 12, y + 140, (cardW - 44) * 0.44 - 12, 22, 11);
+      g.fillRoundedRect(x + 18 + (cardW - 36) * 0.56 + 10, y + 78, (cardW - 36) * 0.44 - 10, 14, 7);
       c.add(g);
-      c.add(addText(this, x + cardW / 2, y + 192, s.name, 23, COLORS.brown).setOrigin(0.5));
+      c.add(addText(this, x + cardW / 2, y + 110, s.name, 20, COLORS.brown).setOrigin(0.5));
       c.add(
-        addText(this, x + cardW / 2, y + 238, s.desc, 15, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 44 }, lineSpacing: 2 }).setOrigin(0.5, 0),
+        addText(this, x + cardW / 2, y + 132, s.desc, 13, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 36 }, lineSpacing: 1 }).setOrigin(0.5, 0),
       );
       const owned = d.stylesOwned.includes(s.id);
       const active = d.style === s.id;
       if (active) {
-        const btn = new UIButton(this, { x: x + cardW / 2, y: y + cardH - 44, w: 240, h: 50, icon: 'icon_check', label: 'Выбран', color: 'gold', fontSize: 20, radius: 25, onClick: () => undefined });
+        const btn = new UIButton(this, { x: x + cardW / 2, y: y + cardH - 28, w: 210, h: 40, icon: 'icon_check', label: 'Выбран', color: 'gold', fontSize: 18, radius: 20, onClick: () => undefined });
         btn.setEnabled(false);
         c.add(btn);
       } else if (owned) {
-        c.add(new UIButton(this, { x: x + cardW / 2, y: y + cardH - 44, w: 240, h: 50, label: 'Выбрать', color: 'mint', fontSize: 20, radius: 25, onClick: () => this.doStyleSelect(s.id) }));
+        c.add(new UIButton(this, { x: x + cardW / 2, y: y + cardH - 28, w: 210, h: 40, label: 'Выбрать', color: 'mint', fontSize: 18, radius: 20, onClick: () => this.doStyleSelect(s.id) }));
       } else {
         const chk = this.store.canBuyStyle(s.id);
         let label = String(s.cost);
@@ -2840,14 +2853,14 @@ export class SalonScene extends Phaser.Scene {
         }
         const btn = new UIButton(this, {
           x: x + cardW / 2,
-          y: y + cardH - 44,
-          w: 240,
-          h: 50,
+          y: y + cardH - 28,
+          w: 210,
+          h: 40,
           icon,
           label,
           color: chk.ok ? 'mint' : 'cream',
-          fontSize: 20,
-          radius: 25,
+          fontSize: 18,
+          radius: 20,
           onClick: () => this.doStyleBuy(s.id),
         });
         if (!chk.ok) btn.setEnabled(false);
@@ -2891,9 +2904,9 @@ export class SalonScene extends Phaser.Scene {
     const visited = this.store.guestsVisitedToday();
     const leftX = -520;
     const colW = 500;
-    // ---------- гости ----------
-    c.add(addText(this, leftX, -186, `Гости салона · день ${d.day}`, 21, COLORS.brown).setOrigin(0, 0.5));
-    c.add(addText(this, leftX + colW, -186, `Визиты: ${visited.length} / ${GUESTS_PER_DAY}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    // ---------- гости: можно сходить в гости и посмотреть салон другого игрока ----------
+    c.add(addText(this, leftX, -186, `Гости · день ${d.day}`, 21, COLORS.brown).setOrigin(0, 0.5));
+    c.add(addText(this, leftX + colW, -186, `Подарки за визиты: ${visited.length} / ${GUESTS_PER_DAY}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     const guests = guestsForDay(d.day);
     guests.forEach((g, i) => {
       const y = -158 + i * 98;
@@ -2903,20 +2916,18 @@ export class SalonScene extends Phaser.Scene {
       c.add(addText(this, leftX + 86, y + 42, `${g.salon} · питомец ${g.pet}`, 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
       c.add(addText(this, leftX + 86, y + 66, g.note, 13, '#9A7C6A', { fontStyle: 'normal', wordWrap: { width: colW - 250 } }).setOrigin(0, 0.5));
       const wasVisited = visited.includes(g.id);
-      const limit = visited.length >= GUESTS_PER_DAY && !wasVisited;
       const btn = new UIButton(this, {
         x: leftX + colW - 86,
         y: y + 45,
         w: 140,
         h: 44,
-        icon: wasVisited || limit ? undefined : 'icon_coin',
-        label: wasVisited ? 'В гостях' : limit ? 'На сегодня всё' : `+${g.gift}`,
-        color: wasVisited || limit ? 'cream' : 'mint',
-        fontSize: wasVisited || limit ? 15 : 20,
+        icon: wasVisited ? 'icon_check' : 'icon_home',
+        label: wasVisited ? 'В гостях' : 'В гости',
+        color: wasVisited ? 'cream' : 'mint',
+        fontSize: 17,
         radius: 22,
-        onClick: () => this.doVisitGuest(g),
+        onClick: () => void this.openGuestSalon(g),
       });
-      if (wasVisited || limit) btn.setEnabled(false);
       c.add(btn);
     });
 
@@ -2985,18 +2996,158 @@ export class SalonScene extends Phaser.Scene {
     this.buildRenoTab();
   }
 
-  private doVisitGuest(g: GuestDef): void {
-    if (!this.store.visitGuest(g.id, g.gift)) {
-      audio.play('error');
-      return;
-    }
-    audio.play('coin');
-    this.renoMsg = `Вы навестили ${g.name}: подарок +${g.gift} монет!`;
-    const fresh = this.store.ensureCollection();
-    if (fresh.length) this.renoFresh.push(...fresh);
-    this.refreshTopBar();
-    this.refreshHudBadges();
-    this.buildRenoTab();
+  /** Салон другого игрока (детерминированно из его id и дня): тема, стиль, ремонт, питомец. */
+  private guestSalonSpec(g: GuestDef): { theme: ThemeId; style: StyleId; reno: Record<ZoneId, number>; decor: number; pet: PetId; level: number } {
+    const hs = (n: number): number => {
+      const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const seed = g.id.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0) + this.store.data.day * 3;
+    const themes: ThemeId[] = ['morning', 'day', 'evening'];
+    const styles: StyleId[] = ['classic', 'mint', 'lavender', 'sunny', 'forest'];
+    return {
+      theme: themes[Math.floor(hs(seed) * themes.length) % themes.length],
+      style: styles[Math.floor(hs(seed + 11) * styles.length) % styles.length],
+      reno: {
+        walls: Math.floor(hs(seed + 1) * 3) % 3,
+        floor: Math.floor(hs(seed + 2) * 3) % 3,
+        windows: Math.floor(hs(seed + 3) * 3) % 3,
+        lighting: Math.floor(hs(seed + 4) * 3) % 3,
+        lounge: Math.floor(hs(seed + 5) * 3) % 3,
+      },
+      decor: 1 + (Math.floor(hs(seed + 6) * 3) % 3),
+      pet: PET_ORDER[Math.floor(hs(seed + 7) * PET_ORDER.length) % PET_ORDER.length],
+      level: 2 + (Math.floor(hs(seed + 8) * 6) % 6),
+    };
+  }
+
+  /** «Сходить в гости»: показываем салон другого игрока; раз в день — подарок-сувенир. */
+  private async openGuestSalon(g: GuestDef): Promise<void> {
+    if (this.modal.isOpen) this.modal.closeSilent();
+    audio.play('open');
+    const spec = this.guestSalonSpec(g);
+    const def = salonBackgroundView({
+      theme: spec.theme,
+      decor: spec.decor,
+      reno: spec.reno,
+      style: spec.style,
+      view: { left: 0, top: 0, right: 1280, bottom: 720 },
+      px: 1,
+    });
+    await addSvgTexture(this, def.key, def.svg);
+    if (!this.scene.isActive()) return;
+    const w = 1100;
+    const h = 680;
+    this.modal.open({
+      name: 'guestSalon',
+      w,
+      h,
+      dismissible: true,
+      onClose: () => {
+        // текстуру убираем чуть позже, чтобы не мигала картинка во время анимации закрытия
+        const key = def.key;
+        window.setTimeout(() => {
+          if (key && this.textures.exists(key)) this.textures.remove(key);
+        }, 450);
+        this.refreshTopBar();
+        this.refreshHudBadges();
+      },
+      build: (content) => {
+        // салон гостя
+        const img = this.add.image(0, 14, def.key).setDisplaySize(1012, 569);
+        content.add(img);
+        // рамка-паспарту
+        const frame = this.add.graphics();
+        frame.lineStyle(5, 0xffffff, 0.95);
+        frame.strokeRoundedRect(-510, 14 - 288, 1020, 576, 18);
+        content.add(frame);
+        // плашка с именем и сведениями
+        const plate = this.add.graphics();
+        drawPanel(plate, -490, -h / 2 + 22, 540, 62, { radius: 22, fill: 0xfff9f2, fillAlpha: 0.94 });
+        content.add(plate);
+        const av = this.add.container(0, 0);
+        this.drawAvatar(av, -490 + 38, -h / 2 + 53, 22, g.color, g.accent, g.name.charAt(0));
+        content.add(av);
+        content.add(addText(this, -490 + 72, -h / 2 + 43, `${g.name} · ${g.salon}`, 21, COLORS.brown).setOrigin(0, 0.5));
+        const renoSum = Object.values(spec.reno).reduce((a, b) => a + b, 0);
+        content.add(
+          addText(this, -490 + 72, -h / 2 + 68, `Уровень ${spec.level} · питомец ${g.pet} · ремонт ${renoSum}/${MAX_RENO}`, 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
+        );
+        // вторая плашка — комментарий/записка гостя
+        const note = this.add.graphics();
+        drawPanel(note, 60, -h / 2 + 22, 430, 62, { radius: 22, fill: 0xfff9f2, fillAlpha: 0.9 });
+        content.add(note);
+        content.add(
+          addText(this, 275, -h / 2 + 53, `«${g.note}»`, 15, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: 390 }, lineSpacing: 1 }).setOrigin(0.5),
+        );
+
+        // нижняя плашка-панель: подарок и закрытие
+        const bar = this.add.graphics();
+        drawPanel(bar, -320, h / 2 - 74, 640, 66, { radius: 26, fill: 0xfff9f2, fillAlpha: 0.95, shadow: false });
+        content.add(bar);
+        const noteTxt = addText(this, 0, h / 2 - 92, '', 17, '#2F7D62', { stroke: '#FFFFFF', strokeThickness: 5 }).setOrigin(0.5);
+        content.add(noteTxt);
+        const giftBtn = new UIButton(this, {
+          x: -146,
+          y: h / 2 - 41,
+          w: 286,
+          h: 48,
+          icon: 'icon_coin',
+          label: `Подарок +${g.gift}`,
+          color: 'mint',
+          fontSize: 19,
+          radius: 24,
+          onClick: () => {
+            const ok = this.store.visitGuest(g.id, g.gift);
+            if (!ok) {
+              audio.play('error');
+              giftBtn.setEnabled(false);
+              giftBtn.setLabel('Подарок уже получен');
+              noteTxt.setText(visitedCount() >= GUESTS_PER_DAY ? 'На сегодня подарки закончились — заходите завтра!' : 'Вы уже заходили к этому гостю сегодня');
+              return;
+            }
+            audio.play('coin');
+            giftBtn.setEnabled(false);
+            giftBtn.setIconVisible(false);
+            giftBtn.setLabel('Подарок получен!');
+            noteTxt.setText(`Спасибо за визит! ${g.name} дарит +${g.gift} монет на новые идеи для салона.`);
+            this.refreshTopBar();
+            this.refreshHudBadges();
+            const fresh = this.store.ensureCollection();
+            if (fresh.length) this.renoFresh.push(...fresh);
+          },
+        });
+        const visitedCount = (): number => this.store.guestsVisitedToday().length;
+        const already = visitedCount() >= GUESTS_PER_DAY;
+        if (already) {
+          giftBtn.setEnabled(false);
+          giftBtn.setLabel('Подарки на сегодня закончились');
+          giftBtn.setIconVisible(false);
+        }
+        content.add(giftBtn);
+        content.add(
+          new UIButton(this, {
+            x: 176,
+            y: h / 2 - 41,
+            w: 190,
+            h: 48,
+            icon: 'icon_close',
+            label: 'Назад',
+            color: 'cream',
+            fontSize: 19,
+            radius: 24,
+            onClick: () => {
+              this.modal.closeSilent();
+              this.openRenovation('social');
+            },
+          }),
+        );
+        this.modal.primaryAction = () => {
+          this.modal.closeSilent();
+          this.openRenovation('social');
+        };
+      },
+    });
   }
 
   /* ======================================================================

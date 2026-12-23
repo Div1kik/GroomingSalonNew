@@ -693,7 +693,77 @@ function applyStyle(p: Palette, style: StyleId): Palette {
       rugB: '#D3C4F2',
     };
   }
+  if (style === 'sunny') {
+    if (p.night) {
+      return { ...p, pattern: '#8A6A4A', curtainA: '#B08A5A', curtainB: '#8A6A3E', rugA: '#7A6248', rugB: '#9C8058', wainscot: '#6E5A46', wainscotLight: '#826A52', wainscotLine: '#4E3F32' };
+    }
+    return {
+      ...p,
+      wallTop: mixHex(p.wallTop, '#FFF3E2', 0.6),
+      wallBot: mixHex(p.wallBot, '#FFE0C2', 0.6),
+      pattern: mixHex(p.pattern, '#F6C48E', 0.65),
+      curtainA: '#FFE7B8',
+      curtainB: '#FFB85C',
+      wainscot: mixHex(p.wainscot, '#FFF7EC', 0.6),
+      wainscotLight: '#FFFFFF',
+      wainscotLine: mixHex(p.wainscotLine, '#E8C49B', 0.6),
+      rugA: '#FFF1DC',
+      rugB: '#FFD59A',
+    };
+  }
+  if (style === 'forest') {
+    if (p.night) {
+      return { ...p, pattern: '#5E7A5A', curtainA: '#7E9A78', curtainB: '#5C7A5C', rugA: '#5E7058', rugB: '#7A9270', wainscot: '#567052', wainscotLight: '#68845F', wainscotLine: '#3A5238' };
+    }
+    return {
+      ...p,
+      wallTop: mixHex(p.wallTop, '#F0F8EA', 0.6),
+      wallBot: mixHex(p.wallBot, '#D6EBCB', 0.6),
+      pattern: mixHex(p.pattern, '#A9D49A', 0.65),
+      curtainA: '#E4F2D8',
+      curtainB: '#8FBF7E',
+      wainscot: mixHex(p.wainscot, '#F5FBF0', 0.6),
+      wainscotLight: '#FFFFFF',
+      wainscotLine: mixHex(p.wainscotLine, '#C0D9B0', 0.6),
+      rugA: '#EDF6E4',
+      rugB: '#C6E2B4',
+    };
+  }
   return p;
+}
+
+/** «Уголок отдыха»: плетёная корзинка-лежанка (ур. 1) и кошачий комплекс (ур. 2). */
+function loungeDecor(level: number, p: Palette): string {
+  if (level <= 0) return '';
+  const bx = 996;
+  const basket = `
+    <g filter="url(#sh)">
+      <ellipse cx="${bx}" cy="642" rx="56" ry="11" fill="#5A3A4A" opacity="0.16" filter="url(#soft)"/>
+      <path d="M ${bx - 52} 608 C ${bx - 52} 632 ${bx - 36} 644 ${bx} 644 C ${bx + 36} 644 ${bx + 52} 632 ${bx + 52} 608 Z" fill="${p.woodDark}" stroke="${p.wainscotLine}" stroke-width="3"/>
+      <g stroke="${p.wainscotLine}" stroke-width="2" opacity="0.55" fill="none">
+        <path d="M ${bx - 44} 618 H ${bx + 44} M ${bx - 40} 630 H ${bx + 40}"/>
+        <path d="M ${bx - 28} 610 V 641 M ${bx - 12} 610 V 643 M ${bx} 610 V 644 M ${bx + 12} 610 V 643 M ${bx + 28} 610 V 641"/>
+      </g>
+      <ellipse cx="${bx}" cy="608" rx="52" ry="13" fill="${p.curtainA}" stroke="${p.curtainB}" stroke-width="3"/>
+      <ellipse cx="${bx}" cy="604" rx="36" ry="12" fill="#FFF7F2" stroke="${p.curtainB}" stroke-width="2.5"/>
+      ${heart(bx, 602, 19, '#F58BAE')}
+    </g>`;
+  if (level < 2) return basket;
+  const tx = 962;
+  const tree = `
+    <g filter="url(#sh)">
+      <ellipse cx="${tx + 6}" cy="640" rx="44" ry="10" fill="#5A3A4A" opacity="0.16" filter="url(#soft)"/>
+      <rect x="${tx - 32}" y="626" width="76" height="14" rx="7" fill="${p.woodDark}" stroke="${p.wainscotLine}" stroke-width="2.5"/>
+      <rect x="${tx - 10}" y="548" width="20" height="80" rx="9" fill="${p.curtainA}" stroke="${p.curtainB}" stroke-width="2.5"/>
+      <g stroke="${p.curtainB}" stroke-width="2" opacity="0.5"><path d="M ${tx - 7} 564 H ${tx + 7} M ${tx - 7} 582 H ${tx + 7} M ${tx - 7} 600 H ${tx + 7} M ${tx - 7} 616 H ${tx + 7}"/></g>
+      <rect x="${tx - 42}" y="534" width="84" height="14" rx="7" fill="${p.woodDark}" stroke="${p.wainscotLine}" stroke-width="2.5"/>
+      <rect x="${tx + 2}" y="490" width="44" height="44" rx="11" fill="${p.curtainA}" stroke="${p.curtainB}" stroke-width="3"/>
+      <circle cx="${tx + 24}" cy="512" r="10" fill="#5B3D36" opacity="0.82"/>
+      <path d="${'M'} ${tx - 22} 534 C ${tx - 22} 522 ${tx - 14} 514 ${tx - 4} 512" fill="none" stroke="${p.wood}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M ${tx + 22} 548 V 574" stroke="${p.woodDark}" stroke-width="2.5"/>
+      <circle cx="${tx + 22}" cy="580" r="7" fill="#FFB0C8" stroke="${p.curtainB}" stroke-width="2"/>
+    </g>`;
+  return tree + basket;
 }
 
 /** Цветочный ящик на подоконнике (ремонт «Окна», уровень 1+). */
@@ -748,6 +818,31 @@ function windowValance(x: number, w: number, topY: number, p: Palette): string {
     <path d="M ${x0} ${topY - 32} Q ${(x0 + x1) / 2} ${topY - 24} ${x1} ${topY - 32}" fill="none" stroke="${p.woodDark}" stroke-width="3" stroke-linecap="round"/>
     ${lights}
   </g>`;
+}
+
+/** Эмблема салона: розетка-медальон с фестончатым краем, лапкой, бантиком и лентами. */
+function salonEmblem(cx: number, cy: number, p: Palette): string {
+  let scallops = '';
+  const N = 18;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    scallops += `<circle cx="${(cx + Math.cos(a) * 58).toFixed(1)}" cy="${(cy + Math.sin(a) * 58).toFixed(1)}" r="11" fill="#F8C4D4"/>`;
+  }
+  return `
+    <path d="M ${cx - 20} ${cy + 52} L ${cx - 36} ${cy + 96} L ${cx - 12} ${cy + 84} L ${cx - 4} ${cy + 64} Z" fill="url(#emblem)" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M ${cx + 20} ${cy + 52} L ${cx + 36} ${cy + 96} L ${cx + 12} ${cy + 84} L ${cx + 4} ${cy + 64} Z" fill="url(#emblem)" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
+    ${scallops}
+    <circle cx="${cx}" cy="${cy}" r="60" fill="#FCE3EA"/>
+    <circle cx="${cx}" cy="${cy}" r="60" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+    <circle cx="${cx}" cy="${cy}" r="49" fill="#FFF9F4" stroke="#F6C6D5" stroke-width="2.5"/>
+    ${paw(cx, cy + 4, 46, '#F58BAE')}
+    ${heart(cx + 28, cy - 29, 17, '#FFB6CC')}
+    <g fill="#FFD98A"><circle cx="${cx - 36}" cy="${cy - 26}" r="3"/><circle cx="${cx - 26}" cy="${cy + 34}" r="2.4"/><circle cx="${cx + 34}" cy="${cy + 27}" r="2.6"/></g>
+    <g transform="translate(${cx} ${cy - 62})">
+      <path d="M 0 0 L -24 -13 V 13 Z" fill="#FFB0C8" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M 0 0 L 24 -13 V 13 Z" fill="#FFB0C8" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="0" cy="0" r="7" fill="#FFD35C" stroke="#D9982A" stroke-width="2.5"/>
+    </g>`;
 }
 
 /** Настенное бра (ремонт «Освещение», уровень 1+). */
@@ -808,12 +903,13 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
   const rFloor = Math.max(0, Math.min(2, o.reno?.floor ?? 0));
   const rWin = Math.max(0, Math.min(2, o.reno?.windows ?? 0));
   const rLight = Math.max(0, Math.min(2, o.reno?.lighting ?? 0));
+  const rLounge = Math.max(0, Math.min(2, o.reno?.lounge ?? 0));
   const v = o.view;
   const W = v.right - v.left;
   const H = v.bottom - v.top;
   const outW = Math.max(640, Math.round(W * o.px));
   const outH = Math.max(360, Math.round(H * o.px));
-  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}_${style}_${outW}x${outH}`;
+  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}${rLounge}_${style}_${outW}x${outH}`;
 
   // ---- окна: два основных + дополнительные в боковом вылете ----
   const wins: Array<{ id: string; x: number; variant: 0 | 1 }> = [
@@ -1022,21 +1118,8 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     ${rLight >= 1 ? sconce(318, 178, p) + sconce(962, 178, p) : ''}
     ${rLight >= 2 ? fairyLine(v, p) : ''}
 
-    <!-- эмблема салона -->
-    <g filter="url(#sh)">
-      <circle cx="640" cy="146" r="60" fill="url(#emblem)" stroke="#FFFFFF" stroke-width="6"/>
-      <circle cx="640" cy="146" r="47" fill="#FFF9F3" stroke="#F9C2D2" stroke-width="3"/>
-      ${paw(640, 142, 54, '#F58BAE')}
-      ${heart(590, 118, 20, '#FFC2D4')}
-      ${heart(692, 172, 16, '#FFC2D4')}
-      <g fill="#FFE08A"><path d="M596 166 l2.4 5 5.4 .8 -4 3.8 .9 5.4 -4.7 -2.5 -4.7 2.5 .9 -5.4 -4 -3.8 5.4 -.8z"/><path d="M690 112 l2 4 4.2 .6 -3 2.9 .7 4.2 -3.9 -2 -3.9 2 .7 -4.2 -3 -2.9 4.2 -.6z"/></g>
-    </g>
-    <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
-      <ellipse cx="566" cy="150" rx="14" ry="8" transform="rotate(-28 566 150)"/>
-      <ellipse cx="714" cy="138" rx="14" ry="8" transform="rotate(28 714 138)"/>
-      <ellipse cx="574" cy="168" rx="11" ry="6.5" transform="rotate(18 574 168)"/>
-      <ellipse cx="706" cy="162" rx="11" ry="6.5" transform="rotate(-18 706 162)"/>
-    </g>
+    <!-- эмблема салона: розетка-медальон -->
+    <g filter="url(#sh)">${salonEmblem(640, 146, p)}</g>
 
     <!-- полки -->
     ${shelf(330, 262, 226, p, 0)}
@@ -1057,6 +1140,9 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
       <path d="M1172 586 h48" stroke="#F3B7C8" stroke-width="2.5" stroke-dasharray="5 5"/>
       <circle cx="1196" cy="586" r="5" fill="#F58BAE"/>
     </g>
+
+    <!-- «Renovation 2.0»: уголок отдыха (корзинка, кошачий комплекс) -->
+    ${loungeDecor(rLounge, p)}
 
     <!-- элементы бокового вылета -->
     ${bleed}

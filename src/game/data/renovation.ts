@@ -5,11 +5,11 @@
  */
 import type { SaveData } from '../systems/Save';
 
-export type ZoneId = 'walls' | 'floor' | 'windows' | 'lighting';
-export type StyleId = 'classic' | 'mint' | 'lavender';
+export type ZoneId = 'walls' | 'floor' | 'windows' | 'lighting' | 'lounge';
+export type StyleId = 'classic' | 'mint' | 'lavender' | 'sunny' | 'forest';
 
-export const ZONE_IDS: ZoneId[] = ['walls', 'floor', 'windows', 'lighting'];
-export const STYLE_IDS: StyleId[] = ['classic', 'mint', 'lavender'];
+export const ZONE_IDS: ZoneId[] = ['walls', 'floor', 'windows', 'lighting', 'lounge'];
+export const STYLE_IDS: StyleId[] = ['classic', 'mint', 'lavender', 'sunny', 'forest'];
 
 export interface ZoneLevelDef {
   name: string;
@@ -71,6 +71,17 @@ export const ZONES: ZoneDef[] = [
       { name: 'Праздничная гирлянда', desc: 'Гирлянда лампочек под потолком по всему салону', cost: 300 },
     ],
   },
+  {
+    id: 'lounge',
+    name: 'Уголок отдыха',
+    icon: 'icon_heart',
+    accent: '#c7b3f2',
+    reqLevel: 2,
+    levels: [
+      { name: 'Плетёная корзинка', desc: 'Мягкая лежанка с подушкой-сердечком для самых уставших хвостиков', cost: 160 },
+      { name: 'Кошачий комплекс', desc: 'Игровой столбик с полками, домиком и игрушкой на верёвочке', cost: 320 },
+    ],
+  },
 ];
 
 export const ZONE_BY_ID: Record<ZoneId, ZoneDef> = Object.fromEntries(ZONES.map((z) => [z.id, z])) as Record<ZoneId, ZoneDef>;
@@ -109,6 +120,22 @@ export const STYLES: StyleDef[] = [
     cost: 320,
     reqLevel: 3,
     swatch: ['#EFE7FD', '#D6C7F0', '#B39BEA'],
+  },
+  {
+    id: 'sunny',
+    name: 'Солнечный апельсин',
+    desc: 'Абрикосовые стены, мандариновые шторы и тёплый ковёр',
+    cost: 280,
+    reqLevel: 3,
+    swatch: ['#FFF3E2', '#FFE0C2', '#FFB85C'],
+  },
+  {
+    id: 'forest',
+    name: 'Лесная сказка',
+    desc: 'Шалфейные стены, хвойные шторы и мягкий зелёный ковёр',
+    cost: 280,
+    reqLevel: 3,
+    swatch: ['#EEF7E8', '#D6EBCB', '#8FBF7E'],
   },
 ];
 
