@@ -404,6 +404,7 @@ async function main() {
     return { clipper: d.upgrades.clipper, coins: d.coins };
   });
   check('Апгрейд «Умная машинка» куплен', bought.clipper === 1 && bought.coins === coinsBefore - 80, `clipper=${bought.clipper}, coins ${coinsBefore}→${bought.coins}`);
+  let expectedCoins = bought.coins;
   await sleep(300);
   await shot('11-shop-bought.png');
   await page.keyboard.press('Escape');
@@ -447,12 +448,117 @@ async function main() {
   await page.keyboard.press('Escape');
   await sleep(350);
 
+  // ================= 5b. Ремонт 2.0, коллекция, гости и рейтинг =================
+  console.log('\n[5b] Ремонт 2.0, коллекция, гости и таблица лидеров');
+  // выдаём монеты и уровень, чтобы проверить покупки ремонта и стилей
+  await page.evaluate(() => {
+    const s = window.__GS_DEBUG__.store;
+    s.data.coins += 900;
+    s.data.xp = 300;
+    s.data.level = 3;
+    s.requestSave();
+    window.__GS_DEBUG__.salon.refreshTopBar();
+    window.__GS_DEBUG__.salon.refreshHudBadges();
+  });
+  await sleep(250);
+  await clickW(1058, 34); // кнопка «Ремонт» в топбаре
+  s = await waitFor((x) => x.modal === 'renovation', 3000);
+  check('Окно «Ремонт и гости» открылось', s?.modal === 'renovation', `modal=${s?.modal}`);
+  await sleep(400);
+  await shot('30-reno-zones.png');
+  const renoState = () => page.evaluate(() => {
+    const d = window.__GS_DEBUG__.store.data;
+    return { reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], coins: d.coins, collection: [...d.collection], visited: [...(d.social.visitDay === d.day ? d.social.visited : [])], bg: window.__GS_DEBUG__.salon.bgKey };
+  });
+  let r0 = await renoState();
+  const bgBefore = r0.bg;
+  // «Стены и обои» — первый уровень (120)
+  await clickW(510, 316);
+  await sleep(500);
+  let r1 = await renoState();
+  check('Ремонт зоны «Стены и обои» куплен', r1.reno.walls === 1 && r1.coins === r0.coins - 120, `walls=${r1.reno.walls}, coins ${r0.coins}→${r1.coins}`);
+  // «Пол и ковёр» — первый уровень (140)
+  await clickW(1036, 316);
+  await sleep(500);
+  let r2 = await renoState();
+  check('Ремонт зоны «Пол и ковёр» куплен', r2.reno.floor === 1 && r2.coins === r1.coins - 140, `floor=${r2.reno.floor}, coins ${r1.coins}→${r2.coins}`);
+  await page.waitForFunction((prev) => window.__GS_DEBUG__.salon.bgKey !== prev, bgBefore, { timeout: 6000 }).catch(() => undefined);
+  let r3 = await renoState();
+  check('Фон салона перестроился под ремонт', r3.bg !== bgBefore && r3.bg.includes('1100_classic'), `bg=${r3.bg}`);
+
+  // вкладка «Стили» и покупка «Мятного бриза» (220)
+  await clickW(518, 124);
+  await sleep(400);
+  await shot('31-reno-styles.png');
+  await clickW(640, 550);
+  await sleep(500);
+  let r4 = await renoState();
+  check('Стиль «Мятный бриз» куплен и применён', r4.style === 'mint' && r4.owned.includes('mint') && r4.coins === r3.coins - 220, `style=${r4.style}, coins ${r3.coins}→${r4.coins}`);
+  await page.waitForFunction(() => window.__GS_DEBUG__.salon.bgKey.includes('_mint_'), null, { timeout: 6000 }).catch(() => undefined);
+  r4 = await renoState();
+  check('Фон салона сменил стиль на мятный', r4.bg.includes('_mint_'), `bg=${r4.bg}`);
+
+  // вкладка «Коллекция»
+  await clickW(768, 124);
+  await sleep(400);
+  await shot('32-reno-collection.png');
+  const collText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(window.__GS_DEBUG__.salon.modal.root);
+    walk(window.__GS_DEBUG__.salon.modal.panel);
+    window.__GS_DEBUG__.salon.children.list.forEach(walk);
+    return out.join(' | ');
+  });
+  check('Коллекция трофеев отрисована', collText.includes('Первая звёздочка') && collText.includes('Дизайнер салона'), '');
+  check('Трофей «Первая звёздочка» получен автоматически', Array.isArray(r4.collection) && r4.collection.includes('first_star'), `collection=${JSON.stringify(r4.collection)}`);
+
+  // вкладка «Гости и рейтинг»
+  await clickW(1018, 124);
+  await sleep(400);
+  await shot('33-reno-social.png');
+  const socialText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(window.__GS_DEBUG__.salon.modal.root);
+    walk(window.__GS_DEBUG__.salon.modal.panel);
+    window.__GS_DEBUG__.salon.children.list.forEach(walk);
+    return out.join(' | ');
+  });
+  check('Таблица лидеров недели отрисована с игроком', socialText.includes('Таблица лидеров недели') && socialText.includes('Лапки и бантики'), '');
+  const beforeVisit = await renoState();
+  await clickW(534, 247); // «В гости +N» у первого гостя
+  await sleep(500);
+  const afterVisit = await renoState();
+  check('Визит к гостю приносит подарок', afterVisit.visited.length === 1 && afterVisit.coins > beforeVisit.coins, `visited=${JSON.stringify(afterVisit.visited)}, coins ${beforeVisit.coins}→${afterVisit.coins}`);
+  await shot('34-reno-social-after.png');
+  // повторный клик по тому же гостю не даёт награду
+  await clickW(534, 247);
+  await sleep(350);
+  const afterVisit2 = await renoState();
+  check('Повторный визит к тому же гостю недоступен', afterVisit2.visited.length === 1 && afterVisit2.coins === afterVisit.coins, `coins=${afterVisit2.coins}`);
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  s = await snap();
+  check('Окно ремонта закрывается по Esc', s?.modal === null && !s?.modalOpen, `modal=${s?.modal}`);
+  expectedCoins = (await renoState()).coins;
+
   // ================= 6. Сохранение прогресса =================
   console.log('\n[6] Сохранение прогресса (перезагрузка страницы)');
   await clickW(1226, 34);
   const pauseAgain = await waitFor((x) => x.modal === 'pause', 3000);
   check('Пауза открывается повторно', pauseAgain?.modal === 'pause', `modal=${pauseAgain?.modal}`);
-  await sleep(250);
+  await sleep(480);
+  const pauseBeforeMenu = await snap();
+  check('Окно паузы на месте перед переходом в меню', pauseBeforeMenu?.modal === 'pause', `modal=${pauseBeforeMenu?.modal}`);
   await clickW(640, 295); // кнопка «В главное меню» в обновлённом окне паузы
   let backToMenu = true;
   try {
@@ -468,15 +574,16 @@ async function main() {
   check('Возврат в главное меню из паузы', backToMenu);
   await sleep(700);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('grooming-salon-save-v1') || 'null'));
-  check('Сейв записан в localStorage', !!saved && saved.coins === bought.coins && saved.upgrades?.clipper === 1, `coins=${saved?.coins}, clipper=${saved?.upgrades?.clipper}`);
+  check('Сейв записан в localStorage', !!saved && saved.coins === expectedCoins && saved.upgrades?.clipper === 1, `coins=${saved?.coins} (ожидалось ${expectedCoins}), clipper=${saved?.upgrades?.clipper}`);
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
   await sleep(800);
   const afterReload = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
-    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume };
+    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume, reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], collection: [...d.collection] };
   });
-  check('Прогресс восстановлен после перезагрузки', afterReload.coins === bought.coins && afterReload.clipper === 1 && afterReload.stars >= 1 && afterReload.xp > 0, JSON.stringify(afterReload));
+  check('Прогресс восстановлен после перезагрузки', afterReload.coins === expectedCoins && afterReload.clipper === 1 && afterReload.stars >= 1 && afterReload.xp > 0, JSON.stringify({ coins: afterReload.coins, expect: expectedCoins, clipper: afterReload.clipper }));
+  check('Ремонт, стиль и трофеи сохраняются', afterReload.reno.walls === 1 && afterReload.reno.floor === 1 && afterReload.style === 'mint' && afterReload.owned.includes('mint') && afterReload.collection.includes('first_star'), JSON.stringify({ reno: afterReload.reno, style: afterReload.style, coll: afterReload.collection }));
   check('Громкость звука сохраняется между запусками', Math.abs(afterReload.musicVolume - 0.7) < 0.06 && Math.abs(afterReload.sfxVolume - 0.5) < 0.06, `music=${afterReload.musicVolume.toFixed(2)}, sfx=${afterReload.sfxVolume.toFixed(2)}`);
   await refreshBox();
   await shot('14-menu-after-reload.png');

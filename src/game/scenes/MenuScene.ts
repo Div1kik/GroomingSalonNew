@@ -92,6 +92,8 @@ export class MenuScene extends Phaser.Scene {
     const def = salonBackgroundView({
       theme: 'day',
       decor: this.store.data.upgrades.interior,
+      reno: this.store.data.reno,
+      style: this.store.data.style,
       view: { left: l.left, top: l.top, right: l.right, bottom: l.bottom },
       px: l.zoom,
     });

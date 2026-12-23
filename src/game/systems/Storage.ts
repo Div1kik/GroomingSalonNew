@@ -245,4 +245,13 @@ export class PlatformHooks {
   submitLeaderboardScore(_score: number, _meta?: Record<string, unknown>): Promise<void> {
     return Promise.resolve();
   }
+
+  /**
+   * Чтение таблицы лидеров площадки (заглушка). Пока возвращает null —
+   * игра показывает локальную таблицу недели из data/social.ts; после
+   * подключения SDK Яндекс Игр / VK сюда придёт реальный рейтинг игроков.
+   */
+  fetchLeaderboard(): Promise<Array<{ id: string; name: string; score: number }> | null> {
+    return Promise.resolve(null);
+  }
 }

@@ -2,9 +2,32 @@ import type { QuestState, UpgradeId } from '../types';
 import { emptyUpgrades, levelForXp, UPGRADE_BY_ID, computeBonuses, type Bonuses } from '../data/upgrades';
 import { generateDailyQuests, GOALS, QUEST_BY_ID, type GoalDef, type QuestMetric } from '../data/quests';
 import { OPEN_MINUTE, buildDaySchedule, type Slot } from '../data/schedule';
+import {
+  STYLE_BY_ID,
+  STYLE_IDS,
+  TROPHIES,
+  TROPHY_BY_ID,
+  ZONE_BY_ID,
+  ZONE_IDS,
+  type StyleId,
+  type ZoneId,
+} from '../data/renovation';
+import { GUESTS_PER_DAY } from '../data/social';
 import type { StorageAdapter } from './Storage';
 
 export const SAVE_VERSION = 1;
+
+export type RenoLevels = Record<ZoneId, number>;
+
+export interface SocialSave {
+  /** День, к которому относится список посещённых гостей. */
+  visitDay: number;
+  visited: string[];
+}
+
+export function emptyReno(): RenoLevels {
+  return { walls: 0, floor: 0, windows: 0, lighting: 0 };
+}
 
 export interface SaveData {
   version: number;
@@ -23,6 +46,16 @@ export interface SaveData {
   quests: QuestState[];
   claimedGoals: string[];
   upgrades: Record<UpgradeId, number>;
+  /** «Renovation 2.0»: уровни ремонта зон салона. */
+  reno: RenoLevels;
+  /** Активный стиль интерьера. */
+  style: StyleId;
+  /** Купленные стили. */
+  stylesOwned: StyleId[];
+  /** Собранные трофеи коллекции. */
+  collection: string[];
+  /** Гости: кого уже навестили сегодня. */
+  social: SocialSave;
   tutorialSeen: boolean;
   muted: boolean;
   /** Громкость музыки и эмбиента, 0..1. */
@@ -65,6 +98,11 @@ export function createDefaultSave(muted = false): SaveData {
     quests: generateDailyQuests(1, 1),
     claimedGoals: [],
     upgrades: emptyUpgrades(),
+    reno: emptyReno(),
+    style: 'classic',
+    stylesOwned: ['classic'],
+    collection: [],
+    social: { visitDay: 0, visited: [] },
     tutorialSeen: false,
     muted,
     musicVolume: 0.7,
@@ -111,6 +149,11 @@ export function sanitizeSave(raw: unknown): SaveData {
     questsDay: Math.max(1, Math.round(num(r.questsDay, 1))),
     claimedGoals: Array.isArray(r.claimedGoals) ? r.claimedGoals.filter((g): g is string => typeof g === 'string') : [],
     upgrades: { ...emptyUpgrades() },
+    reno: emptyReno(),
+    style: 'classic',
+    stylesOwned: ['classic'],
+    collection: [],
+    social: { visitDay: 0, visited: [] },
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
     musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
@@ -132,6 +175,30 @@ export function sanitizeSave(raw: unknown): SaveData {
     for (const k of Object.keys(data.stats) as Array<keyof SaveData['stats']>) {
       data.stats[k] = Math.max(0, Math.round(num((r.stats as Record<string, unknown>)[k], 0)));
     }
+  }
+  // «Renovation 2.0»: ремонт зон, стили, коллекция, гости
+  if (r.reno && typeof r.reno === 'object') {
+    for (const id of ZONE_IDS) {
+      const max = ZONE_BY_ID[id].levels.length;
+      data.reno[id] = Math.min(max, Math.max(0, Math.round(num((r.reno as Record<string, unknown>)[id], 0))));
+    }
+  }
+  if (Array.isArray(r.stylesOwned)) {
+    const owned = new Set<StyleId>(['classic']);
+    for (const s of r.stylesOwned) if (typeof s === 'string' && (STYLE_IDS as string[]).includes(s)) owned.add(s as StyleId);
+    data.stylesOwned = [...owned];
+  }
+  if (typeof r.style === 'string' && (STYLE_IDS as string[]).includes(r.style)) data.style = r.style as StyleId;
+  if (!data.stylesOwned.includes(data.style)) data.style = 'classic';
+  if (Array.isArray(r.collection)) {
+    data.collection = r.collection.filter((id): id is string => typeof id === 'string' && !!TROPHY_BY_ID[id]);
+  }
+  if (r.social && typeof r.social === 'object') {
+    const s = r.social as Partial<SocialSave>;
+    data.social = {
+      visitDay: Math.max(0, Math.round(num(s.visitDay, 0))),
+      visited: Array.isArray(s.visited) ? s.visited.filter((x): x is string => typeof x === 'string') : [],
+    };
   }
   data.level = levelForXp(data.xp);
   if (!Array.isArray(r.quests) || r.quests.length === 0 || data.questsDay !== data.day) {
@@ -357,6 +424,91 @@ export class GameStore {
 
   staffHired(): boolean {
     return this.data.upgrades.staff > 0;
+  }
+
+  /* ------------------------- Renovation 2.0 ------------------------- */
+
+  canRenovate(zone: ZoneId): { ok: boolean; reason: 'ok' | 'max' | 'level' | 'coins'; cost: number; next: number } {
+    const def = ZONE_BY_ID[zone];
+    const lvl = this.data.reno[zone] ?? 0;
+    if (lvl >= def.levels.length) return { ok: false, reason: 'max', cost: 0, next: lvl };
+    if (this.data.level < def.reqLevel) return { ok: false, reason: 'level', cost: 0, next: lvl + 1 };
+    const cost = def.levels[lvl].cost;
+    if (this.data.coins < cost) return { ok: false, reason: 'coins', cost, next: lvl + 1 };
+    return { ok: true, reason: 'ok', cost, next: lvl + 1 };
+  }
+
+  buyRenovation(zone: ZoneId): boolean {
+    const chk = this.canRenovate(zone);
+    if (!chk.ok) return false;
+    this.data.coins -= chk.cost;
+    this.data.reno[zone] = chk.next;
+    this.requestSave();
+    return true;
+  }
+
+  canBuyStyle(id: StyleId): { ok: boolean; reason: 'ok' | 'owned' | 'level' | 'coins'; cost: number } {
+    const def = STYLE_BY_ID[id];
+    if (this.data.stylesOwned.includes(id)) return { ok: false, reason: 'owned', cost: def.cost };
+    if (this.data.level < def.reqLevel) return { ok: false, reason: 'level', cost: def.cost };
+    if (this.data.coins < def.cost) return { ok: false, reason: 'coins', cost: def.cost };
+    return { ok: true, reason: 'ok', cost: def.cost };
+  }
+
+  buyStyle(id: StyleId): boolean {
+    const chk = this.canBuyStyle(id);
+    if (!chk.ok) return false;
+    this.data.coins -= chk.cost;
+    this.data.stylesOwned.push(id);
+    this.data.style = id;
+    this.requestSave();
+    return true;
+  }
+
+  setStyle(id: StyleId): boolean {
+    if (!this.data.stylesOwned.includes(id)) return false;
+    if (this.data.style === id) return true;
+    this.data.style = id;
+    this.requestSave();
+    return true;
+  }
+
+  /** Выдаёт новые трофеи коллекции (с наградой монетами) и возвращает их id. */
+  ensureCollection(): string[] {
+    const fresh: string[] = [];
+    for (const t of TROPHIES) {
+      if (this.data.collection.includes(t.id)) continue;
+      const p = t.progress(this.data);
+      if (p.value >= p.target) {
+        this.data.collection.push(t.id);
+        this.data.coins += t.reward;
+        this.data.dayCoins += t.reward;
+        this.data.stats.totalCoins += t.reward;
+        fresh.push(t.id);
+      }
+    }
+    if (fresh.length) this.requestSave();
+    return fresh;
+  }
+
+  /* ------------------------- Гости ------------------------- */
+
+  guestsVisitedToday(): string[] {
+    return this.data.social.visitDay === this.data.day ? this.data.social.visited : [];
+  }
+
+  /** Навестить гостя (до 3 визитов в день): подарок монетами. */
+  visitGuest(id: string, gift: number): boolean {
+    const s = this.data.social;
+    if (s.visitDay !== this.data.day) {
+      s.visitDay = this.data.day;
+      s.visited = [];
+    }
+    if (s.visited.includes(id) || s.visited.length >= GUESTS_PER_DAY) return false;
+    s.visited.push(id);
+    this.addCoins(gift);
+    this.requestSave();
+    return true;
   }
 
   /* ------------------------- Дни ------------------------- */

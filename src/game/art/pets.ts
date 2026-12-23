@@ -69,16 +69,26 @@ function lash(cx: number, cy: number, rx: number, ry: number, side: -1 | 1): str
   );
 }
 
+/** Глянцевые «бусинки»-глаза: цветная радужка с тёмным контуром, зрачок и два блика. */
 function eyeOpen(cx: number, cy: number, rx: number, ry: number, pupil: number): string {
-  const px = rx * 0.52 * pupil;
-  const py = ry * 0.62 * pupil;
+  const px = rx * 0.56 * pupil;
+  const py = ry * 0.68 * pupil;
+  return (
+    ell(cx, cy, rx, ry, 'url(#iris)', `stroke="${OUT}" stroke-width="5"`) +
+    ell(cx, cy + ry * 0.05, px, py, '#2F211E') +
+    circ(cx - rx * 0.3, cy - ry * 0.36, rx * 0.33, '#FFFFFF') +
+    circ(cx + rx * 0.34, cy + ry * 0.38, rx * 0.17, '#FFFFFF', 'opacity="0.9"') +
+    strk(`M ${cx - rx * 0.6} ${cy + ry * 0.58} Q ${cx} ${cy + ry} ${cx + rx * 0.6} ${cy + ry * 0.58}`, '#FFFFFF', 4, 'opacity="0.55"')
+  );
+}
+
+/** Испуганные глаза: широко распахнутые, белок виден, зрачок маленький. */
+function eyeScared(cx: number, cy: number, rx: number, ry: number): string {
   return (
     ell(cx, cy, rx, ry, '#FFFFFF', `stroke="${OUT}" stroke-width="5"`) +
-    ell(cx, cy + ry * 0.05, rx * 0.8, ry * 0.83, 'url(#iris)') +
-    ell(cx, cy + ry * 0.07, px, py, '#2F211E') +
-    circ(cx - rx * 0.3, cy - ry * 0.34, rx * 0.33, '#FFFFFF') +
-    circ(cx + rx * 0.33, cy + ry * 0.36, rx * 0.16, '#FFFFFF', 'opacity="0.85"') +
-    strk(`M ${cx - rx + 1} ${cy - ry * 0.42} Q ${cx} ${cy - ry * 1.3} ${cx + rx - 1} ${cy - ry * 0.42}`, OUT, 5)
+    ell(cx, cy + ry * 0.08, rx * 0.46, ry * 0.5, 'url(#iris)') +
+    ell(cx, cy + ry * 0.1, rx * 0.22, ry * 0.3, '#2F211E') +
+    circ(cx - rx * 0.16, cy - ry * 0.2, rx * 0.16, '#FFFFFF')
   );
 }
 
@@ -110,10 +120,10 @@ function faceSVG(o: FaceOpts, expr: Expression, blink: boolean): string {
     s += eyeBlink(L, EY) + eyeBlink(R, EY);
     if (o.lashes) s += lash(L, EY, 19, 16, -1) + lash(R, EY, 19, 16, 1);
   } else if (expr === 'scared') {
-    s += eyeOpen(L, EY, 23, 25, 0.5) + eyeOpen(R, EY, 23, 25, 0.5);
+    s += eyeScared(L, EY, 23, 25) + eyeScared(R, EY, 23, 25);
     s += strk('M 198 148 Q 216 136 238 150', OUT, 5) + strk('M 322 148 Q 304 136 282 150', OUT, 5);
   } else if (expr === 'worried') {
-    s += eyeOpen(L, EY, 19, 21, 0.86) + eyeOpen(R, EY, 19, 21, 0.86);
+    s += eyeOpen(L, EY, 19, 21, 0.8) + eyeOpen(R, EY, 19, 21, 0.8);
     s += strk('M 200 162 Q 217 151 238 163', OUT, 5) + strk('M 320 162 Q 303 151 282 163', OUT, 5);
     if (o.lashes) s += lash(L, EY, 19, 21, -1) + lash(R, EY, 19, 21, 1);
   } else {
@@ -175,15 +185,15 @@ const catEarInner = (rot: number): string =>
   `<g transform="rotate(${rot} 316 132)">${pth('M 322 116 Q 340 76 338 56 Q 314 66 292 92 Z', '#FFC4D8')}${strk('M 324 110 L 330 84 M 315 106 L 319 90', '#FFFFFF', 3.5, 'opacity="0.85"')}</g>`;
 
 const catCheekFluff = (F: string): string =>
-  circ(178, 212, 24, F) + circ(342, 212, 24, F) + circ(186, 240, 20, F) + circ(334, 240, 20, F) +
-  circ(240, 104, 16, F) + circ(260, 96, 18, F) + circ(280, 104, 16, F);
+  circ(180, 214, 22, F) + circ(340, 214, 22, F) + circ(188, 240, 18, F) + circ(332, 240, 18, F) +
+  circ(240, 106, 15, F) + circ(260, 99, 17, F) + circ(280, 106, 15, F);
 
 function catBodyBase(F: string, sh: boolean): string {
   let s = '';
   if (sh) {
-    s += circ(150, 370, 30, F) + circ(148, 416, 28, F) + circ(370, 370, 30, F) + circ(372, 416, 28, F) + circ(184, 314, 26, F) + circ(336, 314, 26, F);
+    s += circ(152, 374, 26, F) + circ(150, 416, 24, F) + circ(368, 374, 26, F) + circ(370, 416, 24, F) + circ(188, 320, 22, F) + circ(332, 320, 22, F);
   }
-  s += ell(260, 372, sh ? 114 : 106, 120, F);
+  s += ell(260, 372, sh ? 110 : 106, 120, F);
   s += ell(154, 488, 34, 17, F) + ell(366, 488, 34, 17, F);
   s += `<rect x="214" y="406" width="42" height="86" rx="21" fill="${F}"/>`;
   s += `<rect x="264" y="406" width="42" height="86" rx="21" fill="${F}"/>`;
@@ -211,9 +221,9 @@ function lunaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   let top = '';
   // объём: блик на макушке
   top += ell(224, 128, 42, 21, '#FFFFFF', 'opacity="0.65" transform="rotate(-20 224 128)"');
-  // хвост: кончик-акцент и блик
-  top += circ(384, 302, tailW / 2 - 2, 'url(#accent)');
-  top += strk('M 346 448 C 408 454 448 410 452 350', '#FFFFFF', sh ? 7 : 5, 'opacity="0.4"');
+  // хвост: мягкий блик вдоль шерсти (кончик акцентируем только полосой-прядью)
+  top += strk('M 346 448 C 408 454 448 410 452 350', '#FFFFFF', sh ? 7 : 5, 'opacity="0.45"');
+  top += strk('M 430 330 C 440 306 430 280 408 272', '#E9D9CE', 5, 'opacity="0.7"');
   // живот и грудное жабо
   top += ell(260, 404, sh ? 74 : 66, 84, 'url(#bellyG)', 'opacity="0.95"');
   if (sh) top += circ(214, 314, 26, 'url(#bellyG)') + circ(306, 314, 26, 'url(#bellyG)') + circ(260, 328, 28, 'url(#bellyG)');
@@ -294,11 +304,11 @@ function miaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
 
   let base = '';
   // хвостик-помпон
-  base += circ(380, 432, sh ? 32 : 24, F);
+  base += circ(380, 432, sh ? 30 : 24, F);
   if (sh) {
-    base += circ(150, 370, 30, F) + circ(148, 416, 28, F) + circ(370, 370, 30, F) + circ(372, 416, 28, F) + circ(184, 314, 26, F) + circ(336, 314, 26, F);
+    base += circ(152, 374, 26, F) + circ(150, 416, 24, F) + circ(368, 374, 26, F) + circ(370, 416, 24, F) + circ(188, 320, 22, F) + circ(332, 320, 22, F);
   }
-  base += ell(260, 372, sh ? 116 : 108, 120, F);
+  base += ell(260, 372, sh ? 112 : 108, 120, F);
   // короткие лапы
   base += ell(154, 488, 34, 17, F) + ell(366, 488, 34, 17, F);
   base += `<rect x="216" y="420" width="40" height="72" rx="20" fill="${F}"/>`;
@@ -309,8 +319,8 @@ function miaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   base += `<g transform="rotate(${-earRot} 204 126)">${pth(earL, F)}</g>`;
   base += `<g transform="rotate(${earRot} 316 126)">${pth(earR, F)}</g>`;
   if (sh) {
-    base += circ(178, 214, 24, F) + circ(342, 214, 24, F) + circ(186, 240, 20, F) + circ(334, 240, 20, F);
-    base += circ(242, 102, 15, F) + circ(260, 96, 16, F) + circ(278, 102, 15, F);
+    base += circ(180, 214, 22, F) + circ(340, 214, 22, F) + circ(188, 240, 18, F) + circ(332, 240, 18, F);
+    base += circ(242, 102, 14, F) + circ(260, 96, 15, F) + circ(278, 102, 14, F);
   }
   base += circ(260, 186, 92, F);
 
@@ -425,7 +435,6 @@ const PET_STYLE: Record<
     pom: ['#FFFFFF', '#F3E6D8'],
     iris: ['#B4E8FF', '#4A9FE8'],
     collar: ['#D2C4FC', '#A48FE3'],
-    accent: ['#D6D0EC', '#ACA4CC'],
   },
   barsik: {
     fur: ['#FFD490', '#F9AB5A', '#E7863A'],
@@ -523,8 +532,8 @@ export function dirtOverlaySVG(): string {
     ${blob(170, 436, 18, 13, 24, 0.75)}
     ${blob(340, 348, 14, 11, 10, 0.65)}
     ${blob(240, 492, 26, 13, -6, 0.8)}
-    ${blob(302, 150, 22, 15, 18, 0.8)}
-    ${blob(190, 148, 13, 10, -14, 0.65)}
+    ${blob(210, 166, 18, 12, 18, 0.75)}
+    ${blob(318, 162, 12, 9, -14, 0.6)}
     <g fill="#8B5E3C" opacity="0.7"><circle cx="362" cy="452" r="6"/><circle cx="158" cy="332" r="5"/><circle cx="318" cy="264" r="4.5"/><circle cx="214" cy="280" r="4"/><circle cx="372" cy="396" r="4.5"/></g>
     <g fill="#C99A6B" opacity="0.55"><circle cx="180" cy="388" r="4"/><circle cx="308" cy="440" r="5"/><circle cx="250" cy="344" r="3.5"/><circle cx="352" cy="184" r="4"/></g>
   `;

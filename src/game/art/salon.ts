@@ -1,5 +1,6 @@
 import { svgDoc, lin, rad, dropShadow, blurFilter, paw, heart, type SvgDef } from './svg';
 import type { ThemeId } from '../types';
+import type { StyleId, ZoneId } from '../data/renovation';
 
 /* =========================================================================
  *  Фон салона «Лапки и бантики»: 1280×720, 4 варианта освещения
@@ -207,6 +208,8 @@ function windowSvg(
   h: number,
   p: Palette,
   variant: number,
+  /** Солнце/луна рисуются только в одном окне — остальные показывают небо, облака и холмы. */
+  withSun: boolean,
 ): { defs: string; body: string } {
   const r = w / 2;
   const defs = `
@@ -234,20 +237,25 @@ function windowSvg(
   const sunX = variant === 0 ? x + w * 0.66 : x + w * 0.34;
   const sunY = y + h * p.sunY;
   let sky = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#sky${id})"/>`;
-  // солнце / луна
-  sky += `<circle cx="${sunX}" cy="${sunY}" r="86" fill="url(#sun${id})"/>`;
-  if (p.night) {
-    // луна-полумесяц + звёзды
-    sky += `<g transform="translate(${sunX} ${sunY})">
-      <path d="M8 -22 A24 24 0 1 0 22 10 A19 19 0 1 1 8 -22 Z" fill="${p.sun}"/>
-      <circle cx="-52" cy="-34" r="2.2" fill="#FFF6D0"/><circle cx="40" cy="-44" r="1.8" fill="#FFF6D0"/>
-      <circle cx="54" cy="26" r="2" fill="#FFF6D0"/><circle cx="-44" cy="28" r="1.6" fill="#FFF6D0"/>
-      <circle cx="-16" cy="-52" r="1.5" fill="#FFF6D0"/><circle cx="22" cy="44" r="1.4" fill="#FFF6D0"/>
-      <path d="M-28 -10 l1.6 3.6 3.8 .6 -2.8 2.7 .7 3.9 -3.6 -1.9 -3.6 1.9 .7 -3.9 -2.8 -2.7 3.8 -.6z" fill="#FFF6D0" opacity="0.9"/>
-    </g>`;
-  } else {
-    sky += `<circle cx="${sunX}" cy="${sunY}" r="24" fill="${p.sun}"/>
-      <circle cx="${sunX - 8}" cy="${sunY - 8}" r="8" fill="#FFFFFF" opacity="0.45"/>`;
+  if (withSun) {
+    // солнце / луна — только в одном окне
+    sky += `<circle cx="${sunX}" cy="${sunY}" r="86" fill="url(#sun${id})"/>`;
+    if (p.night) {
+      // луна-полумесяц + звёзды
+      sky += `<g transform="translate(${sunX} ${sunY})">
+        <path d="M8 -22 A24 24 0 1 0 22 10 A19 19 0 1 1 8 -22 Z" fill="${p.sun}"/>
+        <circle cx="-52" cy="-34" r="2.2" fill="#FFF6D0"/><circle cx="40" cy="-44" r="1.8" fill="#FFF6D0"/>
+        <circle cx="54" cy="26" r="2" fill="#FFF6D0"/><circle cx="-44" cy="28" r="1.6" fill="#FFF6D0"/>
+        <circle cx="-16" cy="-52" r="1.5" fill="#FFF6D0"/><circle cx="22" cy="44" r="1.4" fill="#FFF6D0"/>
+        <path d="M-28 -10 l1.6 3.6 3.8 .6 -2.8 2.7 .7 3.9 -3.6 -1.9 -3.6 1.9 .7 -3.9 -2.8 -2.7 3.8 -.6z" fill="#FFF6D0" opacity="0.9"/>
+      </g>`;
+    } else {
+      sky += `<circle cx="${sunX}" cy="${sunY}" r="24" fill="${p.sun}"/>
+        <circle cx="${sunX - 8}" cy="${sunY - 8}" r="8" fill="#FFFFFF" opacity="0.45"/>`;
+    }
+  } else if (p.night) {
+    // в остальных окнах ночью — только звёзды
+    sky += `<g fill="#FFF6D0"><circle cx="${x + w * 0.3}" cy="${y + h * 0.22}" r="2" opacity="0.85"/><circle cx="${x + w * 0.68}" cy="${y + h * 0.16}" r="1.6" opacity="0.7"/><circle cx="${x + w * 0.5}" cy="${y + h * 0.32}" r="1.4" opacity="0.6"/><circle cx="${x + w * 0.82}" cy="${y + h * 0.36}" r="1.2" opacity="0.55"/></g>`;
   }
   // облака
   if (variant === 0) {
@@ -633,10 +641,156 @@ export interface BgView {
   bottom: number;
 }
 
+/* =========================================================================
+ *  «Renovation 2.0»: стили палитры и визуальные слои ремонта зон
+ * ========================================================================= */
+
+function mixHex(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const c = (x: number, y: number): number => Math.round(x + (y - x) * t);
+  const r = c((pa >> 16) & 255, (pb >> 16) & 255);
+  const g = c((pa >> 8) & 255, (pb >> 8) & 255);
+  const bl = c(pa & 255, pb & 255);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+
+/** Накладывает стиль интерьера на палитру времени суток (ночью — приглушённые оттенки). */
+function applyStyle(p: Palette, style: StyleId): Palette {
+  if (style === 'mint') {
+    if (p.night) {
+      return { ...p, pattern: '#5E8A9C', curtainA: '#7FA6B8', curtainB: '#5C86A0', rugA: '#5F7F94', rugB: '#7C9CB0', wainscot: '#587C92', wainscotLight: '#6A92A8', wainscotLine: '#3A5A6E' };
+    }
+    return {
+      ...p,
+      wallTop: mixHex(p.wallTop, '#EAF8F2', 0.55),
+      wallBot: mixHex(p.wallBot, '#CFEDE1', 0.55),
+      pattern: mixHex(p.pattern, '#A7DCC8', 0.6),
+      curtainA: '#D6F5EA',
+      curtainB: '#8FDCC4',
+      wainscot: mixHex(p.wainscot, '#F1FBF7', 0.6),
+      wainscotLight: '#FFFFFF',
+      wainscotLine: mixHex(p.wainscotLine, '#B5D9C9', 0.55),
+      rugA: '#E8F8F1',
+      rugB: '#BFE8D8',
+    };
+  }
+  if (style === 'lavender') {
+    if (p.night) {
+      return { ...p, pattern: '#6E66AE', curtainA: '#8E84C8', curtainB: '#6C62AA', rugA: '#6A5E96', rugB: '#8C7AB8', wainscot: '#605BA0', wainscotLight: '#726DB2', wainscotLine: '#423E78' };
+    }
+    return {
+      ...p,
+      wallTop: mixHex(p.wallTop, '#F1E9FD', 0.55),
+      wallBot: mixHex(p.wallBot, '#DCCDF5', 0.55),
+      pattern: mixHex(p.pattern, '#C9B4EE', 0.6),
+      curtainA: '#E7DCFC',
+      curtainB: '#B39BEA',
+      wainscot: mixHex(p.wainscot, '#F7F2FF', 0.6),
+      wainscotLight: '#FFFFFF',
+      wainscotLine: mixHex(p.wainscotLine, '#C9B6E6', 0.55),
+      rugA: '#F0E9FC',
+      rugB: '#D3C4F2',
+    };
+  }
+  return p;
+}
+
+/** Цветочный ящик на подоконнике (ремонт «Окна», уровень 1+). */
+function windowFlowerBox(x: number, w: number, p: Palette): string {
+  const bx = x + w / 2 - 60;
+  const by = 318;
+  return `<g filter="url(#sh)">
+    <rect x="${bx}" y="${by}" width="120" height="26" rx="9" fill="${p.woodDark}" stroke="${p.wainscotLine}" stroke-width="3"/>
+    <rect x="${bx + 7}" y="${by + 4}" width="106" height="6" rx="3" fill="#FFFFFF" opacity="0.35"/>
+    <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
+      <ellipse cx="${bx + 16}" cy="${by - 6}" rx="14" ry="7" transform="rotate(-30 ${bx + 16} ${by - 6})"/>
+      <ellipse cx="${bx + 104}" cy="${by - 6}" rx="14" ry="7" transform="rotate(30 ${bx + 104} ${by - 6})"/>
+      <ellipse cx="${bx + 60}" cy="${by - 8}" rx="15" ry="8" transform="rotate(-8 ${bx + 60} ${by - 8})"/>
+      <ellipse cx="${bx + 36}" cy="${by - 9}" rx="12" ry="6.5" transform="rotate(20 ${bx + 36} ${by - 9})"/>
+      <ellipse cx="${bx + 84}" cy="${by - 9}" rx="12" ry="6.5" transform="rotate(-20 ${bx + 84} ${by - 9})"/>
+    </g>
+    <g stroke="#F7A9C0" stroke-width="2"><path d="M${bx + 30} ${by - 6} V${by - 18}"/><path d="M${bx + 60} ${by - 6} V${by - 22}"/><path d="M${bx + 90} ${by - 6} V${by - 18}"/></g>
+    <circle cx="${bx + 30}" cy="${by - 22}" r="8.5" fill="#FFB6CC" stroke="#E06A8E" stroke-width="2"/>
+    <circle cx="${bx + 60}" cy="${by - 27}" r="9.5" fill="#FFE08A" stroke="#E0A02A" stroke-width="2"/>
+    <circle cx="${bx + 90}" cy="${by - 22}" r="8.5" fill="#FFC2D4" stroke="#E06A8E" stroke-width="2"/>
+    <circle cx="${bx + 30}" cy="${by - 22}" r="3" fill="#FFFFFF" opacity="0.8"/>
+    <circle cx="${bx + 60}" cy="${by - 27}" r="3.2" fill="#FFFFFF" opacity="0.8"/>
+    <circle cx="${bx + 90}" cy="${by - 22}" r="3" fill="#FFFFFF" opacity="0.8"/>
+  </g>`;
+}
+
+/** Ламбрекен-фестоны и нить огоньков над окном (ремонт «Окна», уровень 2). */
+function windowValance(x: number, w: number, topY: number, p: Palette): string {
+  const x0 = x - 44;
+  const x1 = x + w + 44;
+  const seg = (x1 - x0) / 5;
+  let sc = `M ${x0} ${topY - 26} H ${x1} V ${topY - 6}`;
+  for (let i = 4; i >= 0; i--) {
+    const cx = x0 + seg * (i + 0.5);
+    sc += ` Q ${cx} ${topY + 26} ${x0 + seg * i} ${topY - 6}`;
+  }
+  sc += ' Z';
+  let lights = '';
+  for (let i = 0; i < 9; i++) {
+    const lx = x0 + 18 + ((x1 - x0 - 36) / 8) * i;
+    const ly = topY - 34 + Math.sin((i / 8) * Math.PI * 4) * 3.5;
+    lights += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="4.6" fill="#FFE08A" stroke="#E8B04A" stroke-width="1.6"/><circle cx="${(lx - 1.4).toFixed(1)}" cy="${(ly - 1.4).toFixed(1)}" r="1.5" fill="#FFFFFF" opacity="0.85"/>`;
+  }
+  let fold = '';
+  for (let i = 0; i < 5; i++) {
+    const cx = x0 + seg * (i + 0.5);
+    fold += `<path d="M ${cx.toFixed(1)} ${topY - 22} Q ${(cx + 10).toFixed(1)} ${topY - 2} ${cx.toFixed(1)} ${topY + 12}"/>`;
+  }
+  return `<g filter="url(#sh)">
+    <path d="${sc}" fill="${p.curtainA}" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
+    <g fill="none" stroke="${p.curtainB}" stroke-width="2.4" opacity="0.55">${fold}</g>
+    <path d="M ${x0} ${topY - 32} Q ${(x0 + x1) / 2} ${topY - 24} ${x1} ${topY - 32}" fill="none" stroke="${p.woodDark}" stroke-width="3" stroke-linecap="round"/>
+    ${lights}
+  </g>`;
+}
+
+/** Настенное бра (ремонт «Освещение», уровень 1+). */
+function sconce(x: number, y: number, p: Palette): string {
+  return `<g>
+    <circle cx="${x}" cy="${y + 14}" r="34" fill="url(#lampPool)"/>
+    <g filter="url(#sh)">
+      <path d="M ${x - 13} ${y - 12} L ${x} ${y + 6} L ${x + 13} ${y - 12} Z" fill="${p.curtainA}" stroke="${p.curtainB}" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="${x}" cy="${y + 14}" r="8" fill="#FFF0B8" stroke="#F0C86A" stroke-width="2.5"/>
+      <circle cx="${x - 2.4}" cy="${y + 11.6}" r="2.6" fill="#FFFFFF" opacity="0.85"/>
+    </g>
+  </g>`;
+}
+
+/** Праздничная гирлянда лампочек с провисанием по всей ширине под потолком. */
+function fairyLine(v: BgView, p: Palette): string {
+  let s = '';
+  // ниже верхней панели HUD, чтобы огоньки были видны на любом экране
+  const y0 = 88;
+  const span = 260;
+  const start = Math.floor(v.left / span) * span - span;
+  const colors = ['#FFE08A', '#FFB6CC', '#B4EED9', '#D4C8FA'];
+  for (let x = start; x < v.right + span; x += span) {
+    s += `<path d="M ${x} ${y0} Q ${x + span / 2} ${y0 + 30} ${x + span} ${y0}" fill="none" stroke="${p.woodDark}" stroke-width="2.5" opacity="0.6"/>`;
+    for (let i = 1; i < 7; i++) {
+      const t = i / 7;
+      const lx = x + span * t;
+      const ly = y0 + 60 * t * (1 - t) + 5;
+      const c = colors[(Math.round(x / span) * 7 + i) % colors.length];
+      s += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="5.4" fill="${c}" stroke="#FFFFFF" stroke-width="1.8"/><circle cx="${(lx - 1.8).toFixed(1)}" cy="${(ly - 1.8).toFixed(1)}" r="1.7" fill="#FFFFFF" opacity="0.9"/>`;
+    }
+  }
+  return `<g opacity="0.96">${s}</g>`;
+}
+
 export interface SalonBgOptions {
   theme: ThemeId;
   /** Уровень улучшения «Уютный интерьер» (0..3). */
   decor: number;
+  /** «Renovation 2.0»: уровни ремонта зон салона. */
+  reno?: Partial<Record<ZoneId, number>>;
+  /** «Renovation 2.0»: стиль интерьера. */
+  style?: StyleId;
   view: BgView;
   /** Пикселей растра на одну мировую единицу (≈ zoom камеры). */
   px: number;
@@ -648,13 +802,18 @@ export interface SalonBgOptions {
  * Включает в себя декор интерьера, поэтому в памяти живёт одна текстура фона.
  */
 export function salonBackgroundView(o: SalonBgOptions): SvgDef {
-  const p = PALETTES[o.theme];
+  const style: StyleId = o.style ?? 'classic';
+  const p = applyStyle(PALETTES[o.theme], style);
+  const rWalls = Math.max(0, Math.min(2, o.reno?.walls ?? 0));
+  const rFloor = Math.max(0, Math.min(2, o.reno?.floor ?? 0));
+  const rWin = Math.max(0, Math.min(2, o.reno?.windows ?? 0));
+  const rLight = Math.max(0, Math.min(2, o.reno?.lighting ?? 0));
   const v = o.view;
   const W = v.right - v.left;
   const H = v.bottom - v.top;
   const outW = Math.max(640, Math.round(W * o.px));
   const outH = Math.max(360, Math.round(H * o.px));
-  const key = `bgv_${o.theme}_${o.decor}_${outW}x${outH}`;
+  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}_${style}_${outW}x${outH}`;
 
   // ---- окна: два основных + дополнительные в боковом вылете ----
   const wins: Array<{ id: string; x: number; variant: 0 | 1 }> = [
@@ -676,10 +835,15 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
 
   let winDefs = '';
   let winBodies = '';
+  let winExtras = '';
   for (const w of wins) {
-    const built = windowSvg(w.id, w.x, 96, 228, 224, p, w.variant);
+    // солнце/луна — только в левом основном окне (в мире один источник света)
+    const built = windowSvg(w.id, w.x, 96, 228, 224, p, w.variant, w.id === 'A');
     winDefs += built.defs;
     winBodies += built.body;
+    // «Renovation 2.0»: цветочные ящики и ламбрекен поверх окна
+    if (rWin >= 1) winExtras += windowFlowerBox(w.x, 228, p);
+    if (rWin >= 2) winExtras += windowValance(w.x, 228, 96, p);
   }
 
   // ---- боковой вылет: дополнительные полки / растения / лампы ----
@@ -760,6 +924,27 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
       <circle cx="56" cy="54" r="4.6" fill="${p.pattern}" opacity="0.35"/>
       <circle cx="60" cy="16" r="1.8" fill="${p.pattern}" opacity="0.6"/>
     </pattern>
+    <pattern id="wallStripes" width="44" height="44" patternUnits="userSpaceOnUse">
+      <rect x="0" y="0" width="20" height="44" fill="${p.pattern}" opacity="0.32"/>
+      <rect x="24" y="0" width="4" height="44" fill="${p.pattern}" opacity="0.22"/>
+    </pattern>
+    <pattern id="wallFloral" width="124" height="124" patternUnits="userSpaceOnUse" patternTransform="rotate(8)">
+      <circle cx="26" cy="28" r="8" fill="${p.pattern}" opacity="0.5"/>
+      <circle cx="26" cy="28" r="3" fill="#FFFFFF" opacity="0.55"/>
+      <path d="M74 58 q 12 -16 24 0 q -12 16 -24 0 z" fill="${p.pattern}" opacity="0.42"/>
+      <circle cx="104" cy="106" r="5.5" fill="${p.pattern}" opacity="0.45"/>
+      <circle cx="60" cy="100" r="3.4" fill="${p.pattern}" opacity="0.5"/>
+      <path d="M40 112 q 8 -10 16 0 q -8 10 -16 0 z" fill="${p.pattern}" opacity="0.35"/>
+    </pattern>
+    <pattern id="parquet" width="84" height="84" patternUnits="userSpaceOnUse">
+      <path d="M0 21 L42 63 L84 21 M0 63 L42 21 L84 63" fill="none" stroke="${p.floorLine}" stroke-width="3.5" opacity="0.45"/>
+      <path d="M0 0 L84 84" stroke="#FFFFFF" stroke-width="2" opacity="0.22"/>
+    </pattern>
+    ${rad('lampPool', [
+      [0, '#FFF2C4', 0.55],
+      [0.5, '#FFF2C4', 0.22],
+      [1, '#FFF2C4', 0],
+    ])}
     <clipPath id="floorClip"><rect x="${v.left}" y="548" width="${W}" height="${Math.max(10, v.bottom - 548 + 40)}"/></clipPath>
     <clipPath id="wallClip"><rect x="${v.left}" y="${v.top}" width="${W}" height="${Math.max(10, 376 - v.top)}"/></clipPath>
     ${winDefs}
@@ -789,10 +974,19 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
   const beamY = 300;
   const beamBottom = Math.max(720, v.bottom + 40);
   const body = `
-    <!-- стена -->
+    <!-- стена (узор обоев зависит от ремонта зоны «Стены») -->
     <rect x="${v.left}" y="${v.top - 20}" width="${W}" height="${420 - v.top}" fill="url(#wall)"/>
-    <rect x="${v.left}" y="${v.top}" width="${W}" height="${Math.max(10, 372 - v.top)}" fill="url(#wallDots)" clip-path="url(#wallClip)"/>
+    <rect x="${v.left}" y="${v.top}" width="${W}" height="${Math.max(10, 372 - v.top)}" fill="url(#${rWalls >= 2 ? 'wallFloral' : rWalls >= 1 ? 'wallStripes' : 'wallDots'})" clip-path="url(#wallClip)"/>
     <rect x="${v.left}" y="${v.top}" width="${W}" height="30" fill="#FFFFFF" opacity="0.14"/>
+    ${
+      rWalls >= 2
+        ? `<g clip-path="url(#wallClip)">
+            <rect x="${v.left}" y="36" width="${W}" height="16" fill="${p.wainscotLight}" opacity="0.8"/>
+            <rect x="${v.left}" y="36" width="${W}" height="3" fill="${p.pattern}" opacity="0.9"/>
+            <rect x="${v.left}" y="50" width="${W}" height="3" fill="${p.pattern}" opacity="0.6"/>
+          </g>`
+        : ''
+    }
     <!-- потолочный карниз -->
     <rect x="${v.left}" y="-14" width="${W}" height="14" fill="${p.wainscotLight}" opacity="0.85"/>
     <rect x="${v.left}" y="-2" width="${W}" height="6" fill="${p.wainscotLine}" opacity="0.55"/>
@@ -805,6 +999,8 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
 
     <!-- окна (основные + в боковом вылете) -->
     ${winBodies}
+    <!-- «Renovation 2.0»: цветочные ящики и ламбрекен -->
+    ${winExtras}
 
     <!-- световые лучи -->
     <g clip-path="url(#wallClip)" opacity="0.9">
@@ -813,8 +1009,18 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     </g>
 
     <!-- подвесные лампы -->
+    ${
+      rLight >= 1
+        ? `<g clip-path="url(#wallClip)" opacity="${p.night ? 0.5 : 0.85}">
+            <circle cx="420" cy="168" r="200" fill="url(#lampPool)"/>
+            <circle cx="860" cy="168" r="200" fill="url(#lampPool)"/>
+          </g>`
+        : ''
+    }
     ${lamp(420, p, 'lamp420', '#F6A0B4', Math.min(v.top, 0))}
     ${lamp(860, p, 'lamp860', '#8FD9BE', Math.min(v.top, 0))}
+    ${rLight >= 1 ? sconce(318, 178, p) + sconce(962, 178, p) : ''}
+    ${rLight >= 2 ? fairyLine(v, p) : ''}
 
     <!-- эмблема салона -->
     <g filter="url(#sh)">
@@ -860,7 +1066,9 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     <rect x="${v.left}" y="540" width="${W}" height="5" fill="#FFFFFF" opacity="0.6"/>
     <rect x="${v.left}" y="557" width="${W}" height="6" fill="#5A3A4A" opacity="0.12"/>
     <rect x="${v.left}" y="560" width="${W}" height="${Math.max(10, v.bottom - 560 + 40)}" fill="url(#floor)"/>
-    <g clip-path="url(#floorClip)">${seams.join('')}${horizontals.join('')}</g>
+    <g clip-path="url(#floorClip)">${seams.join('')}${horizontals.join('')}${
+      rFloor >= 1 ? `<rect x="${v.left}" y="560" width="${W}" height="${Math.max(10, v.bottom - 560 + 40)}" fill="#FFFFFF" opacity="0.14"/>` : ''
+    }${rFloor >= 2 ? `<rect x="${v.left}" y="560" width="${W}" height="${Math.max(10, v.bottom - 560 + 40)}" fill="url(#parquet)"/>` : ''}</g>
     <rect x="${v.left}" y="560" width="${W}" height="22" fill="#5A3A4A" opacity="0.1"/>
     <ellipse cx="330" cy="640" rx="250" ry="70" fill="url(#floorLight)" opacity="0.9"/>
     <ellipse cx="1030" cy="640" rx="230" ry="64" fill="url(#floorLight)" opacity="0.7"/>
@@ -876,6 +1084,12 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
       <g fill="#FFFFFF" opacity="0.45">
         <circle cx="430" cy="620" r="5"/><circle cx="850" cy="620" r="5"/><circle cx="640" cy="590" r="5"/><circle cx="640" cy="698" r="5"/>
       </g>
+      ${
+        rFloor >= 2
+          ? `<ellipse cx="640" cy="644" rx="284" ry="49" fill="none" stroke="#FFE08A" stroke-width="4" stroke-dasharray="16 12" opacity="0.85"/>
+             <ellipse cx="640" cy="644" rx="330" ry="59" fill="none" stroke="${p.rugB}" stroke-width="6" stroke-dasharray="4 16" stroke-linecap="round" opacity="0.9"/>`
+          : ''
+      }
     </g>
 
     <!-- виньетка на всю видимую область -->

@@ -446,6 +446,30 @@ export const UI_ICONS: SvgDef[] = [
     ])}`,
     `<path d="M32 4 C34 20 40 26 60 32 C40 38 34 44 32 60 C30 44 24 38 4 32 C24 26 30 20 32 4 Z" fill="url(#s)"/>`,
   ),
+  // малярный валик («Ремонт»)
+  I(
+    'icon_roller',
+    `${PINK_GRAD}${SH}`,
+    `<g filter="url(#sh)">
+      <rect x="12" y="10" width="40" height="17" rx="8" fill="url(#g)" stroke="#E0608A" stroke-width="2.5"/>
+      <rect x="17" y="14" width="30" height="4.5" rx="2.2" fill="#FFFFFF" opacity="0.55"/>
+      <circle cx="12" cy="18.5" r="5" fill="#FFF3F6" stroke="#E0608A" stroke-width="2.5"/>
+      <path d="M30 27 V37 H45 V45" fill="none" stroke="#C9956E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="39" y="43" width="12" height="12" rx="4.5" fill="#FFD35C" stroke="#D9982E" stroke-width="2.5"/>
+    </g>`,
+  ),
+  // настенный светильник («Освещение»)
+  I(
+    'icon_lamp',
+    `${GOLD_GRAD}${SH}`,
+    `<g filter="url(#sh)">
+      <path d="M32 5 V20" stroke="#C9956E" stroke-width="3.6" stroke-linecap="round"/>
+      <path d="M16 38 C16 26 24 19 32 19 C40 19 48 26 48 38 Z" fill="url(#g)" stroke="#E39A26" stroke-width="2.5" stroke-linejoin="round"/>
+      <ellipse cx="32" cy="38" rx="16" ry="4.5" fill="#FFF6D0" stroke="#E39A26" stroke-width="2.5"/>
+      <circle cx="32" cy="45" r="5.5" fill="#FFF0A8"/>
+      <path d="M13 52 Q 32 62 51 52" fill="none" stroke="#FFE28A" stroke-width="2.6" stroke-linecap="round" opacity="0.8"/>
+    </g>`,
+  ),
 ];
 
 /* ============================ Частицы ============================ */

@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { addSvgTexture, avatarKey, ensurePetTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
 import { PETS, TRIGGERS } from '../data/pets';
 import { GOALS } from '../data/quests';
+import { STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
+import { GUESTS_PER_DAY, buildLeaderboard, guestsForDay, type GuestDef } from '../data/social';
 import { OPEN_MINUTE, formatClock, formatDate, themeForClock, type Slot } from '../data/schedule';
 import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, levelProgress } from '../data/upgrades';
 import { Fx } from '../gameplay/Fx';
@@ -30,9 +32,19 @@ const STAFF_X = 452;
 const STAFF_FEET_Y = 664;
 const CALM_X = 842;
 const CALM_Y = 336;
+/** Смещение рабочей части инструмента от центра его картинки 160×160 (в единицах текстуры). */
+const TOOL_ANCHOR: Record<string, { x: number; y: number }> = {
+  tool_clipper: { x: -11, y: -25 },
+  tool_sponge: { x: 3, y: 19 },
+  tool_towel: { x: 0, y: 0 },
+  tool_dryer: { x: -26, y: -2 },
+};
 const BUBBLE_RADIUS = 60;
 /** Зона, в которой «работает» инструмент (питомец в центре сцены). */
 const WORK_RECT = new Phaser.Geom.Rectangle(516, 170, 250, 440);
+
+/** Вкладки окна «Ремонт и гости». */
+type RenoTab = 'zones' | 'styles' | 'collection' | 'social';
 /** Сколько игровых минут проходит за секунду реального времени во время работы. */
 const MIN_PER_SEC = 0.9;
 
@@ -110,6 +122,8 @@ export class SalonScene extends Phaser.Scene {
   /* --- инструмент и подсказки --- */
   private toolBox!: Phaser.GameObjects.Container;
   private toolImg!: Phaser.GameObjects.Image;
+  private toolRing!: Phaser.GameObjects.Graphics;
+  private toolShown = false;
   private toolKey = '';
   private hintHand!: Phaser.GameObjects.Image;
   private bubble!: Phaser.GameObjects.Container;
@@ -129,6 +143,17 @@ export class SalonScene extends Phaser.Scene {
   private questBadgeText: Phaser.GameObjects.Text | null = null;
   private shopBadge: Phaser.GameObjects.Container | null = null;
   private shopBadgeText: Phaser.GameObjects.Text | null = null;
+  private renoBadge: Phaser.GameObjects.Container | null = null;
+  private renoBadgeText: Phaser.GameObjects.Text | null = null;
+
+  /* --- «Ремонт и гости» --- */
+  private renoTab: RenoTab = 'zones';
+  private renoContent: Phaser.GameObjects.Container | null = null;
+  private renoNote: Phaser.GameObjects.Text | null = null;
+  private renoTabBtns: Array<{ id: RenoTab; btn: UIButton }> = [];
+  private renoFresh: string[] = [];
+  private renoMsg = '';
+  private pendingTrophyToasts: string[] = [];
 
   /* --- HUD: карточка клиента --- */
   private clipAvatar!: Phaser.GameObjects.Image;
@@ -330,6 +355,8 @@ export class SalonScene extends Phaser.Scene {
     const def = salonBackgroundView({
       theme,
       decor,
+      reno: this.store.data.reno,
+      style: this.store.data.style,
       view: { left: l.left, top: l.top, right: l.right, bottom: l.bottom },
       px: l.zoom,
     });
@@ -456,10 +483,13 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private buildToolAndBubble(): void {
-    // инструмент-курсор
+    // инструмент-курсор: точка контакта инструмента ставится ровно под курсор/палец
     this.toolBox = this.add.container(820, 430).setDepth(700).setVisible(false);
     this.toolImg = this.add.image(0, 0, 'tool_clipper').setDisplaySize(156, 156);
     this.toolBox.add(this.toolImg);
+    // кольцо-прицел точки касания — поверх инструмента
+    this.toolRing = this.add.graphics();
+    this.toolBox.add(this.toolRing);
 
     // сердечко-кнопка «Погладить»
     this.bubble = this.add.container(CALM_X, CALM_Y).setDepth(1050).setVisible(false);
@@ -498,7 +528,7 @@ export class SalonScene extends Phaser.Scene {
       if (ev.key === 'Escape') {
         if (this.modal.isOpen) {
           const n = this.modal.name;
-          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm') this.modal.close();
+          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation') this.modal.close();
         } else if (this.clientCardOpen) {
           this.closeClientCard();
         } else {
@@ -544,6 +574,8 @@ export class SalonScene extends Phaser.Scene {
     this.questBadgeText = null;
     this.shopBadge = null;
     this.shopBadgeText = null;
+    this.renoBadge = null;
+    this.renoBadgeText = null;
     this.buildTopBarContent();
     this.refreshHudBadges();
     this.refreshTopBar();
@@ -634,7 +666,8 @@ export class SalonScene extends Phaser.Scene {
       const pauseB = iconButton(this, -44, 0, 'icon_pause', () => this.openPause(), { size: 54, silent: false });
       const questsB = iconButton(this, -106, 0, 'icon_quest', () => this.openQuests(), { size: 54 });
       const shopB = iconButton(this, -168, 0, 'icon_shop', () => this.openShop(), { size: 54 });
-      R.add([pauseB, questsB, shopB]);
+      const renoB = iconButton(this, -230, 0, 'icon_roller', () => this.openRenovation(), { size: 54 });
+      R.add([pauseB, questsB, shopB, renoB]);
       const qb = this.makeBadge(-106 + 19, -19, 0xe84f7a, '#FFFFFF');
       this.questBadge = qb.c;
       this.questBadgeText = qb.t;
@@ -643,10 +676,14 @@ export class SalonScene extends Phaser.Scene {
       this.shopBadge = sb.c;
       this.shopBadgeText = sb.t;
       R.add(this.shopBadge);
+      const rb = this.makeBadge(-230 + 19, -19, 0xffb52e, '#7A4E16');
+      this.renoBadge = rb.c;
+      this.renoBadgeText = rb.t;
+      R.add(this.renoBadge);
       this.soundBtn = null;
     } else {
       const questsBtn = new UIButton(this, {
-        x: -460,
+        x: -522,
         y: 0,
         w: 148,
         h: 44,
@@ -658,7 +695,7 @@ export class SalonScene extends Phaser.Scene {
         onClick: () => this.openQuests(),
       });
       const shopBtn = new UIButton(this, {
-        x: -304,
+        x: -364,
         y: 0,
         w: 164,
         h: 44,
@@ -669,18 +706,34 @@ export class SalonScene extends Phaser.Scene {
         radius: 22,
         onClick: () => this.openShop(),
       });
-      const sound = iconButton(this, -100, 0, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 46 });
-      const pause = iconButton(this, -46, 0, 'icon_pause', () => this.openPause(), { size: 46 });
-      R.add([questsBtn, shopBtn, sound, pause]);
+      const renoBtn = new UIButton(this, {
+        x: -214,
+        y: 0,
+        w: 128,
+        h: 44,
+        icon: 'icon_roller',
+        label: 'Ремонт',
+        color: 'cream',
+        fontSize: 17,
+        radius: 22,
+        onClick: () => this.openRenovation(),
+      });
+      const sound = iconButton(this, -110, 0, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 46 });
+      const pause = iconButton(this, -54, 0, 'icon_pause', () => this.openPause(), { size: 46 });
+      R.add([questsBtn, shopBtn, renoBtn, sound, pause]);
       this.soundBtn = sound;
-      const qb = this.makeBadge(-460 + 62, -18, 0xe84f7a, '#FFFFFF');
+      const qb = this.makeBadge(-522 + 62, -18, 0xe84f7a, '#FFFFFF');
       this.questBadge = qb.c;
       this.questBadgeText = qb.t;
       R.add(this.questBadge);
-      const sb = this.makeBadge(-304 + 70, -18, 0xffb52e, '#7A4E16');
+      const sb = this.makeBadge(-364 + 70, -18, 0xffb52e, '#7A4E16');
       this.shopBadge = sb.c;
       this.shopBadgeText = sb.t;
       R.add(this.shopBadge);
+      const rb = this.makeBadge(-156, -17, 0xffb52e, '#7A4E16');
+      this.renoBadge = rb.c;
+      this.renoBadgeText = rb.t;
+      R.add(this.renoBadge);
     }
   }
 
@@ -749,6 +802,12 @@ export class SalonScene extends Phaser.Scene {
     }
     this.shopBadge?.setVisible(canBuy > 0);
     this.shopBadgeText?.setText('!');
+    // подсказка о доступном ремонте или стиле
+    let canReno = 0;
+    for (const z of ZONES) if (this.store.canRenovate(z.id).ok) canReno++;
+    for (const s of STYLES) if (this.store.canBuyStyle(s.id).ok) canReno++;
+    this.renoBadge?.setVisible(canReno > 0);
+    this.renoBadgeText?.setText('!');
   }
 
   private toggleSound(): void {
@@ -1585,6 +1644,11 @@ export class SalonScene extends Phaser.Scene {
       this.toolImg.setTexture(key);
       this.toolImg.setDisplaySize(156, 156);
     }
+    // смещаем картинку так, чтобы рабочая часть (лезвие, губка, сопло) была в точке курсора
+    const a = TOOL_ANCHOR[key] ?? { x: 0, y: 0 };
+    const k = 156 / 160;
+    this.toolImg.setPosition(-a.x * k, -a.y * k);
+    this.toolShown = false;
     this.toolBox.setVisible(true);
   }
 
@@ -1718,22 +1782,39 @@ export class SalonScene extends Phaser.Scene {
     const isWorkTool = !!c && (stage === 'cut' || stage === 'wash' || stage === 'towel' || (stage === 'dry' && c.dryMethod === 'dryer'));
     if (!isWorkTool || this.modal.isOpen || this.transitioning) {
       this.toolBox.setVisible(false);
+      this.toolShown = false;
       return;
     }
     this.toolBox.setVisible(true);
     const p = this.input.activePointer;
-    const k = Math.min(1, rawDt * 24);
-    const tx = this.toolBox.x + (p.x - this.toolBox.x) * k;
-    const ty = this.toolBox.y + (p.y - this.toolBox.y) * k;
-    const vx = tx - this.toolBox.x;
-    this.toolBox.x = tx;
-    this.toolBox.y = ty;
+    // при появлении или «прыжке» курсора инструмент встаёт точно под точку касания,
+    // без полёта через весь экран; далее — лишь лёгкое сглаживание движения
+    if (!this.toolShown || Phaser.Math.Distance.Between(p.x, p.y, this.toolBox.x, this.toolBox.y) > 220) {
+      this.toolBox.setPosition(p.x, p.y);
+    } else {
+      const k = Math.min(1, rawDt * 42);
+      const prevX = this.toolBox.x;
+      this.toolBox.x = prevX + (p.x - prevX) * k;
+      this.toolBox.y = this.toolBox.y + (p.y - this.toolBox.y) * k;
+    }
+    this.toolShown = true;
     const working = p.isDown && WORK_RECT.contains(p.x, p.y) && !this.petHold;
-    let angle = Phaser.Math.Clamp(vx * 1.6, -20, 20);
-    if (working) angle += Math.sin(this.time.now / 34) * 7;
-    this.toolBox.angle = Phaser.Math.Linear(this.toolBox.angle, angle, 0.3);
-    const s = working ? 0.97 + Math.sin(this.time.now / 42) * 0.035 : 0.88;
+    // лёгкий наклон по направлению движения
+    const vx = p.x - this.toolBox.x;
+    let angle = Phaser.Math.Clamp(vx * 1.2, -14, 14);
+    if (working) angle += Math.sin(this.time.now / 34) * 6;
+    this.toolBox.angle = Phaser.Math.Linear(this.toolBox.angle, angle, 0.35);
+    const s = working ? 0.98 + Math.sin(this.time.now / 42) * 0.035 : 0.9;
     this.toolBox.setScale(s);
+    // пульсирующее кольцо в точке касания, пока инструмент работает
+    this.toolRing.clear();
+    if (working) {
+      const r = 24 + Math.sin(this.time.now / 60) * 3;
+      this.toolRing.lineStyle(4, 0xffffff, 0.8);
+      this.toolRing.strokeCircle(0, 0, r);
+      this.toolRing.fillStyle(0xffffff, 0.2);
+      this.toolRing.fillCircle(0, 0, r);
+    }
   }
 
   private updateBubble(time: number): void {
@@ -1841,6 +1922,7 @@ export class SalonScene extends Phaser.Scene {
 
   private async startNextClient(token: number): Promise<void> {
     if (token !== this.flowToken) return;
+    this.flushTrophyToasts();
     if (this.slotIndex >= this.schedule.length) {
       this.endDay();
       return;
@@ -2157,6 +2239,9 @@ export class SalonScene extends Phaser.Scene {
     if (r.panics === 0) s.questProgress('noPanicClients', 1);
     const xpInfo = s.addXp(r.xp);
     if (!d.tutorialSeen && d.servedToday >= 1) d.tutorialSeen = true;
+    // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
+    const freshTrophies = s.ensureCollection();
+    if (freshTrophies.length) this.pendingTrophyToasts.push(...freshTrophies);
     this.refreshTopBar();
     this.refreshHudBadges();
     void s.saveNow();
@@ -2406,6 +2491,10 @@ export class SalonScene extends Phaser.Scene {
     }
     const coins = d.dayCoins;
     d.stats.bestDayCoins = Math.max(d.stats.bestDayCoins ?? 0, coins);
+    // таблица лидеров площадки: отправляем лучший результат дня (при подключении SDK)
+    void this.hooks.submitLeaderboardScore(d.stats.bestDayCoins, { day: d.day, level: d.level });
+    const freshEnd = this.store.ensureCollection();
+    if (freshEnd.length) this.pendingTrophyToasts.push(...freshEnd);
     void this.store.saveNow();
     this.refreshTopBar();
     this.refreshHudBadges();
@@ -2496,6 +2585,418 @@ export class SalonScene extends Phaser.Scene {
     this.time.delayedCall(700, () => {
       if (!this.modal.isOpen) void this.startNextClient(token);
     });
+  }
+
+  /* ======================================================================
+   *  РЕМОНТ 2.0, КОЛЛЕКЦИЯ, ГОСТИ И ТАБЛИЦА ЛИДЕРОВ
+   * ==================================================================== */
+
+  private flushTrophyToasts(): void {
+    if (this.pendingTrophyToasts.length === 0) return;
+    const list = this.pendingTrophyToasts.splice(0);
+    list.forEach((id, i) => {
+      const t = TROPHY_BY_ID[id];
+      if (!t) return;
+      this.time.delayedCall(i * 1100, () => {
+        if (!this.scene.isActive()) return;
+        showToast(this, `Новый трофей: «${t.name}» — +${t.reward} монет!`, { icon: 'icon_trophy', color: 'gold', y: this.toastY(), duration: 2600 });
+        audio.play('quest');
+      });
+    });
+  }
+
+  private openRenovation(tab: RenoTab = 'zones'): void {
+    if (this.modal.isOpen) return;
+    this.stopWorkLoop();
+    audio.stopAllLoops();
+    this.renoTab = tab;
+    this.renoMsg = '';
+    this.renoFresh = this.store.ensureCollection();
+    if (this.renoFresh.length) audio.play('quest');
+    const w = 1100;
+    const h = 680;
+    this.renoTabBtns = [];
+    this.modal.open({
+      name: 'renovation',
+      w,
+      h,
+      dismissible: true,
+      onClose: () => {
+        this.renoContent = null;
+        this.renoNote = null;
+        this.renoTabBtns = [];
+        this.refreshTopBar();
+        this.refreshHudBadges();
+      },
+      build: (content) => {
+        addModalHeader(content, this, w, h, 'Ремонт и гости салона');
+        addCloseButton(content, this, w, h, () => this.modal.close());
+        const tabs: Array<[RenoTab, string]> = [
+          ['zones', 'Ремонт зон'],
+          ['styles', 'Стили'],
+          ['collection', 'Коллекция'],
+          ['social', 'Гости и рейтинг'],
+        ];
+        tabs.forEach(([id, label], i) => {
+          const btn = new UIButton(this, {
+            x: -372 + i * 250,
+            y: -h / 2 + 104,
+            w: 232,
+            h: 42,
+            label,
+            color: 'cream',
+            fontSize: 18,
+            radius: 21,
+            silent: true,
+            onClick: () => {
+              if (this.renoTab === id) return;
+              this.renoTab = id;
+              this.renoMsg = '';
+              audio.play('click');
+              this.refreshRenoTabs();
+              this.buildRenoTab();
+            },
+          });
+          this.renoTabBtns.push({ id, btn });
+          content.add(btn);
+        });
+        this.renoContent = this.add.container(0, 0);
+        content.add(this.renoContent);
+        this.renoNote = addText(this, 0, h / 2 - 30, '', 17, '#B0791E').setOrigin(0.5);
+        content.add(this.renoNote);
+        this.refreshRenoTabs();
+        this.buildRenoTab();
+        this.modal.primaryAction = () => this.modal.close();
+      },
+    });
+  }
+
+  private refreshRenoTabs(): void {
+    this.renoTabBtns.forEach(({ id, btn }) => btn.setSelected(id === this.renoTab));
+  }
+
+  private buildRenoTab(): void {
+    const c = this.renoContent;
+    if (!c) return;
+    c.removeAll(true);
+    if (this.renoNote) {
+      let msg = this.renoMsg;
+      if (this.renoFresh.length) {
+        msg = this.renoFresh
+          .map((id) => {
+            const t = TROPHY_BY_ID[id];
+            return t ? `Новый трофей: «${t.name}» — +${t.reward} монет!` : '';
+          })
+          .filter(Boolean)
+          .join('   ');
+      }
+      this.renoNote.setText(msg);
+    }
+    switch (this.renoTab) {
+      case 'zones':
+        this.buildRenoZonesTab(c);
+        break;
+      case 'styles':
+        this.buildRenoStylesTab(c);
+        break;
+      case 'collection':
+        this.buildRenoCollectionTab(c);
+        break;
+      case 'social':
+        this.buildRenoSocialTab(c);
+        break;
+    }
+  }
+
+  private drawAvatar(c: Phaser.GameObjects.Container, x: number, y: number, r: number, color: string, accent: string, letter: string): void {
+    const g = this.add.graphics();
+    g.fillStyle(0x6b3f52, 0.14);
+    g.fillCircle(x, y + 2, r);
+    g.fillStyle(Phaser.Display.Color.HexStringToColor(color).color, 1);
+    g.fillCircle(x, y, r);
+    g.lineStyle(3, Phaser.Display.Color.HexStringToColor(accent).color, 1);
+    g.strokeCircle(x, y, r - 1.5);
+    c.add(g);
+    c.add(addText(this, x, y, letter, Math.round(r * 0.95), '#6B4A42').setOrigin(0.5));
+  }
+
+  private buildRenoZonesTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    const cardW = 500;
+    const cardH = 212;
+    ZONES.forEach((z, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = -516 + col * 526;
+      const y = -194 + row * 230;
+      addCard(c, this, x, y, cardW, cardH, { fill: 0xffffff, fillAlpha: 0.82 });
+      // иконка зоны
+      const ig = this.add.graphics();
+      ig.fillStyle(0xfff1e6, 1);
+      ig.fillCircle(x + 48, y + 52, 32);
+      ig.lineStyle(3, 0xf2cdb9, 1);
+      ig.strokeCircle(x + 48, y + 52, 32);
+      c.add(ig);
+      c.add(this.add.image(x + 48, y + 52, z.icon).setDisplaySize(34, 34));
+      c.add(addText(this, x + 92, y + 24, z.name, 23, COLORS.brown).setOrigin(0, 0.5));
+
+      // уровни-пипсы
+      const lvl = d.reno[z.id] ?? 0;
+      const pg = this.add.graphics();
+      for (let k = 0; k < z.levels.length; k++) {
+        const px = x + 100 + k * 26;
+        const py = y + 56;
+        pg.fillStyle(k < lvl ? 0x63c79c : 0xefe2d9, 1);
+        pg.fillCircle(px, py, 8);
+        pg.lineStyle(2, k < lvl ? 0xffffff : 0xd9c7bb, 1);
+        pg.strokeCircle(px, py, 8);
+      }
+      c.add(pg);
+      for (let k = 0; k < lvl; k++) c.add(this.add.image(x + 100 + k * 26, y + 56, 'icon_check').setDisplaySize(12, 12));
+      c.add(addText(this, x + 194, y + 56, `${lvl} / ${z.levels.length}`, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+
+      if (lvl >= z.levels.length) {
+        c.add(addText(this, x + 24, y + 92, 'Зона полностью отремонтирована!', 18, '#3E9F7C').setOrigin(0, 0.5));
+        c.add(
+          addText(this, x + 24, y + 124, z.levels.map((l) => l.name).join(' · '), 15, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 48 } }).setOrigin(0, 0),
+        );
+        const done = new UIButton(this, { x: x + cardW - 116, y: y + 166, w: 192, h: 48, icon: 'icon_check', label: 'Готово', color: 'gold', fontSize: 19, radius: 24, onClick: () => undefined });
+        done.setEnabled(false);
+        c.add(done);
+      } else {
+        const next = z.levels[lvl];
+        const chk = this.store.canRenovate(z.id);
+        c.add(addText(this, x + 24, y + 92, `Следующий шаг: ${next.name}`, 18, COLORS.brown).setOrigin(0, 0.5));
+        c.add(addText(this, x + 24, y + 116, next.desc, 15, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 240 }, lineSpacing: 1 }).setOrigin(0, 0));
+        let label = String(next.cost);
+        let icon = 'icon_coin';
+        let color: 'mint' | 'cream' = chk.ok ? 'mint' : 'cream';
+        if (chk.reason === 'level') {
+          label = `С ${z.reqLevel} ур.`;
+          icon = '';
+          color = 'cream';
+        }
+        const btn = new UIButton(this, {
+          x: x + cardW - 114,
+          y: y + 150,
+          w: 196,
+          h: 52,
+          icon: icon || undefined,
+          label,
+          color,
+          fontSize: 21,
+          radius: 26,
+          onClick: () => this.doRenovation(z.id),
+        });
+        if (!chk.ok) btn.setEnabled(false);
+        c.add(btn);
+      }
+    });
+  }
+
+  private buildRenoStylesTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    const cardW = 320;
+    const cardH = 420;
+    STYLES.forEach((s, i) => {
+      const x = -500 + i * 340;
+      const y = -186;
+      addCard(c, this, x, y, cardW, cardH, { fill: 0xffffff, fillAlpha: 0.85 });
+      // образец палитры
+      const g = this.add.graphics();
+      const c0 = Phaser.Display.Color.HexStringToColor(s.swatch[0]).color;
+      const c1 = Phaser.Display.Color.HexStringToColor(s.swatch[1]).color;
+      const c2 = Phaser.Display.Color.HexStringToColor(s.swatch[2]).color;
+      g.fillStyle(c0, 1);
+      g.fillRoundedRect(x + 22, y + 22, cardW - 44, 108, 18);
+      g.fillStyle(c1, 1);
+      for (let k = 0; k < 5; k++) g.fillCircle(x + 52 + k * 54, y + 62, 9);
+      g.lineStyle(3, 0xf0d5c6, 1);
+      g.strokeRoundedRect(x + 22, y + 22, cardW - 44, 108, 18);
+      g.fillStyle(c2, 1);
+      g.fillRoundedRect(x + 22, y + 140, (cardW - 44) * 0.56, 22, 11);
+      g.fillStyle(c1, 1);
+      g.fillRoundedRect(x + 22 + (cardW - 44) * 0.56 + 12, y + 140, (cardW - 44) * 0.44 - 12, 22, 11);
+      c.add(g);
+      c.add(addText(this, x + cardW / 2, y + 192, s.name, 23, COLORS.brown).setOrigin(0.5));
+      c.add(
+        addText(this, x + cardW / 2, y + 238, s.desc, 15, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 44 }, lineSpacing: 2 }).setOrigin(0.5, 0),
+      );
+      const owned = d.stylesOwned.includes(s.id);
+      const active = d.style === s.id;
+      if (active) {
+        const btn = new UIButton(this, { x: x + cardW / 2, y: y + cardH - 44, w: 240, h: 50, icon: 'icon_check', label: 'Выбран', color: 'gold', fontSize: 20, radius: 25, onClick: () => undefined });
+        btn.setEnabled(false);
+        c.add(btn);
+      } else if (owned) {
+        c.add(new UIButton(this, { x: x + cardW / 2, y: y + cardH - 44, w: 240, h: 50, label: 'Выбрать', color: 'mint', fontSize: 20, radius: 25, onClick: () => this.doStyleSelect(s.id) }));
+      } else {
+        const chk = this.store.canBuyStyle(s.id);
+        let label = String(s.cost);
+        let icon: string | undefined = 'icon_coin';
+        if (chk.reason === 'level') {
+          label = `С ${s.reqLevel} ур.`;
+          icon = undefined;
+        }
+        const btn = new UIButton(this, {
+          x: x + cardW / 2,
+          y: y + cardH - 44,
+          w: 240,
+          h: 50,
+          icon,
+          label,
+          color: chk.ok ? 'mint' : 'cream',
+          fontSize: 20,
+          radius: 25,
+          onClick: () => this.doStyleBuy(s.id),
+        });
+        if (!chk.ok) btn.setEnabled(false);
+        c.add(btn);
+      }
+    });
+  }
+
+  private buildRenoCollectionTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    const cardW = 250;
+    const cardH = 190;
+    TROPHIES.forEach((t, i) => {
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      const x = -522 + col * 262;
+      const y = -194 + row * 206;
+      const got = d.collection.includes(t.id);
+      addCard(c, this, x, y, cardW, cardH, { fill: got ? 0xfff8e6 : 0xffffff, fillAlpha: 0.86 });
+      c.add(this.add.image(x + cardW / 2, y + 40, got ? 'icon_trophy' : 'icon_lock').setDisplaySize(44, 44).setAlpha(got ? 1 : 0.45));
+      c.add(addText(this, x + cardW / 2, y + 68, t.name, 17, got ? '#B0791E' : COLORS.brown, { align: 'center', wordWrap: { width: cardW - 24 } }).setOrigin(0.5, 0));
+      c.add(
+        addText(this, x + cardW / 2, y + 98, t.desc, 13, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 28 }, lineSpacing: 1 }).setOrigin(0.5, 0),
+      );
+      const p = t.progress(d);
+      const ratio = Math.min(1, p.value / p.target);
+      const bg = this.add.graphics();
+      bg.fillStyle(0xf3dcd2, 1);
+      bg.fillRoundedRect(x + 24, y + cardH - 48, cardW - 48, 14, 7);
+      if (ratio > 0.01) {
+        bg.fillStyle(got ? 0xffc24a : 0xf27fa2, 1);
+        bg.fillRoundedRect(x + 24, y + cardH - 48, Math.max(14, (cardW - 48) * ratio), 14, 7);
+      }
+      c.add(bg);
+      c.add(addText(this, x + cardW / 2, y + cardH - 22, got ? `Получено · +${t.reward} монет` : `${Math.min(p.value, p.target)} / ${p.target}`, 14, got ? '#3E9F7C' : COLORS.brownSoft).setOrigin(0.5));
+    });
+  }
+
+  private buildRenoSocialTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    const visited = this.store.guestsVisitedToday();
+    const leftX = -520;
+    const colW = 500;
+    // ---------- гости ----------
+    c.add(addText(this, leftX, -186, `Гости салона · день ${d.day}`, 21, COLORS.brown).setOrigin(0, 0.5));
+    c.add(addText(this, leftX + colW, -186, `Визиты: ${visited.length} / ${GUESTS_PER_DAY}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    const guests = guestsForDay(d.day);
+    guests.forEach((g, i) => {
+      const y = -158 + i * 98;
+      addCard(c, this, leftX, y, colW, 90, { fill: 0xffffff, fillAlpha: 0.82 });
+      this.drawAvatar(c, leftX + 46, y + 45, 27, g.color, g.accent, g.name.charAt(0));
+      c.add(addText(this, leftX + 86, y + 20, g.name, 19, COLORS.brown).setOrigin(0, 0.5));
+      c.add(addText(this, leftX + 86, y + 42, `${g.salon} · питомец ${g.pet}`, 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+      c.add(addText(this, leftX + 86, y + 66, g.note, 13, '#9A7C6A', { fontStyle: 'normal', wordWrap: { width: colW - 250 } }).setOrigin(0, 0.5));
+      const wasVisited = visited.includes(g.id);
+      const limit = visited.length >= GUESTS_PER_DAY && !wasVisited;
+      const btn = new UIButton(this, {
+        x: leftX + colW - 86,
+        y: y + 45,
+        w: 140,
+        h: 44,
+        icon: wasVisited || limit ? undefined : 'icon_coin',
+        label: wasVisited ? 'В гостях' : limit ? 'На сегодня всё' : `+${g.gift}`,
+        color: wasVisited || limit ? 'cream' : 'mint',
+        fontSize: wasVisited || limit ? 15 : 20,
+        radius: 22,
+        onClick: () => this.doVisitGuest(g),
+      });
+      if (wasVisited || limit) btn.setEnabled(false);
+      c.add(btn);
+    });
+
+    // ---------- таблица лидеров ----------
+    const rx = 16;
+    const rw = 500;
+    c.add(addText(this, rx, -186, 'Таблица лидеров недели', 21, COLORS.brown).setOrigin(0, 0.5));
+    c.add(addText(this, rx + rw, -186, 'счёт — лучшая выручка за день', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    const rows = buildLeaderboard(d.day, d.stats.bestDayCoins, d.level);
+    rows.forEach((r, i) => {
+      const y = -154 + i * 44;
+      addCard(c, this, rx, y, rw, 40, {
+        fill: r.me ? 0xfff3d0 : 0xffffff,
+        fillAlpha: r.me ? 0.95 : 0.8,
+        border: r.me ? 0xf0c060 : 0xf0d5c6,
+        radius: 14,
+      });
+      c.add(addText(this, rx + 24, y + 20, String(i + 1), 18, i === 0 ? '#D9982E' : COLORS.brownSoft).setOrigin(0.5));
+      this.drawAvatar(c, rx + 58, y + 20, 14, r.color, r.accent, r.name.charAt(0));
+      c.add(addText(this, rx + 82, y + 12, r.me ? 'Вы' : r.name, 16, COLORS.brown).setOrigin(0, 0.5));
+      c.add(addText(this, rx + 82, y + 29, r.salon, 12, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+      c.add(this.add.image(rx + rw - 74, y + 20, 'icon_coin').setDisplaySize(20, 20));
+      c.add(addText(this, rx + rw - 18, y + 20, String(r.score), 18, r.me ? '#B0791E' : '#7A5220').setOrigin(1, 0.5));
+    });
+  }
+
+  private doRenovation(zone: ZoneId): void {
+    if (!this.store.buyRenovation(zone)) {
+      audio.play('error');
+      return;
+    }
+    audio.play('upgrade');
+    const fresh = this.store.ensureCollection();
+    if (fresh.length) {
+      this.renoFresh.push(...fresh);
+      audio.play('quest');
+    }
+    this.renoMsg = '';
+    void this.refreshBg(this.theme, false);
+    this.refreshTopBar();
+    this.refreshHudBadges();
+    this.buildRenoTab();
+  }
+
+  private doStyleBuy(id: StyleId): void {
+    if (!this.store.buyStyle(id)) {
+      audio.play('error');
+      return;
+    }
+    audio.play('upgrade');
+    const fresh = this.store.ensureCollection();
+    if (fresh.length) this.renoFresh.push(...fresh);
+    this.renoMsg = `Стиль «${STYLES.find((s) => s.id === id)?.name ?? ''}» выбран!`;
+    void this.refreshBg(this.theme, false);
+    this.refreshTopBar();
+    this.refreshHudBadges();
+    this.buildRenoTab();
+  }
+
+  private doStyleSelect(id: StyleId): void {
+    if (!this.store.setStyle(id)) return;
+    audio.play('click');
+    this.renoMsg = `Стиль «${STYLES.find((s) => s.id === id)?.name ?? ''}» выбран!`;
+    void this.refreshBg(this.theme, false);
+    this.refreshTopBar();
+    this.buildRenoTab();
+  }
+
+  private doVisitGuest(g: GuestDef): void {
+    if (!this.store.visitGuest(g.id, g.gift)) {
+      audio.play('error');
+      return;
+    }
+    audio.play('coin');
+    this.renoMsg = `Вы навестили ${g.name}: подарок +${g.gift} монет!`;
+    const fresh = this.store.ensureCollection();
+    if (fresh.length) this.renoFresh.push(...fresh);
+    this.refreshTopBar();
+    this.refreshHudBadges();
+    this.buildRenoTab();
   }
 
   /* ======================================================================
