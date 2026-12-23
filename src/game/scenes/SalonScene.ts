@@ -1519,7 +1519,8 @@ export class SalonScene extends Phaser.Scene {
     this.fx.sparkles(STAGE_X, 360, 10);
     this.fx.pulse(STAGE_X, 380, 0xffd35c, 60, 2.2);
     audio.play('stage');
-    this.fx.floatText(STAGE_X, 286, label, '#FFFFFF', 34);
+    // подпись всплывает над головой питомца, а не поверх мордочки
+    this.fx.floatText(STAGE_X, Math.min(286, this.pet.y - 346), label, '#FFFFFF', 34);
     this.pet.hop(20, 240);
     // фиксируем итог этапа
     if (c.stage === 'cut') c.fur = 0;
@@ -1910,7 +1911,8 @@ export class SalonScene extends Phaser.Scene {
     this.pet.setOverlays({ dirt: 1, wet: 0, foam: 0 }, false);
     this.setStage('cut');
     audio.play('stage');
-    this.fx.floatText(STAGE_X, 268, 'За работу!', '#FFFFFF', 34);
+    // питомец за это время доезжает до столика — подпись появляется над головой
+    this.time.delayedCall(340, () => this.fx.floatText(STAGE_X, 132, 'За работу!', '#FFFFFF', 34));
   }
 
   /* ======================================================================

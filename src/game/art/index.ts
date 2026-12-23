@@ -28,6 +28,8 @@ export const EXPRESSIONS: Expression[] = ['happy', 'normal', 'worried', 'scared'
 export const FUR_STATES: FurState[] = ['shaggy', 'trimmed'];
 
 export const petKey = (id: PetId, fur: FurState, expr: Expression): string => `pet_${id}_${fur}_${expr}`;
+/** Кадр моргания (закрытые глаза, спокойная мордочка). */
+export const petBlinkKey = (id: PetId, fur: FurState): string => `pet_${id}_${fur}_blink`;
 export const avatarKey = (id: PetId): string => `avatar_${id}`;
 
 /** Дизайновый размер питомца (мировые единицы), к которому нормализуются текстуры. */
@@ -83,14 +85,17 @@ export function buildBaseTextureDefs(): SvgDef[] {
   return defs;
 }
 
-/** Все ключи текстур одного питомца (2 состояния шерсти × 4 эмоции). */
+/** Все ключи текстур одного питомца (2 состояния шерсти × (4 эмоции + моргание)). */
 export function petKeysFor(id: PetId): string[] {
   const keys: string[] = [];
-  for (const fur of FUR_STATES) for (const expr of EXPRESSIONS) keys.push(petKey(id, fur, expr));
+  for (const fur of FUR_STATES) {
+    for (const expr of EXPRESSIONS) keys.push(petKey(id, fur, expr));
+    keys.push(petBlinkKey(id, fur));
+  }
   return keys;
 }
 
-/** Лениво генерирует 8 текстур питомца (≈ 13 МБ) — вызывается при приходе клиента/для меню. */
+/** Лениво генерирует 10 текстур питомца — вызывается при приходе клиента/для меню. */
 export async function ensurePetTextures(scene: Phaser.Scene, id: PetId): Promise<void> {
   const jobs: Array<Promise<void>> = [];
   for (const fur of FUR_STATES) {
@@ -99,6 +104,11 @@ export async function ensurePetTextures(scene: Phaser.Scene, id: PetId): Promise
       if (scene.textures.exists(key)) continue;
       const def = hires({ key, svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25);
       jobs.push(addSvgTexture(scene, key, def.svg));
+    }
+    const bKey = petBlinkKey(id, fur);
+    if (!scene.textures.exists(bKey)) {
+      const def = hires({ key: bKey, svg: petSVG(id, fur, 'normal', true), w: 520, h: 520 }, 1.25);
+      jobs.push(addSvgTexture(scene, bKey, def.svg));
     }
   }
   await Promise.all(jobs);

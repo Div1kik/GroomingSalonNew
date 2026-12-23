@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { petKey, PET_DESIGN_SIZE } from '../art';
+import { petKey, petBlinkKey, PET_DESIGN_SIZE } from '../art';
 import type { PetId, Expression, FurState } from '../types';
 
 export const PET_SCALE = 0.62;
@@ -26,7 +26,10 @@ export class PetActor {
   private happyFlash = 0;
   private shiverTween: Phaser.Tweens.Tween | null = null;
   private idleTween: Phaser.Tweens.Tween;
+  private swayTween: Phaser.Tweens.Tween;
   private visibleY = 0;
+  private blinkTimer = 1.6 + Math.random() * 2.4;
+  private blinkT = 0;
 
   constructor(
     private scene: Phaser.Scene,
@@ -61,6 +64,15 @@ export class PetActor {
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
+    // едва заметное покачивание — питомец «живой», а не статуя
+    this.swayTween = scene.tweens.add({
+      targets: this.inner,
+      rotation: { from: -0.016, to: 0.016 },
+      duration: 1900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
   }
 
   get x(): number {
@@ -85,6 +97,8 @@ export class PetActor {
     this.fur = 'shaggy';
     this.expr = 'normal';
     this.happyFlash = 0;
+    this.blinkT = 0;
+    this.blinkTimer = 1.6 + Math.random() * 2.4;
     this.stopShiver();
     this.setSpriteTexture(petKey(petId, this.fur, this.expr));
     this.dirtImg.setAlpha(1);
@@ -134,6 +148,23 @@ export class PetActor {
         }
       }
     }
+    // моргание: короткий кадр с закрытыми глазами в спокойном состоянии
+    if (this.blinkT > 0) {
+      this.blinkT -= dt;
+      if (this.blinkT <= 0) {
+        this.blinkT = 0;
+        this.refreshTexture();
+      }
+    } else {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0) {
+        this.blinkTimer = 2.2 + Math.random() * 3.2;
+        if (this.expr === 'normal' && this.happyFlash <= 0 && this.scene.textures.exists(petBlinkKey(this.petId, this.fur))) {
+          this.blinkT = 0.13;
+          this.refreshTexture();
+        }
+      }
+    }
   }
 
   setOverlays(o: Overlays, animate = true): void {
@@ -151,6 +182,13 @@ export class PetActor {
   }
 
   private refreshTexture(): void {
+    if (this.blinkT > 0 && this.happyFlash <= 0 && this.expr === 'normal') {
+      const bKey = petBlinkKey(this.petId, this.fur);
+      if (this.scene.textures.exists(bKey)) {
+        this.setSpriteTexture(bKey);
+        return;
+      }
+    }
     this.setSpriteTexture(petKey(this.petId, this.fur, this.currentExpression));
   }
 
@@ -235,6 +273,7 @@ export class PetActor {
   destroy(): void {
     this.stopShiver();
     this.idleTween.stop();
+    this.swayTween.stop();
     this.root.destroy();
   }
 }
