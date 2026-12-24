@@ -176,6 +176,8 @@ export interface Snapshot {
   modalOpen: boolean;
   /** Открыта ли немодальная карточка заказа (этап intro). */
   clientCardOpen: boolean;
+  /** Карточка заказа свёрнута к правому краю (осталась только стрелочка). */
+  clientCardCollapsed: boolean;
   /** Маршрут текущего клиента и индекс текущего этапа. */
   route: StageId[];
   routeIdx: number;

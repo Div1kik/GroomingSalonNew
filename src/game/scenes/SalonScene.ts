@@ -287,6 +287,10 @@ export class SalonScene extends Phaser.Scene {
   /* --- немодальная карточка заказа --- */
   private clientCard!: Phaser.GameObjects.Container;
   private clientCardOpen = false;
+  /** Карточка заказа свёрнута к правому краю экрана (осталась только стрелочка). */
+  private clientCardCollapsed = false;
+  private clientCardTab!: Phaser.GameObjects.Container;
+  private clientCardTabArrow!: Phaser.GameObjects.Image;
 
   /* --- состояние смены --- */
   private schedule: Slot[] = [];
@@ -399,6 +403,7 @@ export class SalonScene extends Phaser.Scene {
     this.bgToken = 0;
     this.loadedPetId = null;
     this.clientCardOpen = false;
+    this.clientCardCollapsed = false;
     this.compact = viewport.layout.compact;
     this.uiScale = viewport.uiScale;
     this.clipStageDots = [];
@@ -964,6 +969,10 @@ export class SalonScene extends Phaser.Scene {
     const clipLift = this.compact ? 108 : 0;
     this.clipRoot.setPosition(l.left + 16 + (CLIP_W / 2) * s, l.bottom - 10 - (CLIP_H / 2) * s - clipLift);
     this.clipRoot.setScale(s);
+    // язычок карточки заказа держится у правого края (свёрнуто) или у края самой карточки (раскрыто)
+    if (this.clientCardTab) {
+      this.clientCardTab.setPosition(this.clientCardCollapsed ? this.clientCardCollapsedTabX() : this.clientCardExpandedTabX(), 360);
+    }
     this.promptRoot.setPosition(640, l.bottom - 8);
     this.promptRoot.setScale(s);
     // кнопки «свободной минутки» — над полосой подсказки
@@ -1128,9 +1137,13 @@ export class SalonScene extends Phaser.Scene {
     this.clipRoot.on('pointerup', () => {
       const c = this.current;
       if (!c || this.modal.isOpen) return;
-      if (c.stage === 'intro' && !this.clientCardOpen) {
-        audio.play('click');
-        this.openClientCard();
+      if (c.stage === 'intro') {
+        if (!this.clientCardOpen) {
+          audio.play('click');
+          this.openClientCard();
+        } else if (this.clientCardCollapsed) {
+          this.expandClientCard();
+        }
       }
     });
   }
@@ -1372,7 +1385,11 @@ export class SalonScene extends Phaser.Scene {
     }
     if (c.stage === 'intro') {
       this.setPrompt(
-        this.clientCardOpen ? 'Нажми «Начать уход» или закрой окно' : 'Нажми на карточку клиента слева',
+        this.clientCardCollapsed
+          ? 'Свёрнуто — нажми на стрелку справа'
+          : this.clientCardOpen
+            ? 'Нажми «Начать уход» или закрой окно'
+            : 'Нажми на карточку клиента слева',
         0,
         'icon_paw',
         0xf59bb0,
@@ -1419,6 +1436,104 @@ export class SalonScene extends Phaser.Scene {
     this.clientCard.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
       ev.stopPropagation();
     });
+
+    // «язычок»-стрелочка сбоку: сворачивает окно заказа к правому краю и возвращает обратно
+    const tab = this.add.container(this.clientCardExpandedTabX(), 360).setDepth(2001).setVisible(false);
+    const tg = this.add.graphics();
+    drawPanel(tg, -22, -46, 44, 92, {
+      radius: 22,
+      fill: 0xfff8f2,
+      border: 0xf3b8cb,
+      strokeWidth: 2.5,
+      shadow: true,
+      shadowAlpha: 0.2,
+      highlight: false,
+    });
+    tab.add(tg);
+    this.clientCardTabArrow = this.add.image(0, 0, 'icon_arrow').setDisplaySize(22, 22).setTint(0xd95f86);
+    tab.add(this.clientCardTabArrow);
+    tab.setSize(44, 92);
+    tab.setInteractive(new Phaser.Geom.Rectangle(0, 0, 44, 92), Phaser.Geom.Rectangle.Contains);
+    tab.input!.cursor = 'pointer';
+    tab.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+    });
+    tab.on('pointerup', () => this.toggleClientCard());
+    tab.on('pointerover', () => {
+      if (this.clientCardOpen) this.tweens.add({ targets: tab, scale: 1.08, duration: 110 });
+    });
+    tab.on('pointerout', () => {
+      this.tweens.add({ targets: tab, scale: 1, duration: 110 });
+    });
+    this.clientCardTab = tab;
+  }
+
+  /** X язычка, когда окно заказа раскрыто: вплотную к правому краю карточки (640 + 340 + 22). */
+  private clientCardExpandedTabX(): number {
+    return 1002;
+  }
+
+  /** X язычка, когда окно свёрнуто: у правого края видимой области. */
+  private clientCardCollapsedTabX(): number {
+    return viewport.layout.right - 26;
+  }
+
+  /** Стрелка показывает, куда «уедет» окно: вправо (свернуть) или влево (развернуть). */
+  private refreshClientCardTab(): void {
+    this.clientCardTabArrow.setFlipX(this.clientCardCollapsed);
+  }
+
+  private toggleClientCard(): void {
+    if (!this.clientCardOpen) return;
+    if (this.clientCardCollapsed) this.expandClientCard();
+    else this.collapseClientCard();
+  }
+
+  /** Свернуть окно заказа вбок: остаётся только аккуратная стрелочка у края экрана. */
+  private collapseClientCard(): void {
+    if (!this.clientCardOpen || this.clientCardCollapsed) return;
+    this.clientCardCollapsed = true;
+    audio.play('click');
+    this.tweens.killTweensOf(this.clientCard);
+    this.tweens.killTweensOf(this.clientCardTab);
+    this.tweens.add({
+      targets: this.clientCard,
+      x: viewport.layout.right + 370,
+      duration: 220,
+      ease: 'Cubic.easeIn',
+      onComplete: () => {
+        if (this.clientCardCollapsed) this.clientCard.setVisible(false);
+      },
+    });
+    this.tweens.add({
+      targets: this.clientCardTab,
+      x: this.clientCardCollapsedTabX(),
+      scale: 1,
+      duration: 220,
+      ease: 'Cubic.easeOut',
+    });
+    this.refreshClientCardTab();
+    if (this.current) this.setPromptFor(this.current);
+  }
+
+  /** Развернуть свёрнутое окно заказа обратно в центр. */
+  private expandClientCard(): void {
+    if (!this.clientCardOpen || !this.clientCardCollapsed) return;
+    this.clientCardCollapsed = false;
+    audio.play('click');
+    this.tweens.killTweensOf(this.clientCard);
+    this.tweens.killTweensOf(this.clientCardTab);
+    this.clientCard.setVisible(true).setAlpha(1).setScale(1).setPosition(viewport.layout.right + 370, 360);
+    this.tweens.add({ targets: this.clientCard, x: 640, duration: 260, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: this.clientCardTab,
+      x: this.clientCardExpandedTabX(),
+      scale: 1,
+      duration: 240,
+      ease: 'Cubic.easeOut',
+    });
+    this.refreshClientCardTab();
+    if (this.current) this.setPromptFor(this.current);
   }
 
   /** Отрисовывает содержимое карточки заказа для текущего клиента на этапе intro. */
@@ -1556,8 +1671,13 @@ export class SalonScene extends Phaser.Scene {
     if (!c || c.stage !== 'intro' || this.modal.isOpen) return;
     this.renderClientCard(c.def, c.route);
     this.clientCardOpen = true;
-    this.clientCard.setVisible(true).setScale(0.86).setAlpha(0);
+    this.clientCardCollapsed = false;
+    this.tweens.killTweensOf(this.clientCard);
+    this.tweens.killTweensOf(this.clientCardTab);
+    this.clientCard.setPosition(640, 360).setVisible(true).setScale(0.86).setAlpha(0);
     this.tweens.add({ targets: this.clientCard, scale: 1, alpha: 1, duration: 240, ease: 'Back.easeOut' });
+    this.clientCardTab.setPosition(this.clientCardExpandedTabX(), 360).setScale(1).setAlpha(1).setVisible(true);
+    this.refreshClientCardTab();
     audio.play('open');
     this.setPromptFor(c);
   }
@@ -1566,7 +1686,12 @@ export class SalonScene extends Phaser.Scene {
   private closeClientCard(): void {
     if (!this.clientCardOpen) return;
     this.clientCardOpen = false;
+    this.clientCardCollapsed = false;
     audio.play('close');
+    this.tweens.killTweensOf(this.clientCardTab);
+    this.clientCardTab.setVisible(false).setScale(1);
+    this.tweens.killTweensOf(this.clientCard);
+    this.clientCard.setVisible(true).setAlpha(1).setScale(1).setPosition(640, 360);
     this.tweens.add({
       targets: this.clientCard,
       scale: 0.9,
@@ -1582,8 +1707,12 @@ export class SalonScene extends Phaser.Scene {
 
   private hideClientCardNow(): void {
     this.clientCardOpen = false;
+    this.clientCardCollapsed = false;
     this.tweens.killTweensOf(this.clientCard);
-    this.clientCard.setVisible(false);
+    this.clientCard.setVisible(false).setAlpha(1).setScale(1).setPosition(640, 360);
+    this.tweens.killTweensOf(this.clientCardTab);
+    this.clientCardTab?.setVisible(false).setScale(1);
+    this.refreshClientCardTab();
   }
 
   /* ======================================================================
@@ -1670,7 +1799,7 @@ export class SalonScene extends Phaser.Scene {
     this.setPromptFor(c);
     this.drawCalm(c.calm);
     this.updateHints(c, time);
-    const pulse = c.stage === 'intro' && !this.clientCardOpen ? 1 + Math.sin(time / 190) * 0.022 : 1;
+    const pulse = c.stage === 'intro' && (!this.clientCardOpen || this.clientCardCollapsed) ? 1 + Math.sin(time / 190) * 0.022 : 1;
     this.clipRoot.setScale(this.uiScale * pulse);
   }
 
@@ -2311,8 +2440,8 @@ export class SalonScene extends Phaser.Scene {
 
   private updateHints(c: ClientRuntime, time: number): void {
     if (c.stage === 'intro') {
-      // окно заказа закрыто — подсказываем нажать на карточку клиента слева
-      if (!this.clientCardOpen) {
+      // окно заказа закрыто или свёрнуто — подсказываем нажать на карточку клиента слева
+      if (!this.clientCardOpen || this.clientCardCollapsed) {
         const l = viewport.layout;
         this.hintHand.setVisible(true);
         this.hintHand.setTexture('hand_hint').setDisplaySize(80, 80);
@@ -4188,7 +4317,8 @@ export class SalonScene extends Phaser.Scene {
       name: 'decor',
       w,
       h,
-      dismissible: true,
+      // окно обустройства не закрывается случайным касанием: только крестик или Esc
+      dismissible: false,
       onClose: () => {
         this.decorContent = null;
         this.decorNote = null;
@@ -5286,6 +5416,7 @@ export class SalonScene extends Phaser.Scene {
       queueLeft: Math.max(0, this.schedule.length - this.slotIndex),
       modalOpen: this.modal.isOpen,
       clientCardOpen: this.clientCardOpen,
+      clientCardCollapsed: this.clientCardCollapsed,
       route: c ? [...c.route] : [],
       routeIdx: c ? c.routeIdx : 0,
       stepProgress: c ? this.stepProgress(c) : 0,

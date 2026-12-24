@@ -227,6 +227,35 @@ async function main() {
   await sleep(350);
   await shot('02-intro-luna.png');
 
+  // v1.7: карточка заказа сворачивается вбок стрелочкой сбоку и разворачивается обратно
+  await clickW(1002, 360); // стрелочка-язычок на правом краю карточки
+  s = await waitFor((x) => x.clientCardCollapsed === true, 3000);
+  await sleep(450);
+  const colState = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const right = sc.cameras.main.worldView.right;
+    return { collapsed: sc.clientCardCollapsed, cardVisible: sc.clientCard.visible, cardX: Math.round(sc.clientCard.x), tabX: sc.clientCardTab.x, right: Math.round(right), flip: sc.clientCardTabArrow.flipX };
+  });
+  check(
+    'Карточка заказа сворачивается стрелочкой вбок: остаётся только язычок у правого края',
+    colState.collapsed === true && colState.cardVisible === false && colState.cardX > colState.right + 300 && Math.abs(colState.tabX - (colState.right - 26)) < 2 && colState.flip === true,
+    JSON.stringify(colState),
+  );
+  await shot('02c-intro-collapsed.png');
+  await clickW(colState.tabX, 360); // язычок у края экрана — вернуть карточку
+  s = await waitFor((x) => x.clientCardCollapsed === false, 3000);
+  await sleep(500);
+  const expState = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { collapsed: sc.clientCardCollapsed, visible: sc.clientCard.visible, x: Math.round(sc.clientCard.x), flip: sc.clientCardTabArrow.flipX };
+  });
+  check(
+    'Карточка заказа разворачивается обратно по стрелочке',
+    expState.collapsed === false && expState.visible === true && expState.x === 640 && expState.flip === false,
+    JSON.stringify(expState),
+  );
+  await shot('02d-intro-expanded-again.png');
+
   // окно заказа можно закрыть — игра при этом не останавливается
   const clockBefore = s?.clock ?? 0;
   await page.keyboard.press('Escape');
@@ -837,14 +866,14 @@ async function main() {
   );
   const invShop0 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
   const coinsShop0 = (await snap())?.coins ?? 0;
-  // «Печенье-лапка» — 5-я карточка в верхнем ряду (кнопка покупки — мир 1050, 332), цена 25
+  // «Печенье-лапка» — 5-я карточка в верхнем ряду (кнопка покупки — мир 1050, 332), цена 18
   await clickW(1050, 332);
   await sleep(500);
   const invShop1 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
   const coinsShop1 = (await snap())?.coins ?? 0;
   check(
-    'Покупка в лавке: «Печенье-лапка» за 25 монет появилось в запасе',
-    invShop1.treat_biscuit === (invShop0.treat_biscuit ?? 0) + 1 && coinsShop1 === coinsShop0 - 25,
+    'Покупка в лавке: «Печенье-лапка» за 18 монет появилось в запасе',
+    invShop1.treat_biscuit === (invShop0.treat_biscuit ?? 0) + 1 && coinsShop1 === coinsShop0 - 18,
     JSON.stringify({ biscuits: `${invShop0.treat_biscuit}→${invShop1.treat_biscuit}`, coins: `${coinsShop0}→${coinsShop1}` }),
   );
   await shot('33b-reno-items-bought.png');
@@ -927,6 +956,15 @@ async function main() {
   check('Окно «Обустройство салона» открывается (вкладка «Мебель»)', s?.modal === 'decor', `modal=${s?.modal}`);
   await sleep(450);
   await shot('35-decor-shop.png');
+  // v1.7: окно «Обустройство» не закрывается случайным касанием
+  await clickW(640, 640); // пустое место панели под карточками
+  await sleep(350);
+  s = await snap();
+  check('Касание по фону окна «Обустройство салона» не закрывает его', s?.modal === 'decor' && s?.modalOpen === true, `modal=${s?.modal}`);
+  await clickW(40, 360); // затемнение за пределами панели
+  await sleep(350);
+  s = await snap();
+  check('Окно «Обустройство салона» не закрывается касанием вне панели (только крестик или Esc)', s?.modal === 'decor', `modal=${s?.modal}`);
   const modalText = () =>
     page.evaluate(() => {
       const out = [];

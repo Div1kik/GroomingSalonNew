@@ -547,6 +547,18 @@ export class ModalHost {
     panel.add(content);
     o.build(content, o.w, o.h);
 
+    // Сама панель перехватывает нажатия: клик по её фону (заголовок, подписи, пустое место)
+    // не должен «проваливаться» на затемнение и закрывать окно. Кнопки-потомки лежат выше
+    // панели в порядке отрисовки и получают ввод первыми, поэтому их это не задевает.
+    panel.setSize(o.w, o.h);
+    panel.setInteractive(new Phaser.Geom.Rectangle(0, 0, o.w, o.h), Phaser.Geom.Rectangle.Contains);
+    panel.on(
+      'pointerdown',
+      (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+        ev.stopPropagation();
+      },
+    );
+
     panel.setScale(0.82);
     panel.setAlpha(0);
     this.root.add(panel);
