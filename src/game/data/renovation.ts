@@ -170,6 +170,9 @@ export const TROPHIES: TrophyDef[] = [
   { id: 'level5', name: 'Звезда района', desc: 'Достичь 5 уровня салона', reward: 80, progress: (d) => ({ value: d.level, target: 5 }) },
   { id: 'care_master', name: 'Мастер ухода', desc: 'Выполнить 15 процедур ухода (глазки, коготки, ножницы, средства)', reward: 50, progress: (d) => ({ value: d.stats.careSteps, target: 15 }) },
   { id: 'exotic_master', name: 'Эксклюзивный мастер', desc: 'Обслужить 3 эксклюзивных клиентов на 3★ без паник', reward: 120, progress: (d) => ({ value: d.stats.exoticPerfect, target: 3 }) },
+  { id: 'meet10', name: 'Новые знакомые', desc: 'Познакомиться с 10 разными клиентами', reward: 60, progress: (d) => ({ value: d.metClients.length, target: 10 }) },
+  { id: 'meet25', name: 'Душа компании', desc: 'Познакомиться с 25 клиентами', reward: 100, progress: (d) => ({ value: d.metClients.length, target: 25 }) },
+  { id: 'meet50', name: 'Легенда района', desc: 'Познакомиться с 50 клиентами', reward: 160, progress: (d) => ({ value: d.metClients.length, target: 50 }) },
 ];
 
 export const TROPHY_BY_ID: Record<string, TrophyDef> = Object.fromEntries(TROPHIES.map((t) => [t.id, t]));

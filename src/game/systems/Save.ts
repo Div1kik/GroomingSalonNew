@@ -59,6 +59,8 @@ export interface SaveData {
   social: SocialSave;
   /** Время последней активности (мс) — от него считается пассивный доход помощников. */
   lastSeen: number;
+  /** Книга знакомств: id уникальных клиентов, которых уже обслуживали. */
+  metClients: string[];
   /** Ежедневный подарок: дата последнего получения (YYYY-MM-DD) и серия дней. */
   dailyGift: { lastKey: string; streak: number };
   /** Лимиты рекламных наград (сброс каждый игровой день) и межстраничной рекламы. */
@@ -124,6 +126,7 @@ export function createDefaultSave(muted = false): SaveData {
     collection: [],
     social: { visitDay: 0, visited: [] },
     lastSeen: 0,
+    metClients: [],
     dailyGift: { lastKey: '', streak: 0 },
     ads: { day: 0, extraCoinsUsed: 0, dayBonusDay: 0, lastInterstitialDay: 0 },
     reputation: 3,
@@ -187,6 +190,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     collection: [],
     social: { visitDay: 0, visited: [] },
     lastSeen: Math.max(0, num(r.lastSeen, 0)),
+    metClients: Array.isArray(r.metClients) ? r.metClients.filter((x): x is string => typeof x === 'string').slice(-400) : [],
     dailyGift: {
       lastKey: typeof (r.dailyGift as SaveData['dailyGift'] | undefined)?.lastKey === 'string' ? String((r.dailyGift as SaveData['dailyGift']).lastKey) : '',
       streak: Math.max(0, Math.round(num((r.dailyGift as SaveData['dailyGift'] | undefined)?.streak, 0))),
@@ -557,6 +561,22 @@ export class GameStore {
     if (s.visited.includes(id) || s.visited.length >= GUESTS_PER_DAY) return false;
     s.visited.push(id);
     this.addCoins(gift);
+    this.requestSave();
+    return true;
+  }
+
+  /* ------------------------- Книга знакомств ------------------------- */
+
+  /** Встречался ли клиент раньше. */
+  hasMetClient(id: string): boolean {
+    return this.data.metClients.includes(id);
+  }
+
+  /** Записать нового знакомого; возвращает true, если он действительно новый. */
+  meetClient(id: string): boolean {
+    if (this.data.metClients.includes(id)) return false;
+    this.data.metClients.push(id);
+    if (this.data.metClients.length > 400) this.data.metClients.splice(0, this.data.metClients.length - 400);
     this.requestSave();
     return true;
   }

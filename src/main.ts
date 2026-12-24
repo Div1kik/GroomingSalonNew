@@ -15,6 +15,9 @@ import { MenuScene } from './game/scenes/MenuScene';
 import { SalonScene } from './game/scenes/SalonScene';
 import { initPlatform, PlatformHooks, type PlatformInfo } from './game/systems/Storage';
 import { GameStore } from './game/systems/Save';
+import { getPetDef } from './game/data/pets';
+import { generatePetDef } from './game/data/generator';
+import type { PetDef } from './game/types';
 import { audio } from './game/systems/AudioEngine';
 import { viewport, snapLayoutOnCanvas, type Layout } from './game/systems/Viewport';
 
@@ -26,6 +29,10 @@ export interface GSDebug {
   errors: string[];
   viewport: typeof viewport;
   audio: typeof audio;
+  /** Клиент по id (фиксированный или сгенерированный). */
+  petDef: (id: string) => PetDef | undefined;
+  /** Сгенерировать клиента по сиду (для тестов). */
+  generatePet: (seed: number, exotic?: boolean) => PetDef;
 }
 
 declare global {
@@ -49,7 +56,7 @@ async function start(): Promise<void> {
   // сброс дневной статистики при каждом запуске/перезагрузке страницы
   store.prepareDay();
 
-  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, errors: [], viewport, audio };
+  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, errors: [], viewport, audio, petDef: getPetDef, generatePet: generatePetDef };
   window.__GS_DEBUG__ = debug;
   window.addEventListener('error', (e) => {
     debug.errors.push(String(e.message));

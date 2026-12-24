@@ -1,18 +1,38 @@
 /** Общие типы игры «Груминг-салон «Лапки и бантики»». */
 
-export type PetId =
-  | 'luna'
-  | 'barsik'
-  | 'mia'
-  | 'archi'
-  | 'iriska'
-  | 'bublik'
-  | 'grom'
-  | 'raccoon'
-  | 'lizard'
-  | 'guinea';
+export type PetId = string;
 
 export type PetKind = 'cat' | 'dog';
+
+/** Архетип рисования питомца (обычные породы и экзотика). */
+export type PetArchetype =
+  | 'cat'
+  | 'catFluffy'
+  | 'dogCorgi'
+  | 'dogPoodle'
+  | 'dogBulldog'
+  | 'dogSpitz'
+  | 'raccoon'
+  | 'lizard'
+  | 'guinea'
+  | 'rabbit'
+  | 'hedgehog';
+
+export type CoatPattern = 'plain' | 'stripes' | 'socks' | 'tuxedo' | 'patches' | 'points';
+
+/** Палитра и узор окраса для генерируемых клиентов. */
+export interface PetCoat {
+  fur: [string, string, string];
+  belly: [string, string];
+  pom: [string, string];
+  iris: [string, string];
+  collar: [string, string];
+  accent?: [string, string];
+  stripe?: [string, string];
+  pattern?: CoatPattern;
+  /** Словесное описание окраса («рыжий полосатый»). */
+  desc?: string;
+}
 
 /** Особенности характера питомца, влияющие на геймплей. */
 export type TriggerId = 'dryer_fear' | 'water_dislike' | 'impatient' | 'love_petting' | 'water_lover' | 'heat_lover';
@@ -68,6 +88,9 @@ export interface PetDef {
   longHair: boolean;
   /** Уходовое средство, которое наносим после мытья. */
   careProduct: string;
+  /** Архетип арта и окрас (для сгенерированных клиентов). */
+  archetype?: PetArchetype;
+  coat?: PetCoat;
   /** Эксклюзивный клиент (экзотический питомец): приходит в мид/лейтгейме и даёт больше наград. */
   exotic?: boolean;
   /** Множитель опыта за отличный визит эксклюзивного клиента. */
@@ -102,6 +125,9 @@ export interface RewardResult {
   exoticBonus?: boolean;
   /** Вес обновления репутации за этот визит. */
   repWeight?: number;
+  /** Первая встреча с клиентом (новый знакомый). */
+  firstMeet?: boolean;
+  clientId?: string;
 }
 
 export interface QuestState {

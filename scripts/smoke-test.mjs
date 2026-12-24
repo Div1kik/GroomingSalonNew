@@ -389,6 +389,12 @@ async function main() {
   check('Учтён характер (боится фена → шкаф)', reward?.dryMethod === 'cabinet' && reward?.triggerBonus >= 10, `bonus=${reward?.triggerBonus}`);
   const careStats = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.stats }));
   check('Статистика ухода учтена (глазки, коготки, ножницы, средство)', careStats.earsCleaned === 1 && careStats.nailsClipped === 1 && careStats.scissorsUsed === 1 && careStats.careApplied === 1 && careStats.careSteps === 4, JSON.stringify({ ears: careStats.earsCleaned, nails: careStats.nailsClipped, sc: careStats.scissorsUsed, care: careStats.careApplied, steps: careStats.careSteps }));
+  const meet1 = await page.evaluate(() => ({ met: [...window.__GS_DEBUG__.store.data.metClients], first: window.__GS_DEBUG__.salon.getSnapshot().lastReward?.firstMeet, coins: window.__GS_DEBUG__.store.data.coins }));
+  check(
+    'Книга знакомств: Луна записана, начислен бонус новичка +15',
+    meet1.met.includes('luna') && meet1.first === true && meet1.coins >= 85 + (reward?.coins ?? 0) + 15,
+    JSON.stringify({ met: meet1.met, first: meet1.first, coins: meet1.coins, rewardCoins: reward?.coins }),
+  );
   await sleep(1300);
   await shot('12-result.png');
 
@@ -479,6 +485,8 @@ async function main() {
   await shot('09b-dryer.png');
   s = await workUntil((x) => x.modal === 'result', 45000);
   check('Барсик обслужен феном, показана награда', s?.modal === 'result' && s?.lastReward?.dryMethod === 'dryer', `stars=${s?.lastReward?.stars}, panics=${s?.lastReward?.panics}`);
+  const meet2 = await page.evaluate(() => ({ met: [...window.__GS_DEBUG__.store.data.metClients], first: window.__GS_DEBUG__.salon.getSnapshot().lastReward?.firstMeet }));
+  check('Новый знакомый Барсик добавлен в книгу знакомств', meet2.met.includes('barsik') && meet2.met.length === 2 && meet2.first === true, JSON.stringify(meet2));
   await sleep(900);
   await shot('09c-result-barsik.png');
   // после награды возможен экран повышения уровня, затем снова «свободная минутка»
@@ -675,7 +683,7 @@ async function main() {
     window.__GS_DEBUG__.salon.children.list.forEach(walk);
     return out.join(' | ');
   });
-  check('Коллекция трофеев отрисована', collText.includes('Первая звёздочка') && collText.includes('Дизайнер салона'), '');
+  check('Коллекция трофеев и «Книга знакомств» отрисованы', collText.includes('Первая звёздочка') && collText.includes('Дизайнер салона') && collText.includes('Книга знакомств') && collText.includes('Новые знакомые'), '');
   check('Трофей «Первая звёздочка» получен автоматически', Array.isArray(r4.collection) && r4.collection.includes('first_star'), `collection=${JSON.stringify(r4.collection)}`);
 
   // вкладка «Гости и рейтинг»
@@ -872,61 +880,136 @@ async function main() {
   li = await layoutInfo();
   check('Возврат к 1280×720: прежняя раскладка', li.bufW === 1280 && li.bufH === 720 && li.worldW === 1280 && li.worldH === 720, JSON.stringify(li));
 
-  // ================= 9. Эксклюзивные клиенты и разнообразие питомцев =================
-  console.log('\n[9] Эксклюзивные клиенты (экзотика) и разнообразие питомцев');
-  const EXOTIC_IDS = ['raccoon', 'lizard', 'guinea'];
-  const variety = await page.evaluate((exoticIds) => {
+  // ================= 9. Эксклюзивные клиенты, генератор и разнообразие питомцев =================
+  console.log('\n[9] Процедурные клиенты, эксклюзивная экзотика и разнообразие питомцев');
+  // генератор: породы, окрасы, характеры, отсутствие запрещённых сочетаний
+  const genStats = await page.evaluate(() => {
+    const gen = window.__GS_DEBUG__.generatePet;
+    const breeds = new Set();
+    const coats = new Set();
+    let bad = 0;
+    let longHair = 0;
+    let twoTraits = 0;
+    for (let i = 1; i <= 140; i++) {
+      const def = gen(i * 97 + 11, false);
+      breeds.add(def.breed);
+      coats.add(def.coat?.desc ?? '');
+      if (!def.name || !def.breed || !def.coat || !def.reviews?.[3] || def.triggers.length < 1 || def.triggers.length > 2) bad++;
+      if (def.triggers.includes('dryer_fear') && def.triggers.includes('heat_lover')) bad++;
+      if (def.triggers.includes('water_lover') && def.triggers.includes('water_dislike')) bad++;
+      if (def.longHair) longHair++;
+      if (def.triggers.length === 2) twoTraits++;
+    }
+    const exBreeds = new Set();
+    let exBad = 0;
+    for (let i = 1; i <= 80; i++) {
+      const def = gen(i * 53 + 7, true);
+      exBreeds.add(def.breed);
+      if (!def.exotic || !(def.xpMult >= 1.6) || !(def.repWeight >= 2) || def.triggers.length === 0) exBad++;
+    }
+    return { breeds: breeds.size, coats: coats.size, bad, longHair, twoTraits, exBreeds: exBreeds.size, exBad };
+  });
+  check(
+    'Генератор клиентов: 20+ пород, 25+ окрасов, 1–2 корректных триггера, есть длинношёрстные',
+    genStats.breeds >= 20 && genStats.coats >= 25 && genStats.bad === 0 && genStats.longHair > 10 && genStats.twoTraits > 5,
+    JSON.stringify(genStats),
+  );
+  check('Сгенерированная экзотика: 6 видов (енот, агама, свинка, кролики, ёж) с усиленными наградами', genStats.exBreeds === 6 && genStats.exBad === 0, JSON.stringify({ exBreeds: genStats.exBreeds, exBad: genStats.exBad }));
+
+  const FIXED_REGULAR = ['luna', 'barsik', 'mia', 'archi', 'iriska', 'bublik', 'grom'];
+  const variety = await page.evaluate((fixedIds) => {
     const st = window.__GS_DEBUG__.store;
+    const defOf = window.__GS_DEBUG__.petDef;
     const backup = { day: st.data.day, level: st.data.level, reputation: st.data.reputation };
-    const regular = new Set();
-    const lowExotic = new Set();
+    const fixed = new Set();
+    const generated = new Set();
+    let lowExotic = 0;
+    let missing = 0;
     for (let d = 2; d <= 30; d++) {
       st.data.day = d;
       st.data.level = 1;
       st.data.reputation = 3;
       for (const sl of st.currentSchedule()) {
-        if (exoticIds.includes(sl.petId)) lowExotic.add(sl.petId);
-        else regular.add(sl.petId);
+        const def = defOf(sl.petId);
+        if (!def) {
+          missing++;
+          continue;
+        }
+        if (def.exotic) lowExotic++;
+        else if (def.coat) generated.add(sl.petId);
+        else fixed.add(sl.petId);
       }
     }
-    const highExotic = new Set();
+    const exoticBreeds = new Set();
     let exoticSlots = 0;
     let badMinute = 0;
     for (let d = 2; d <= 30; d++) {
       st.data.day = d;
-      st.data.level = 5;
+      st.data.level = 6;
       st.data.reputation = 3.8;
       for (const sl of st.currentSchedule()) {
-        if (exoticIds.includes(sl.petId)) {
-          highExotic.add(sl.petId);
+        const def = defOf(sl.petId);
+        if (def?.exotic) {
+          exoticBreeds.add(def.breed);
           exoticSlots++;
           if (sl.minute < 21 * 60 || sl.minute >= 22 * 60) badMinute++;
         }
       }
     }
+    // в ротации должны встречаться все постоянные клиенты
+    const fixedSeen = [...fixedIds].filter((id) => fixed.has(id)).length;
     st.data.day = 1;
-    st.data.level = 5;
+    st.data.level = 6;
     const day1 = st.currentSchedule().map((s) => s.petId);
     st.data.day = backup.day;
     st.data.level = backup.level;
     st.data.reputation = backup.reputation;
-    return { regular: [...regular], lowExotic: [...lowExotic], highExotic: [...highExotic], exoticSlots, badMinute, day1 };
-  }, EXOTIC_IDS);
+    return { fixedSeen, generated: generated.size, lowExotic, missing, exoticBreeds: [...exoticBreeds], exoticSlots, badMinute, day1 };
+  }, FIXED_REGULAR);
   check(
-    'В ротации 7 обычных клиентов (новые: Ириска, Бублик, Гром)',
-    variety.regular.length === 7 && variety.regular.includes('iriska') && variety.regular.includes('bublik') && variety.regular.includes('grom'),
-    JSON.stringify(variety.regular),
+    'Постоянные 7 клиентов (вкл. Ириску, Бублика, Грома) чередуются с процедурными новичками',
+    variety.fixedSeen === 7 && variety.generated >= 60 && variety.missing === 0,
+    JSON.stringify({ fixedSeen: variety.fixedSeen, generated: variety.generated, missing: variety.missing }),
   );
   check(
     'На 1 уровне экзотики нет, а первый день — знакомство с четырьмя питомцами',
-    variety.lowExotic.length === 0 && JSON.stringify(variety.day1) === JSON.stringify(['luna', 'barsik', 'mia', 'archi']),
-    JSON.stringify({ low: variety.lowExotic, day1: variety.day1 }),
+    variety.lowExotic === 0 && JSON.stringify(variety.day1) === JSON.stringify(['luna', 'barsik', 'mia', 'archi']),
+    JSON.stringify({ lowExotic: variety.lowExotic, day1: variety.day1 }),
   );
   check(
-    'С 3+ уровня приходят эксклюзивные клиенты (енот, агама, морская свинка) вечером',
-    variety.highExotic.length === 3 && variety.exoticSlots >= 5 && variety.badMinute === 0,
-    JSON.stringify({ ex: variety.highExotic, slots: variety.exoticSlots, badMinute: variety.badMinute }),
+    'С 3+ уровня вечером приходят эксклюзивные гости разных видов (енот, агама, свинка, кролики, ёж)',
+    variety.exoticBreeds.length >= 4 && variety.exoticSlots >= 5 && variety.badMinute === 0,
+    JSON.stringify({ breeds: variety.exoticBreeds, slots: variety.exoticSlots, badMinute: variety.badMinute }),
   );
+
+  // сгенерированный длинношёрстный клиент: карточка, особенности, маршрут с ножницами
+  const genSeed = await page.evaluate(() => {
+    const gen = window.__GS_DEBUG__.generatePet;
+    for (let i = 1; i < 500; i++) {
+      const d = gen(9000 + i, false);
+      if (d.longHair && d.triggers.includes('love_petting') && d.coat?.pattern && d.coat.pattern !== 'plain') return 9000 + i;
+    }
+    return 9001;
+  });
+  await page.evaluate((seed) => {
+    const sc = window.__GS_DEBUG__.salon;
+    const def = window.__GS_DEBUG__.generatePet(seed, false);
+    sc.schedule = [{ minute: sc.clock, petId: def.id, night: false }];
+    sc.slotIndex = 0;
+    sc.closing = false;
+    sc.clearClient();
+    void sc.startNextClient(++sc.flowToken);
+  }, genSeed);
+  s = await waitFor((x) => x.clientCardOpen === true && String(x.petId).startsWith('c'), 15000);
+  check(
+    'Сгенерированный клиент приходит в салон: карточка, характер и маршрут с ножницами',
+    s?.clientCardOpen === true && String(s?.petId).startsWith('c') && s?.exotic === false && s?.route?.includes('scissors') && s?.route?.includes('care') && s?.triggers?.includes('love_petting'),
+    JSON.stringify({ pet: s?.petId, route: s?.route, triggers: s?.triggers }),
+  );
+  await sleep(350);
+  await shot('39-generated-card.png');
+  await page.keyboard.press('Escape');
+  await sleep(400);
 
   // эксклюзивный визит: подставляем Гошу (бородатая агама, любит тепло, не любит воду)
   const exBefore = await page.evaluate(() => ({
@@ -936,6 +1019,7 @@ async function main() {
   }));
   await page.evaluate(() => {
     const sc = window.__GS_DEBUG__.salon;
+    sc.tweens.killTweensOf(sc.pet.root);
     sc.setTimeScale(2.2);
     sc.schedule = [{ minute: sc.clock, petId: 'lizard', night: false }];
     sc.slotIndex = 0;
@@ -988,6 +1072,8 @@ async function main() {
     exAfter.served === exBefore.served + 1 && repGrew && exAfter.xp > exBefore.xp + 150,
     JSON.stringify({ ...exAfter, repBefore: +exBefore.rep.toFixed(2), xpBefore: exBefore.xp }),
   );
+  const metAfter = await page.evaluate(() => [...window.__GS_DEBUG__.store.data.metClients]);
+  check('Гоша записан в книгу знакомств, бонус новичка учтён', exReward?.firstMeet === true && metAfter.includes('lizard'), JSON.stringify({ firstMeet: exReward?.firstMeet, met: metAfter.slice(-4) }));
 
   // ================= 7. Мобильный ландшафт (touch) =================
   console.log('\n[7] Мобильный вид (844×390, touch)');

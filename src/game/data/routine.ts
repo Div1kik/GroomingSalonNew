@@ -117,7 +117,7 @@ export function needsScissors(def: PetDef): boolean {
   return def.longHair;
 }
 
-export const PET_INDEX: Record<PetId, number> = {
+const PET_INDEX: Record<string, number> = {
   luna: 0,
   barsik: 1,
   mia: 2,
@@ -129,6 +129,15 @@ export const PET_INDEX: Record<PetId, number> = {
   lizard: 8,
   guinea: 9,
 };
+
+/** Индекс питомца для выбора варианта маршрута (у сгенерированных — от хэша id). */
+export function routineIndex(id: PetId): number {
+  const fixed = PET_INDEX[id];
+  if (fixed !== undefined) return fixed;
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return 10 + (h % 97);
+}
 
 /**
  * Маршрут визита. Три варианта порядка:

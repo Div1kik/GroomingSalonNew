@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { addSvgTexture, avatarKey, ensurePetTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
-import { ALL_PET_ORDER, PETS, TRIGGERS } from '../data/pets';
+import { ALL_PET_ORDER, getPetDef, TRIGGERS } from '../data/pets';
 import {
-  PET_INDEX,
   STAGE_INFO,
+  routineIndex,
   isWorkStage,
   routineFor,
   routineText,
@@ -77,6 +77,8 @@ const IDLE_SEC = 16;
 /** Размеры планшета клиента (карточка слева внизу). */
 const CLIP_W = 314;
 const CLIP_H = 338;
+/** Бонус монетами за первый визит нового клиента (книга знакомств). */
+const NEW_CLIENT_BONUS = 15;
 
 const hex = (c: string): number => Phaser.Display.Color.HexStringToColor(c).color;
 
@@ -1311,9 +1313,22 @@ export class SalonScene extends Phaser.Scene {
     card.add(g);
 
     card.add(addText(this, 0, top + 42, 'Заказ клиента', 31, COLORS.pinkDeep).setOrigin(0.5));
+    const isNewClient = !this.store.hasMetClient(def.id);
     if (def.exotic) {
       card.add(
-        addText(this, 0, top + 74, '★ Эксклюзивный клиент · повышенные опыт, монеты и репутация', 15, '#B0791E', { fontStyle: 'bold' }).setOrigin(0.5),
+        addText(
+          this,
+          0,
+          top + 74,
+          `★ Эксклюзивный клиент · повышенные опыт, монеты и репутация${isNewClient ? ' · новичок' : ''}`,
+          15,
+          '#B0791E',
+          { fontStyle: 'bold' },
+        ).setOrigin(0.5),
+      );
+    } else if (isNewClient) {
+      card.add(
+        addText(this, 0, top + 74, `Новый знакомый · +${NEW_CLIENT_BONUS} монет за первый визит`, 15, '#3E9F7C', { fontStyle: 'bold' }).setOrigin(0.5),
       );
     }
     card.add(
@@ -2338,7 +2353,12 @@ export class SalonScene extends Phaser.Scene {
       this.endDay();
       return;
     }
-    const def = PETS[slot.petId];
+    const def = getPetDef(slot.petId);
+    if (!def) {
+      this.slotIndex += 1;
+      void this.startNextClient(token);
+      return;
+    }
     this.slotIndex += 1;
 
     // ленивая генерация текстур питомца + освобождение текстур предыдущего
@@ -2355,7 +2375,7 @@ export class SalonScene extends Phaser.Scene {
     this.loadedPetId = def.id;
 
     // индивидуальный маршрут ухода для этого визита
-    const route = routineFor(def, this.store.data.day, this.slotIndex - 1, PET_INDEX[def.id] ?? 0);
+    const route = routineFor(def, this.store.data.day, this.slotIndex - 1, routineIndex(def.id));
 
     // готовим питомца у входа
     this.hideClientCardNow();
@@ -2661,6 +2681,8 @@ export class SalonScene extends Phaser.Scene {
       exotic,
       exoticBonus,
       repWeight: c.def.repWeight ?? 1,
+      firstMeet: !this.store.hasMetClient(c.petId),
+      clientId: c.petId,
     };
   }
 
@@ -2683,6 +2705,11 @@ export class SalonScene extends Phaser.Scene {
     if (r.exotic) {
       d.stats.exoticServed += 1;
       if (r.exoticBonus && r.stars === 3) d.stats.exoticPerfect += 1;
+    }
+    // книга знакомств: первый визит нового клиента — запись в альбом и бонус монетами
+    if (r.firstMeet && r.clientId) {
+      s.meetClient(r.clientId);
+      s.addCoins(NEW_CLIENT_BONUS);
     }
     // репутация салона тянется к свежей оценке клиента (эксклюзивы влияют сильнее)
     s.updateReputation(r.stars, r.repWeight ?? 1);
@@ -2831,6 +2858,7 @@ export class SalonScene extends Phaser.Scene {
 
         // бонусы-подписи
         const bonusBits: string[] = [];
+        if (r.firstMeet) bonusBits.push(`новичок +${NEW_CLIENT_BONUS}`);
         if (r.tip > 0) bonusBits.push(`чаевые +${r.tip}`);
         if (r.triggerBonus > 0) bonusBits.push(`учёт характера +${r.triggerBonus}`);
         if (r.exoticBonus) bonusBits.push(`эксклюзив: +25% монет, ×${c.def.xpMult ?? 1.8} опыта`);
@@ -3422,31 +3450,40 @@ export class SalonScene extends Phaser.Scene {
 
   private buildRenoCollectionTab(c: Phaser.GameObjects.Container): void {
     const d = this.store.data;
-    const cardW = 250;
-    const cardH = 190;
+    // «Книга знакомств»: сколько разных клиентов уже встретили — повод возвращаться за новыми
+    c.add(
+      addText(this, 0, -158, `Книга знакомств: ${d.metClients.length} клиентов · каждая встреча с новым питомцем приносит +15 монет и приближает трофеи`, 15, '#7E68C8', {
+        fontStyle: 'normal',
+        align: 'center',
+        wordWrap: { width: 1000 },
+      }).setOrigin(0.5),
+    );
+    const cols = 5;
+    const cardW = 200;
+    const cardH = 148;
     TROPHIES.forEach((t, i) => {
-      const col = i % 4;
-      const row = Math.floor(i / 4);
-      const x = -522 + col * 262;
-      const y = -194 + row * 206;
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = -514 + col * 206;
+      const y = -134 + row * 152;
       const got = d.collection.includes(t.id);
       addCard(c, this, x, y, cardW, cardH, { fill: got ? 0xfff8e6 : 0xffffff, fillAlpha: 0.86 });
-      c.add(this.add.image(x + cardW / 2, y + 40, got ? 'icon_trophy' : 'icon_lock').setDisplaySize(44, 44).setAlpha(got ? 1 : 0.45));
-      c.add(addText(this, x + cardW / 2, y + 68, t.name, 17, got ? '#B0791E' : COLORS.brown, { align: 'center', wordWrap: { width: cardW - 24 } }).setOrigin(0.5, 0));
+      c.add(this.add.image(x + cardW / 2, y + 26, got ? 'icon_trophy' : 'icon_lock').setDisplaySize(34, 34).setAlpha(got ? 1 : 0.45));
+      c.add(addText(this, x + cardW / 2, y + 46, t.name, 14.5, got ? '#B0791E' : COLORS.brown, { align: 'center', wordWrap: { width: cardW - 18 } }).setOrigin(0.5, 0));
       c.add(
-        addText(this, x + cardW / 2, y + 98, t.desc, 13, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 28 }, lineSpacing: 1 }).setOrigin(0.5, 0),
+        addText(this, x + cardW / 2, y + 70, t.desc, 11, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 20 }, lineSpacing: 0 }).setOrigin(0.5, 0),
       );
       const p = t.progress(d);
       const ratio = Math.min(1, p.value / p.target);
       const bg = this.add.graphics();
       bg.fillStyle(0xf3dcd2, 1);
-      bg.fillRoundedRect(x + 24, y + cardH - 48, cardW - 48, 14, 7);
+      bg.fillRoundedRect(x + 20, y + cardH - 34, cardW - 40, 12, 6);
       if (ratio > 0.01) {
         bg.fillStyle(got ? 0xffc24a : 0xf27fa2, 1);
-        bg.fillRoundedRect(x + 24, y + cardH - 48, Math.max(14, (cardW - 48) * ratio), 14, 7);
+        bg.fillRoundedRect(x + 20, y + cardH - 34, Math.max(12, (cardW - 40) * ratio), 12, 6);
       }
       c.add(bg);
-      c.add(addText(this, x + cardW / 2, y + cardH - 22, got ? `Получено · +${t.reward} монет` : `${Math.min(p.value, p.target)} / ${p.target}`, 14, got ? '#3E9F7C' : COLORS.brownSoft).setOrigin(0.5));
+      c.add(addText(this, x + cardW / 2, y + cardH - 14, got ? `Получено · +${t.reward} монет` : `${Math.min(p.value, p.target)} / ${p.target}`, 12.5, got ? '#3E9F7C' : COLORS.brownSoft).setOrigin(0.5));
     });
   }
 

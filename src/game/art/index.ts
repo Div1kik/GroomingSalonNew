@@ -27,7 +27,7 @@ import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from
 export { salonBackgroundView, type BgView, type SalonBgOptions } from './salon';
 export { addSvgTexture } from './svg';
 
-export const PET_IDS: PetId[] = ['luna', 'barsik', 'mia', 'archi', 'iriska', 'bublik', 'grom', 'raccoon', 'lizard', 'guinea'];
+export const PET_IDS: PetId[] = ['luna', 'barsik', 'mia', 'archi'];
 export const EXPRESSIONS: Expression[] = ['happy', 'normal', 'worried', 'scared'];
 export const FUR_STATES: FurState[] = ['shaggy', 'trimmed'];
 
@@ -82,6 +82,7 @@ export function buildBaseTextureDefs(): SvgDef[] {
   ];
   for (const d of big) defs.push(hires(d, 2));
 
+  // аватары генерируемых и редких питомцев создаются лениво вместе с их текстурами
   for (const id of PET_IDS) {
     defs.push(hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25));
   }
@@ -106,6 +107,11 @@ export function petKeysFor(id: PetId): string[] {
 /** Лениво генерирует текстуры питомца: для одного состояния шерсти (5 шт.) или для обоих (10 шт.). */
 export async function ensurePetTextures(scene: Phaser.Scene, id: PetId, onlyFur?: FurState): Promise<void> {
   const jobs: Array<Promise<void>> = [];
+  // аватар для карточек и окон (для базовых уже создан на старте)
+  if (!scene.textures.exists(avatarKey(id))) {
+    const av = hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25);
+    jobs.push(addSvgTexture(scene, avatarKey(id), av.svg));
+  }
   const furs = onlyFur ? [onlyFur] : FUR_STATES;
   for (const fur of furs) {
     for (const expr of EXPRESSIONS) {
@@ -136,4 +142,6 @@ export function evictPetTextures(scene: Phaser.Scene, id: PetId): void {
   for (const key of petKeysFor(id)) {
     if (scene.textures.exists(key)) scene.textures.remove(key);
   }
+  // аватар базовых питомцев остаётся на старте, остальные выгружаем вместе с питомцем
+  if (!PET_IDS.includes(id) && scene.textures.exists(avatarKey(id))) scene.textures.remove(avatarKey(id));
 }

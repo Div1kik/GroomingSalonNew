@@ -1,4 +1,5 @@
 import type { PetDef, PetId, TriggerId } from '../types';
+import { getGeneratedPet } from './generator';
 
 export const TRIGGERS: Record<
   TriggerId,
@@ -274,6 +275,11 @@ export const PETS: Record<PetId, PetDef> = {
     },
   },
 };
+
+/** Клиент по id: фиксированный питомец или сгенерированный из сида (c…/x…). */
+export function getPetDef(id: PetId): PetDef | undefined {
+  return getGeneratedPet(PETS as Record<string, PetDef>, id);
+}
 
 /** Обычные клиенты (участвуют в повседневном расписании). */
 export const PET_ORDER: PetId[] = ['luna', 'barsik', 'mia', 'archi', 'iriska', 'bublik', 'grom'];

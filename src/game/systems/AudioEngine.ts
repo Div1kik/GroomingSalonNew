@@ -490,7 +490,14 @@ export class AudioEngine {
   voice(petId: PetId, kind: 'cat' | 'dog', mood: VoiceMood): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this._muted || !this.voiceBus) return;
-    const pitch = PET_PITCH[petId] ?? 1;
+    // у сгенерированных клиентов высота голоса выводится из id — у каждого свой тембр
+    let genPitch = 1;
+    if (PET_PITCH[petId] === undefined) {
+      let h = 0;
+      for (let i = 0; i < petId.length; i++) h = (h * 31 + petId.charCodeAt(i)) >>> 0;
+      genPitch = 0.82 + (h % 50) / 100;
+    }
+    const pitch = PET_PITCH[petId] ?? genPitch;
     const t = ctx.currentTime + 0.008;
     if (mood === 'greet') {
       this.playKey(kind === 'cat' ? 'meow' : 'bark', this.voiceBus, t, 1, pitch, 0.03);

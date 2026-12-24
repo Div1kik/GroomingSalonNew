@@ -1,5 +1,6 @@
 import { lin, rad, blurFilter, heart } from './svg';
-import type { PetId, Expression, FurState } from '../types';
+import type { PetCoat, PetId, Expression, FurState } from '../types';
+import { getPetDef } from '../data/pets';
 
 /* =========================================================================
  *  Питомцы (2 кошки, 2 собаки) в системе координат 520×520.
@@ -777,20 +778,169 @@ function guineaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   return { base, top };
 }
 
+/* ============================ Генерируемые клиенты ============================ */
+
+/**
+ * Обобщённый кот для процедурных клиентов: палитра и узор приходят из окраса
+ * (полоски, «смокинг», носочки, пятна, колор-поинт), а «пушистый» архетип
+ * добавляет жабо, пухлые бока и пышный хвост.
+ */
+function genCatLayers(fur: FurState, expr: Expression, blink: boolean, coat: PetCoat, fluffy: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const A = coat.accent ? 'url(#accent)' : F;
+  const S = coat.stripe ? 'url(#stripe)' : null;
+  const pat = coat.pattern ?? 'plain';
+  const earRot = expr === 'scared' ? 20 : 0;
+  const tailW = sh ? (fluffy ? 56 : 48) : fluffy ? 44 : 36;
+  const tailPath = 'M 338 448 C 420 462 474 412 468 342 C 462 294 438 264 408 272 C 388 276 376 294 386 312';
+
+  let base =
+    `<path d="${tailPath}" fill="none" stroke="${F}" stroke-width="${tailW}" stroke-linecap="round"/>` + catBodyBase(F, sh);
+  if (fluffy && sh) {
+    base += circ(188, 302, 26, F) + circ(332, 302, 26, F) + circ(206, 322, 22, F) + circ(314, 322, 22, F) + circ(260, 332, 26, F);
+  }
+  base += catEars(pat === 'points' ? A : F, earRot);
+  if (sh || fluffy) base += catCheekFluff(F);
+  base += circ(260, 186, 92, F);
+
+  let top = volumeTop();
+  top += strk('M 346 448 C 408 454 448 410 452 350', '#FFFFFF', sh ? 7 : 5, 'opacity="0.42"');
+  top += ell(260, 404, sh ? 74 : 66, 84, 'url(#bellyG)', 'opacity="0.95"');
+  if (fluffy && sh) {
+    top += circ(214, 314, 26, 'url(#bellyG)') + circ(306, 314, 26, 'url(#bellyG)') + circ(260, 328, 28, 'url(#bellyG)');
+  }
+  if (pat === 'stripes' && S) {
+    top += `<path d="${tailPath}" fill="none" stroke="${S}" stroke-width="${tailW - 12}" stroke-dasharray="14 28" stroke-dashoffset="6" opacity="0.9"/>`;
+    top += `<g fill="none" stroke="${S}" stroke-width="12" stroke-linecap="round" opacity="0.9">
+      <path d="M 162 350 q 24 10 38 32"/><path d="M 156 396 q 22 8 34 28"/><path d="M 164 438 q 16 4 26 16"/>
+      <path d="M 358 350 q -24 10 -38 32"/><path d="M 364 396 q -22 8 -34 28"/><path d="M 356 438 q -16 4 -26 16"/></g>`;
+    top += strk('M 246 116 L 249 142 M 260 108 V 140 M 274 116 L 271 142', S, 9, 'opacity="0.9"');
+    top += strk('M 184 178 L 164 168 M 186 200 L 166 198 M 336 178 L 356 168 M 334 200 L 354 198', S, 9, 'opacity="0.9"');
+  }
+  if (pat === 'socks') {
+    top += `<rect x="216" y="454" width="38" height="40" rx="19" fill="url(#bellyG)"/><rect x="266" y="454" width="38" height="40" rx="19" fill="url(#bellyG)"/>`;
+    top += ell(154, 489, 30, 14, 'url(#bellyG)') + ell(366, 489, 30, 14, 'url(#bellyG)') + ell(234, 491, 28, 15, 'url(#bellyG)') + ell(286, 491, 28, 15, 'url(#bellyG)');
+  }
+  if (pat === 'tuxedo') {
+    top += ell(260, 404, 84, 96, 'url(#bellyG)', 'opacity="0.95"');
+    top += pth('M 246 100 Q 260 92 274 100 Q 274 150 290 196 Q 260 212 230 196 Q 246 150 246 100 Z', 'url(#bellyG)');
+    top += `<rect x="214" y="446" width="42" height="48" rx="21" fill="url(#bellyG)"/><rect x="264" y="446" width="42" height="48" rx="21" fill="url(#bellyG)"/>`;
+    top += ell(154, 489, 32, 16, 'url(#bellyG)') + ell(366, 489, 32, 16, 'url(#bellyG)') + ell(234, 491, 30, 16, 'url(#bellyG)') + ell(286, 491, 30, 16, 'url(#bellyG)');
+  }
+  if (pat === 'patches') {
+    top += ell(220, 182, 44, 40, 'url(#bellyG)', 'opacity="0.95"');
+    top += ell(336, 372, 36, 46, A, 'opacity="0.9" transform="rotate(14 336 372)"');
+    if (S) top += ell(186, 398, 32, 40, S, 'opacity="0.88" transform="rotate(-12 186 398)"');
+  }
+  if (pat === 'points') {
+    top += `<path d="M 412 266 C 388 276 376 296 386 314" fill="none" stroke="${A}" stroke-width="${tailW}" stroke-linecap="round"/>`;
+    top += `<rect x="214" y="450" width="42" height="44" rx="21" fill="${A}"/><rect x="264" y="450" width="42" height="44" rx="21" fill="${A}"/>`;
+    top += ell(154, 489, 32, 16, A) + ell(366, 489, 32, 16, A) + ell(234, 491, 30, 16, A) + ell(286, 491, 30, 16, A);
+    top += ell(260, 216, 66, 50, A, 'opacity="0.95"');
+  }
+  top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  top += catEarInner(earRot);
+  top += ell(222, 126, 38, 18, '#FFFFFF', 'opacity="0.42" transform="rotate(-20 222 126)"');
+  top += collarBand('url(#collar)', '#B0866A');
+  top += circ(260, 314, 16, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + strk('M 252 316 H 268 M 260 308 V 320', '#B87C1C', 3.2);
+  top += faceSVG({ kind: 'cat', muzzle: 'url(#bellyG)', rx: 46, ry: 31 }, expr, blink);
+  return { base, top };
+}
+
+/** Кролик (экзотика): пухлое тельце, длинные ушки и хвостик-помпон. */
+function rabbitLayers(fur: FurState, expr: Expression, blink: boolean, coat: PetCoat): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const P = 'url(#pom)';
+  const earRot = expr === 'scared' ? 16 : 0;
+  const earL = 'M 220 146 C 190 86 182 28 202 20 C 226 12 246 64 256 128 Z';
+  const earR = 'M 300 146 C 330 86 338 28 318 20 C 294 12 274 64 264 128 Z';
+
+  let base = '';
+  base += circ(388, 448, sh ? 28 : 22, P);
+  if (sh) base += circ(150, 410, 26, F) + circ(370, 410, 26, F) + circ(166, 446, 24, F) + circ(354, 446, 24, F);
+  base += ell(260, 398, sh ? 126 : 118, 102, F);
+  base += ell(260, 452, 116, 40, F);
+  // длинные задние лапки
+  base += ell(152, 489, 46, 19, F) + ell(368, 489, 46, 19, F);
+  base += `<rect x="222" y="422" width="36" height="68" rx="18" fill="${F}"/><rect x="262" y="422" width="36" height="68" rx="18" fill="${F}"/>`;
+  base += ell(240, 491, 30, 16, F) + ell(280, 491, 30, 16, F);
+  base += `<g transform="rotate(${-earRot} 238 144)">${pth(earL, F)}</g><g transform="rotate(${earRot} 282 144)">${pth(earR, F)}</g>`;
+  if (sh) base += circ(184, 214, 22, F) + circ(336, 214, 22, F) + circ(196, 244, 18, F) + circ(324, 244, 18, F);
+  base += circ(260, 186, 90, F);
+
+  let top = volumeTop();
+  top += ell(260, 404, sh ? 74 : 66, 82, 'url(#bellyG)', 'opacity="0.95"');
+  if (coat.stripe) {
+    // пятнистый окрас: пятно на боку и на спинке
+    top += ell(320, 390, 40, 46, 'url(#stripe)', 'opacity="0.85" transform="rotate(16 320 390)"');
+    top += ell(192, 372, 32, 38, 'url(#stripe)', 'opacity="0.8" transform="rotate(-14 192 372)"');
+  }
+  top += `<g transform="rotate(${-earRot} 238 144)">${pth('M 230 126 C 208 84 204 46 214 40 C 228 38 240 76 246 118 Z', '#FFC4D8')}</g>`;
+  top += `<g transform="rotate(${earRot} 282 144)">${pth('M 290 126 C 312 84 316 46 306 40 C 292 38 280 76 274 118 Z', '#FFC4D8')}</g>`;
+  top += toes(240, 490) + toes(280, 490) + toes(152, 488) + toes(368, 488);
+  top += ell(222, 128, 38, 18, '#FFFFFF', 'opacity="0.42" transform="rotate(-20 222 128)"');
+  top += collarBand('url(#collar)', '#B0866A');
+  top += circ(260, 314, 16, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + heart(260, 314, 15, '#FF8FB2');
+  top += faceSVG({ kind: 'cat', muzzle: 'url(#bellyG)', rx: 46, ry: 31 }, expr, blink);
+  return { base, top };
+}
+
+/** Ёжик (экзотика): колючая спинка-облако, светлая мордочка и брюшко. */
+function hedgehogLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const A = 'url(#accent)';
+  const ACC = '#8A5E3E';
+  // иголки по верхней дуге спинки
+  const spikes: string[] = [];
+  const n = 26;
+  const rx = sh ? 112 : 104;
+  const ry = sh ? 106 : 98;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const ang = Math.PI * (0.04 + t * 0.92);
+    const px = 260 + Math.cos(ang) * rx;
+    const py = 384 - Math.sin(ang) * ry;
+    const deg = 90 - (ang * 180) / Math.PI;
+    const sc = sh ? 1 : 0.86;
+    spikes.push(
+      `<path d="M 0 -15 L -9 9 L 9 9 Z" fill="${A}" stroke="${ACC}" stroke-width="2.5" stroke-linejoin="round" transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${deg.toFixed(1)}) scale(${sc})"/>`,
+    );
+  }
+
+  let base = spikes.join('');
+  base += ell(260, 388, sh ? 110 : 104, 102, A);
+  base += ell(260, 452, 104, 38, A);
+  base += circ(196, 156, 17, F) + circ(324, 156, 17, F);
+  base += ell(150, 488, 34, 17, F) + ell(370, 488, 34, 17, F) + ell(232, 490, 28, 15, F) + ell(288, 490, 28, 15, F);
+
+  let top = volumeTop();
+  top += circ(196, 158, 9, '#FFC4D8') + circ(324, 158, 9, '#FFC4D8');
+  // светлая мордочка и брюшко
+  top += ell(260, 222, 72, 64, F);
+  top += ell(260, 434, 60, 52, 'url(#bellyG)', 'opacity="0.95"');
+  top += `<g fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.35"><path d="M 176 350 q 14 -26 34 -40"/><path d="M 204 320 q 20 -20 46 -26"/><path d="M 300 306 q 18 10 30 26"/></g>`;
+  top += toes(232, 490) + toes(288, 490) + toes(150, 488) + toes(370, 488);
+  top += ell(222, 150, 34, 16, '#FFFFFF', 'opacity="0.35" transform="rotate(-20 222 150)"');
+  top += faceSVG({ kind: 'cat', muzzle: 'url(#bellyG)', rx: 40, ry: 26 }, expr, blink);
+  return { base, top };
+}
+
 /* ============================ Общие defs и сборка ============================ */
 
-const PET_STYLE: Record<
-  PetId,
-  {
-    fur: [string, string, string];
-    belly: [string, string];
-    pom: [string, string];
-    iris: [string, string];
-    collar: [string, string];
-    accent?: [string, string];
-    stripe?: [string, string];
-  }
-> = {
+interface PetStyle {
+  fur: [string, string, string];
+  belly: [string, string];
+  pom: [string, string];
+  iris: [string, string];
+  collar: [string, string];
+  accent?: [string, string];
+  stripe?: [string, string];
+}
+
+const PET_STYLE: Record<string, PetStyle> = {
   luna: {
     fur: ['#FFFFFF', '#FFF6EC', '#EBD8C6'],
     belly: ['#FFFFFF', '#FFF1E6'],
@@ -868,8 +1018,18 @@ const PET_STYLE: Record<
   },
 };
 
+function petStyle(id: PetId): PetStyle {
+  const fixed = PET_STYLE[id];
+  if (fixed) return fixed;
+  const c: PetCoat | undefined = getPetDef(id)?.coat;
+  if (c) {
+    return { fur: c.fur, belly: c.belly, pom: c.pom, iris: c.iris, collar: c.collar, accent: c.accent, stripe: c.stripe };
+  }
+  return PET_STYLE.luna;
+}
+
 function petDefs(id: PetId): string {
-  const st = PET_STYLE[id];
+  const st = petStyle(id);
   let d = '';
   d += furGrad('fur', st.fur[0], st.fur[1], st.fur[2]);
   d += furGrad('bellyG', st.belly[0], st.belly[0], st.belly[1]);
@@ -907,6 +1067,37 @@ function petDefs(id: PetId): string {
 }
 
 function petLayers(id: PetId, fur: FurState, expr: Expression, blink: boolean): Layers {
+  // сгенерированные клиенты рисуются по архетипу и окрасу
+  if (!PET_STYLE[id]) {
+    const def = getPetDef(id);
+    const coat = def?.coat;
+    if (def && coat) {
+      switch (def.archetype ?? 'cat') {
+        case 'cat':
+          return genCatLayers(fur, expr, blink, coat, false);
+        case 'catFluffy':
+          return genCatLayers(fur, expr, blink, coat, true);
+        case 'dogCorgi':
+          return miaLayers(fur, expr, blink);
+        case 'dogBulldog':
+          return bublikLayers(fur, expr, blink);
+        case 'dogSpitz':
+          return gromLayers(fur, expr, blink);
+        case 'dogPoodle':
+          return archiLayers(fur, expr, blink);
+        case 'raccoon':
+          return raccoonLayers(fur, expr, blink);
+        case 'lizard':
+          return lizardLayers(fur, expr, blink);
+        case 'guinea':
+          return guineaLayers(fur, expr, blink);
+        case 'rabbit':
+          return rabbitLayers(fur, expr, blink, coat);
+        case 'hedgehog':
+          return hedgehogLayers(fur, expr, blink);
+      }
+    }
+  }
   switch (id) {
     case 'luna':
       return lunaLayers(fur, expr, blink);
@@ -928,6 +1119,8 @@ function petLayers(id: PetId, fur: FurState, expr: Expression, blink: boolean): 
       return lizardLayers(fur, expr, blink);
     case 'guinea':
       return guineaLayers(fur, expr, blink);
+    default:
+      return lunaLayers(fur, expr, blink);
   }
 }
 

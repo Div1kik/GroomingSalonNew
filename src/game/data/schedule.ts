@@ -1,6 +1,10 @@
 import type { PetId, ThemeId } from '../types';
+import { genClientId, genExoticId } from './generator';
 import { EXOTIC_ORDER, PET_ORDER } from './pets';
 import { seededRandom } from './quests';
+
+/** Доля «старых знакомых» (фиксированные питомцы) среди обычных клиентов дня. */
+const FIXED_CHANCE = 0.35;
 
 export interface Slot {
   /** Время прихода клиента в игровых минутах от полуночи (может быть > 1440 для ночной смены). */
@@ -54,9 +58,8 @@ export function buildDaySchedule(day: number, level: number, mode247: boolean, r
   const gap = count > 1 ? (DAY_LAST_SLOT - DAY_START) / (count - 1) : 0;
   let prev: PetId | null = null;
   for (let i = 0; i < count; i++) {
-    let pet = pickPet(rnd, prev);
-    let guard = 0;
-    while (pet === prev && guard++ < 8) pet = pickPet(rnd, prev);
+    // старые знакомые (фиксированные питомцы) чередуются со свежими сгенерированными клиентами
+    const pet: PetId = rnd() < FIXED_CHANCE ? pickPet(rnd, prev) : genClientId(day * 10007 + i * 7919 + 13);
     prev = pet;
     const minute = Math.round((DAY_START + gap * i) / 5) * 5;
     slots.push({ minute, petId: pet, night: false });
@@ -88,13 +91,19 @@ export function exoticSlotsForDay(day: number, level: number): Slot[] {
   const chance = Math.min(0.8, 0.45 + 0.1 * (level - EXOTIC_MIN_LEVEL));
   if (rnd() > chance) return [];
   const out: Slot[] = [];
-  const first = EXOTIC_ORDER[Math.floor(rnd() * EXOTIC_ORDER.length) % EXOTIC_ORDER.length];
+  // экзотика генерируется (енота, агамы, свинки, кролики, ежи) — изредка заглядывают и старые знакомые
+  const pickExotic = (k: number): PetId => {
+    if (rnd() < 0.25) {
+      const pool = k === 0 ? EXOTIC_ORDER : EXOTIC_ORDER.filter((p) => p !== out[0]?.petId);
+      return pool[Math.floor(rnd() * pool.length) % pool.length];
+    }
+    return genExoticId(day * 131071 + k * 7919 + 97);
+  };
   // второй элитный "слот" — вечером, до закрытия (21:15 и 21:45)
   const minutes = [21 * 60 + 15, 21 * 60 + 45];
-  out.push({ minute: minutes[0], petId: first, night: false });
+  out.push({ minute: minutes[0], petId: pickExotic(0), night: false });
   if (level >= 6 && rnd() < 0.35) {
-    const pool = EXOTIC_ORDER.filter((p) => p !== first);
-    out.push({ minute: minutes[1], petId: pool[Math.floor(rnd() * pool.length) % pool.length], night: false });
+    out.push({ minute: minutes[1], petId: pickExotic(1), night: false });
   }
   return out;
 }
@@ -105,10 +114,8 @@ function pickPet(rnd: () => number, prev: PetId | null): PetId {
 }
 
 export function nightShiftPets(day: number): [PetId, PetId] {
-  const rnd = seededRandom(day * 3571 + 99);
-  const first = PET_ORDER[Math.floor(rnd() * PET_ORDER.length)];
-  const second = pickPet(rnd, first);
-  return [first, second];
+  // ночная смена тоже с новыми клиентами
+  return [genClientId(day * 50021 + 401), genClientId(day * 50021 + 977)];
 }
 
 /** Тема освещения по игровым часам. */
