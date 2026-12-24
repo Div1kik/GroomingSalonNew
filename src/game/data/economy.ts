@@ -5,6 +5,7 @@
  *  - размещения Rewarded-рекламы (подключены к PlatformHooks.showRewarded).
  */
 import type { SaveData } from '../systems/Save';
+import { EMPLOYEE_BY_ID } from './decor';
 
 /* ============================ Ежедневный подарок ============================ */
 
@@ -86,8 +87,14 @@ export interface OfflineInfo {
 export function computeOfflineIncome(data: SaveData, now: number, rewardMult: number): OfflineInfo {
   const staff = data.upgrades.staff;
   const mode247 = data.upgrades.mode247 > 0;
-  const hasStaff = staff > 0;
-  const rateBase = staff * 15 + (mode247 ? 25 : 0);
+  // сотрудники «Обустройства салона» (наёмные работники на рабочие места) тоже приносят доход
+  let empRate = 0;
+  for (const id of data.employees ?? []) {
+    const e = EMPLOYEE_BY_ID[id];
+    if (e) empRate += e.rate;
+  }
+  const hasStaff = staff > 0 || empRate > 0;
+  const rateBase = staff * 15 + empRate + (mode247 ? 25 : 0);
   const rate = rateBase * rewardMult * (mode247 ? 1.25 : 1);
   const capHours = OFFLINE_BASE_CAP_HOURS + (mode247 ? 4 : 0) + (staff >= 3 ? 2 : 0);
   const last = data.lastSeen || 0;

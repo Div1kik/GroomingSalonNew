@@ -24,6 +24,8 @@ import {
 } from './objects';
 import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from './pets';
 import { ITEM_ICONS, WEAR_TEXTURES } from './items';
+import { decorSprite, decorIcon } from './decor';
+import { DECOR_ITEMS } from '../data/decor';
 
 export { salonBackgroundView, type BgView, type SalonBgOptions } from './salon';
 export { addSvgTexture } from './svg';
@@ -90,6 +92,11 @@ export function buildBaseTextureDefs(): SvgDef[] {
   // «Лавка мелочей»: иконки товаров и «надеваемые» украшения (в координатах питомца)
   for (const d of ITEM_ICONS) defs.push(hires(d, 2));
   for (const d of WEAR_TEXTURES) defs.push(hires(d, 1.25));
+  // «Обустройство салона»: спрайты мебели и иконки для витрины/обстановки
+  for (const it of DECOR_ITEMS) {
+    defs.push(hires(decorSprite(it.id), 1.5));
+    defs.push(hires(decorIcon(it.id), 2));
+  }
   defs.push(
     hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, 1.25),
     hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, 1.25),

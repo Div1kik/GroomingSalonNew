@@ -527,16 +527,16 @@ async function main() {
   await shot('13-idle.png');
   // во время простоя можно обустроить салон: окно ремонта открывается с кнопки, таймер на паузе
   await clickW(494, 612); // «Обустроить салон»
-  s = await waitFor((x) => x.modal === 'renovation', 4000);
-  check('Во время «свободной минутки» открывается окно ремонта', s?.modal === 'renovation' && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
+  s = await waitFor((x) => x.modal === 'decor', 4000);
+  check('Во время «свободной минутки» открывается окно обустройства салона', s?.modal === 'decor' && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
   const idlePausedA = (await snap())?.idleLeft ?? 0;
   await sleep(550);
   const idlePausedB = (await snap())?.idleLeft ?? 0;
-  check('Пока открыто окно ремонта, таймер простоя стоит', Math.abs(idlePausedA - idlePausedB) < 0.05, `${idlePausedA.toFixed(2)}→${idlePausedB.toFixed(2)}`);
+  check('Пока открыто окно обустройства, таймер простоя стоит', Math.abs(idlePausedA - idlePausedB) < 0.05, `${idlePausedA.toFixed(2)}→${idlePausedB.toFixed(2)}`);
   await page.keyboard.press('Escape');
   await sleep(500);
   s = await snap();
-  check('После закрытия ремонта простой продолжается', s?.modal === null && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
+  check('После закрытия обустройства простой продолжается', s?.modal === null && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
 
   // ================= 4. Второй клиент: обычный фен =================
   console.log('\n[4] Второй клиент (Барсик) — свой маршрут, ветка с обычным феном');
@@ -911,6 +911,185 @@ async function main() {
   check('Окно ремонта закрывается по Esc', s?.modal === null && !s?.modalOpen, `modal=${s?.modal}`);
   expectedCoins = (await renoState()).coins;
 
+  // ================= 5c. Обустройство салона: мебель, расширение, сотрудники =================
+  console.log('\n[5c] Обустройство салона: покупка мебели, расстановка, расширение зала, сотрудники');
+  await page.evaluate(() => {
+    const s = window.__GS_DEBUG__.store;
+    s.data.coins += 2600;
+    s.data.xp = 3100; // 8 уровень: открыты оба расширения и наём сотрудников
+    s.data.level = 8;
+    s.requestSave();
+    window.__GS_DEBUG__.salon.refreshTopBar();
+    window.__GS_DEBUG__.salon.refreshHudBadges();
+    window.__GS_DEBUG__.salon.openDecorModal('shop');
+  });
+  s = await waitFor((x) => x.modal === 'decor', 4000);
+  check('Окно «Обустройство салона» открывается (вкладка «Мебель»)', s?.modal === 'decor', `modal=${s?.modal}`);
+  await sleep(450);
+  await shot('35-decor-shop.png');
+  const modalText = () =>
+    page.evaluate(() => {
+      const out = [];
+      const walk = (o) => {
+        if (!o) return;
+        if (typeof o.text === 'string' && o.text) out.push(o.text);
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      walk(window.__GS_DEBUG__.salon.modal.root);
+      walk(window.__GS_DEBUG__.salon.modal.panel);
+      return out.join(' | ');
+    });
+  let dText = await modalText();
+  check(
+    'Витрина мебели: набор «Уютный дом» и праздничный набор «Новый год»',
+    dText.includes('Уютный дом') && dText.includes('Праздничный набор «Новый год»') && dText.includes('Фикус в кашпо') && dText.includes('Новогодняя ёлочка') && dText.includes('Галерея выпускников'),
+    '',
+  );
+  const decorState = () =>
+    page.evaluate(() => {
+      const d = window.__GS_DEBUG__.store.data;
+      const sn = window.__GS_DEBUG__.salon.getSnapshot();
+      return {
+        coins: d.coins,
+        owned: [...d.decor.owned],
+        placed: { ...d.decor.placed },
+        space: d.space,
+        employees: [...d.employees],
+        bonuses: sn.decorBonuses,
+        imgs: window.__GS_DEBUG__.salon.decorImgs.length,
+      };
+    });
+  // покупки: Фикус (130), Часы (80), Лежанка (110)
+  let dc0 = await decorState();
+  await clickW(895, 324); // «Фикус в кашпо» — 5-я карточка
+  await sleep(450);
+  let dc1 = await decorState();
+  check('Покупка мебели: «Фикус в кашпо» за 130 монет', dc1.owned.includes('floor_plant') && dc1.coins === dc0.coins - 130, JSON.stringify({ owned: dc1.owned, coins: `${dc0.coins}→${dc1.coins}` }));
+  await clickW(207, 324); // «Часы с котиком»
+  await sleep(450);
+  let dc2 = await decorState();
+  check('Покупка мебели: «Часы с котиком» за 80 монет', dc2.owned.includes('wall_clock') && dc2.coins === dc1.coins - 80, JSON.stringify({ owned: dc2.owned, coins: `${dc1.coins}→${dc2.coins}` }));
+  await clickW(551, 452); // «Лежанка-облачко» (3-я карточка 2-го ряда)
+  await sleep(450);
+  let dc3 = await decorState();
+  check('Покупка мебели: «Лежанка-облачко» за 110 монет', dc3.owned.includes('low_catbed') && dc3.coins === dc2.coins - 110, JSON.stringify({ owned: dc3.owned, coins: `${dc2.coins}→${dc3.coins}` }));
+  check('Купленные предметы недоступны для повторной покупки', (await page.evaluate(() => window.__GS_DEBUG__.store.canBuyDecor('floor_plant').reason)) === 'owned');
+
+  // вкладка «Обстановка»: выбор места на превью и расстановка
+  await clickW(310, 142);
+  await sleep(450);
+  check('Вкладка «Обстановка» открылась', (await page.evaluate(() => window.__GS_DEBUG__.salon.decorTab)) === 'place');
+  // место «Ковёр слева» (мировые 420, 648 на превью)
+  await clickW(353, 563);
+  await sleep(450);
+  check('Клик по маркеру места выбирает его', (await page.evaluate(() => window.__GS_DEBUG__.salon.decorSelected)) === 'f_left');
+  await shot('35a-decor-slot.png');
+  await clickW(932, 359); // «Поставить» первый подходящий предмет (Фикус)
+  await sleep(450);
+  let dp1 = await decorState();
+  check(
+    'Фикус поставлен на «Ковёр слева»: спрайт в зале и бонус −3% спада спокойствия',
+    dp1.placed.f_left === 'floor_plant' && dp1.imgs === 1 && Math.abs(dp1.bonuses.calmDecay - 0.03) < 1e-6,
+    JSON.stringify({ placed: dp1.placed, imgs: dp1.imgs, bonuses: dp1.bonuses }),
+  );
+  // стена слева (446, 166) — Часы
+  await clickW(368, 297);
+  await sleep(400);
+  await clickW(932, 359);
+  await sleep(450);
+  let dp2 = await decorState();
+  check(
+    'Часы повешены на «Стену слева»: +2% чаевых',
+    dp2.placed.w_left === 'wall_clock' && dp2.imgs === 2 && Math.abs(dp2.bonuses.tipPct - 0.02) < 1e-6,
+    JSON.stringify({ placed: dp2.placed, bonuses: dp2.bonuses }),
+  );
+  // передний план слева (985, 706) — Лежанка
+  await clickW(666, 595);
+  await sleep(400);
+  await clickW(932, 359);
+  await sleep(450);
+  let dp3 = await decorState();
+  check(
+    'Лежанка поставлена на «Передний план слева»: суммарно −7% спада спокойствия',
+    dp3.placed.p_left === 'low_catbed' && dp3.imgs === 3 && Math.abs(dp3.bonuses.calmDecay - 0.07) < 1e-6,
+    JSON.stringify({ placed: dp3.placed, bonuses: dp3.bonuses }),
+  );
+  await shot('35b-decor-placed.png');
+  // закрытое место «Стена у лампы слева» (530, 166)
+  await clickW(414, 297);
+  await sleep(400);
+  dText = await modalText();
+  check('Закрытое место подсказывает нужное расширение', dText.includes('Нужно расширение «Просторный зал»'), '');
+  // нельзя поставить неподходящий предмет / некупленный / в закрытое место
+  const placeChecks = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    return {
+      kind: st.canPlaceDecor('w_left', 'floor_plant').reason,
+      notOwned: st.canPlaceDecor('f_right', 'floor_lamp').reason,
+      mismatch: st.placeDecor('w_right', 'low_catbed'),
+      ok: st.placeDecor('f_right', 'floor_plant'),
+    };
+  });
+  check(
+    'Проверка расстановки: тип места, наличие предмета, перенос предмета',
+    placeChecks.kind === 'kind' && !placeChecks.mismatch && placeChecks.ok === true,
+    JSON.stringify(placeChecks),
+  );
+  // вернём фикус на «Ковёр слева» (он перенёсся), чтобы проверить перенос через интерфейс не мешал
+  await page.evaluate(() => {
+    window.__GS_DEBUG__.store.placeDecor('f_left', 'floor_plant');
+    window.__GS_DEBUG__.salon.refreshDecorations();
+    window.__GS_DEBUG__.salon.buildDecorTab();
+  });
+  await sleep(300);
+
+  // вкладка «Расширение и штат»
+  await clickW(970, 142);
+  await sleep(450);
+  dText = await modalText();
+  check(
+    'Вкладка «Расширение и штат»: залы 5 и 8 уровня, сотрудники и пассивный доход',
+    dText.includes('Просторный зал') && dText.includes('Большой салон') && dText.includes('Мастер Лиза') && dText.includes('Грумер Макс') && dText.includes('Пассивный доход'),
+    '',
+  );
+  await shot('35c-decor-space.png');
+  let ds0 = await decorState();
+  await clickW(516, 428); // «Расширить · 450» (Просторный зал)
+  await sleep(500);
+  let ds1 = await decorState();
+  check('Расширение «Просторный зал» куплено за 450 монет (с 5 ур.)', ds1.space === 1 && ds1.coins === ds0.coins - 450, JSON.stringify({ space: ds1.space, coins: `${ds0.coins}→${ds1.coins}` }));
+  await clickW(1056, 266); // «Нанять» Мастера Лизу (400)
+  await sleep(500);
+  let ds2 = await decorState();
+  const rate1 = await page.evaluate(() => window.__GS_DEBUG__.store.passiveRatePerHour());
+  check(
+    'Сотрудник Мастер Лиза нанят на рабочее место №1 и приносит пассивный доход',
+    ds2.employees.includes('liza') && !ds2.employees.includes('max') && ds2.coins === ds1.coins - 400 && rate1 >= 24,
+    JSON.stringify({ employees: ds2.employees, coins: `${ds1.coins}→${ds2.coins}`, rate: rate1 }),
+  );
+  const maxBlocked = await page.evaluate(() => window.__GS_DEBUG__.store.canHireEmployee('max').reason);
+  check('Второй сотрудник недоступен без второго рабочего места', maxBlocked === 'space', String(maxBlocked));
+  await clickW(516, 554); // «Расширить · 850» (Большой салон)
+  await sleep(500);
+  let ds3 = await decorState();
+  check('Расширение «Большой салон» куплено за 850 монет (с 8 ур.)', ds3.space === 2 && ds3.coins === ds2.coins - 850, JSON.stringify({ space: ds3.space, coins: `${ds2.coins}→${ds3.coins}` }));
+  await clickW(1056, 374); // «Нанять» Грумера Макса (650)
+  await sleep(500);
+  let ds4 = await decorState();
+  const rate2 = await page.evaluate(() => window.__GS_DEBUG__.store.passiveRatePerHour());
+  check(
+    'Грумер Макс нанят на рабочее место №2: пассивный доход вырос',
+    ds4.employees.includes('liza') && ds4.employees.includes('max') && ds4.coins === ds3.coins - 650 && rate2 > rate1,
+    JSON.stringify({ employees: ds4.employees, coins: `${ds3.coins}→${ds4.coins}`, rate: `${rate1}→${rate2}` }),
+  );
+  await shot('35d-decor-space-after.png');
+  // подвесные места открылись после второго расширения
+  const hangOk = await page.evaluate(() => window.__GS_DEBUG__.store.canPlaceDecor('h_left', null).ok);
+  check('После второго расширения открылись подвесные места под потолком', hangOk === true);
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  expectedCoins = (await renoState()).coins;
+
   // ================= 6. Сохранение прогресса =================
   console.log('\n[6] Сохранение прогресса (перезагрузка страницы)');
   await clickW(1226, 34);
@@ -940,8 +1119,13 @@ async function main() {
   await sleep(800);
   const afterReload = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
-    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume, reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], collection: [...d.collection], inventory: { ...d.inventory }, bundleDay: d.ads.bundleDay };
+    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume, reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], collection: [...d.collection], inventory: { ...d.inventory }, bundleDay: d.ads.bundleDay, decorOwned: [...d.decor.owned], decorPlaced: { ...d.decor.placed }, space: d.space, employees: [...d.employees] };
   });
+  check(
+    'Обустройство салона сохраняется: мебель, расстановка, расширения и сотрудники',
+    afterReload.decorOwned.includes('floor_plant') && afterReload.decorOwned.includes('wall_clock') && afterReload.decorOwned.includes('low_catbed') && afterReload.decorPlaced.f_left === 'floor_plant' && afterReload.decorPlaced.w_left === 'wall_clock' && afterReload.decorPlaced.p_left === 'low_catbed' && afterReload.space === 2 && afterReload.employees.join(',') === 'liza,max',
+    JSON.stringify({ owned: afterReload.decorOwned, placed: afterReload.decorPlaced, space: afterReload.space, employees: afterReload.employees }),
+  );
   check(
     'Запас «Лавки мелочей» и лимит набора за рекламу сохраняются между запусками',
     afterReload.inventory.treat_biscuit === 4 && afterReload.inventory.care_mask === 1 && afterReload.inventory.ribbon_lilac === 1 && afterReload.inventory.care_balm === 1 && afterReload.inventory.toy_ball === 1 && afterReload.inventory.bow_pink === 1 && afterReload.bundleDay === 1,

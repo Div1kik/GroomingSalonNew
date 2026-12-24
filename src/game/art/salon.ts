@@ -483,43 +483,43 @@ function lamp(x: number, p: Palette, gradId: string, colorB: string, cordTop = 0
  *  Декор за улучшение «Уютный интерьер» (уровни 1..3) — встраивается прямо в фон
  * ========================================================================= */
 
+/**
+ * Гирлянда-фестон из лампочек: две дуги по бокам от эмблемы (x 390..560 и 720..890),
+ * чтобы не перекрывать эмблему салона, плафоны ламп и кашпо подвесных растений.
+ */
 function decorFairy(): string {
-  return `
-    <g>
-      <path d="M330 74 Q 470 128 640 96 Q 810 128 950 74" stroke="#C9A07E" stroke-width="3" fill="none"/>
-      <g>
-        ${(
-          [
-            [360, 85, '#FF9EBC'],
-            [410, 98, '#FFD35C'],
-            [462, 105, '#8FDCC4'],
-            [516, 107, '#B9A7E8'],
-            [572, 103, '#FF9EBC'],
-            [640, 98, '#FFD35C'],
-            [706, 103, '#8FDCC4'],
-            [762, 107, '#FF9EBC'],
-            [818, 105, '#FFD35C'],
-            [868, 98, '#B9A7E8'],
-            [920, 85, '#8FDCC4'],
-          ] as Array<[number, number, string]>
-        )
-          .map(
-            ([bx, by, c], i) =>
-              `<g transform="translate(${bx} ${by})"><circle r="17" fill="${c}" opacity="0.28" filter="url(#soft)"/><rect x="${i % 2 === 0 ? -5 : -6}" y="-8" width="${i % 2 === 0 ? 10 : 12}" height="14" rx="5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/><ellipse cx="-1.5" cy="-4" rx="2.4" ry="1.6" fill="#FFFFFF" opacity="0.8"/></g>`,
-          )
-          .join('')}
-      </g>
-    </g>`;
+  const swags: Array<[number, number]> = [
+    [392, 560],
+    [720, 888],
+  ];
+  const colors = ['#FF9EBC', '#FFD35C', '#8FDCC4', '#B9A7E8'];
+  let s = '';
+  let i = 0;
+  for (const [x0, x1] of swags) {
+    const mid = (x0 + x1) / 2;
+    s += `<path d="M ${x0} 60 Q ${mid} 90 ${x1} 60" stroke="#C9A07E" stroke-width="2.6" fill="none"/>`;
+    for (let k = 0; k < 5; k++) {
+      const t = (k + 0.5) / 5;
+      // квадратичная кривая Безье: y = 42*(1-t)^2 + 2*68*t*(1-t) + 42*t^2
+      const bx = x0 + (x1 - x0) * t;
+      const by = 60 * (1 - t) * (1 - t) + 2 * 90 * t * (1 - t) + 60 * t * t + 6;
+      const c = colors[i % colors.length];
+      s += `<g transform="translate(${bx.toFixed(1)} ${by.toFixed(1)})"><circle r="14" fill="${c}" opacity="0.28" filter="url(#soft)"/><rect x="${k % 2 === 0 ? -5 : -6}" y="-7" width="${k % 2 === 0 ? 10 : 12}" height="12" rx="5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/><ellipse cx="-1.5" cy="-3.4" rx="2.2" ry="1.5" fill="#FFFFFF" opacity="0.8"/></g>`;
+      i++;
+    }
+  }
+  return `<g>${s}</g>`;
 }
 
 function decorFrames(): string {
+  // мини-галерея на стене между полками, под эмблемой (не пересекает эмблему, лампы и полки)
   return `
     <g filter="url(#sh)">
       ${(
         [
-          [478, 112, '#FFE3EC', '#F58BAE', 'heart'],
-          [532, 96, '#DDF4EC', '#63C79C', 'paw'],
-          [586, 114, '#FFF3C4', '#E0A93E', 'star'],
+          [430, 330, '#FFE3EC', '#F58BAE', 'heart'],
+          [485, 332, '#DDF4EC', '#63C79C', 'paw'],
+          [540, 330, '#FFF3C4', '#E0A93E', 'star'],
         ] as Array<[number, number, string, string, string]>
       )
         .map(
@@ -577,30 +577,29 @@ function decorHangingPlants(): string {
 }
 
 function decorBunting(): string {
+  // две гирлянды-фестона по бокам от эмблемы (та же геометрия, что у decorFairy)
+  const swags: Array<[number, number]> = [
+    [392, 560],
+    [720, 888],
+  ];
+  const flags = ['#FF9EBC', '#FFD35C', '#8FDCC4', '#B9A7E8'];
+  let s = '<g>';
+  let i = 0;
+  for (const [x0, x1] of swags) {
+    const mid = (x0 + x1) / 2;
+    s += `<path d="M ${x0} 60 Q ${mid} 90 ${x1} 60" stroke="#C9A07E" stroke-width="3" fill="none"/>`;
+    for (let k = 0; k < 5; k++) {
+      const t = (k + 0.5) / 5;
+      const fx = x0 + (x1 - x0) * t;
+      const fy = 60 * (1 - t) * (1 - t) + 2 * 90 * t * (1 - t) + 60 * t * t;
+      const c = flags[i % flags.length];
+      s += `<path d="M${(fx - 13).toFixed(1)} ${(fy + 2).toFixed(1)} L${(fx + 13).toFixed(1)} ${(fy + 2).toFixed(1)} L${fx.toFixed(1)} ${(fy + 19).toFixed(1)} Z" fill="${c}" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>`;
+      i++;
+    }
+  }
+  s += '</g>';
   return `
-    <g>
-      <path d="M300 66 Q 460 116 640 84 Q 820 116 980 66" stroke="#C9A07E" stroke-width="3" fill="none"/>
-      ${(
-        [
-          [340, '#FF9EBC'],
-          [396, '#FFD35C'],
-          [452, '#8FDCC4'],
-          [508, '#B9A7E8'],
-          [564, '#FF9EBC'],
-          [640, '#FFD35C'],
-          [716, '#8FDCC4'],
-          [772, '#FF9EBC'],
-          [828, '#FFD35C'],
-          [884, '#B9A7E8'],
-          [940, '#8FDCC4'],
-        ] as Array<[number, string]>
-      )
-        .map(
-          ([fx, c], i) =>
-            `<path d="M${fx - 17} ${82 + Math.abs(i - 5) * 2} L${fx + 17} ${82 + Math.abs(i - 5) * 2} L${fx} ${118 + Math.abs(i - 5) * 2} Z" fill="${c}" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>`,
-        )
-        .join('')}
-    </g>
+    ${s}
     <g>
       ${[556, 724]
         .map(
@@ -866,6 +865,8 @@ function fairyLine(v: BgView, p: Palette): string {
       const t = i / 7;
       const lx = x + span * t;
       const ly = y0 + 60 * t * (1 - t) + 5;
+      // не вешаем огоньки поверх эмблемы и плафонов настольных ламп
+      if (Math.abs(lx - 640) < 88 || Math.abs(lx - 420) < 48 || Math.abs(lx - 860) < 48) continue;
       const c = colors[(Math.round(x / span) * 7 + i) % colors.length];
       s += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="5.4" fill="${c}" stroke="#FFFFFF" stroke-width="1.8"/><circle cx="${(lx - 1.8).toFixed(1)}" cy="${(ly - 1.8).toFixed(1)}" r="1.7" fill="#FFFFFF" opacity="0.9"/>`;
     }
@@ -1125,23 +1126,6 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     ${o.decor >= 2 ? decorFrames() + decorHangingPlants() : ''}
     ${o.decor >= 3 ? decorBunting() + decorTrophyShelf() : ''}
 
-    <!-- растение и пуфик в правом углу -->
-    ${plant(1090, 632, 1, p)}
-    <g filter="url(#sh)">
-      <ellipse cx="1196" cy="626" rx="62" ry="16" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
-      <path d="M1140 592 C1140 566 1252 566 1252 592 L1248 622 C1244 640 1148 640 1144 622 Z" fill="url(#pouf)" stroke="#D98BA0" stroke-width="3"/>
-      <ellipse cx="1196" cy="588" rx="56" ry="20" fill="#FFE3EC" stroke="#D98BA0" stroke-width="3"/>
-      <path d="M1160 586 C1168 574 1224 574 1232 586 C1224 598 1168 598 1160 586 Z" fill="#FFF8F2" stroke="#F3B7C8" stroke-width="2.5"/>
-      <path d="M1172 586 h48" stroke="#F3B7C8" stroke-width="2.5" stroke-dasharray="5 5"/>
-      <circle cx="1196" cy="586" r="5" fill="#F58BAE"/>
-    </g>
-
-    <!-- «Renovation 2.0»: уголок отдыха (корзинка, кошачий комплекс) -->
-    ${loungeDecor(rLounge, p)}
-
-    <!-- элементы бокового вылета -->
-    ${bleed}
-
     <!-- цоколь и пол -->
     <rect x="${v.left}" y="540" width="${W}" height="20" fill="${p.baseboard}"/>
     <rect x="${v.left}" y="540" width="${W}" height="5" fill="#FFFFFF" opacity="0.6"/>
@@ -1172,6 +1156,25 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
           : ''
       }
     </g>
+
+    <!-- напольные предметы рисуются ПОСЛЕ пола и ковра, чтобы горшки и ножки
+         мебели стояли на полу, а не «утопали» под ним -->
+    <!-- растение и пуфик в правом углу -->
+    ${plant(1090, 632, 1, p)}
+    <g filter="url(#sh)">
+      <ellipse cx="1196" cy="626" rx="62" ry="16" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
+      <path d="M1140 592 C1140 566 1252 566 1252 592 L1248 622 C1244 640 1148 640 1144 622 Z" fill="url(#pouf)" stroke="#D98BA0" stroke-width="3"/>
+      <ellipse cx="1196" cy="588" rx="56" ry="20" fill="#FFE3EC" stroke="#D98BA0" stroke-width="3"/>
+      <path d="M1160 586 C1168 574 1224 574 1232 586 C1224 598 1168 598 1160 586 Z" fill="#FFF8F2" stroke="#F3B7C8" stroke-width="2.5"/>
+      <path d="M1172 586 h48" stroke="#F3B7C8" stroke-width="2.5" stroke-dasharray="5 5"/>
+      <circle cx="1196" cy="586" r="5" fill="#F58BAE"/>
+    </g>
+
+    <!-- «Renovation 2.0»: уголок отдыха (корзинка, кошачий комплекс) -->
+    ${loungeDecor(rLounge, p)}
+
+    <!-- элементы бокового вылета (полки, лампы, растения) -->
+    ${bleed}
 
     <!-- виньетка на всю видимую область -->
     <rect x="${v.left}" y="${v.top}" width="${W}" height="${H}" fill="url(#vig)"/>

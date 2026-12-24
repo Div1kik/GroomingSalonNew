@@ -26,6 +26,23 @@ import {
 import { GOALS } from '../data/quests';
 import { MAX_RENO, STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
 import { GUESTS_PER_DAY, buildLeaderboard, guestsForDay, type GuestDef } from '../data/social';
+import {
+  DECOR_BY_ID,
+  DECOR_ITEMS,
+  DECOR_KIND_LABEL,
+  DECOR_PACK_LABEL,
+  DECOR_PACK_ORDER,
+  DECOR_SLOTS,
+  DECOR_SLOT_BY_ID,
+  EMPLOYEES,
+  EMPLOYEE_BY_ID,
+  MAX_SPACE,
+  SPACE_TIERS,
+  decorEffectText,
+  employeeCapacity,
+  employeeEffectText,
+  unlockedSlotCount,
+} from '../data/decor';
 import { OPEN_MINUTE, formatClock, formatDate, reputationTier, reputationTip, themeForClock, type Slot } from '../data/schedule';
 import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, levelProgress } from '../data/upgrades';
 import { Fx } from '../gameplay/Fx';
@@ -80,6 +97,12 @@ const PAW_RADIUS = 46;
 
 /** Вкладки окна «Ремонт и гости». */
 type RenoTab = 'zones' | 'styles' | 'collection' | 'social' | 'items';
+/** Вкладки окна «Обустройство салона». */
+type DecorTab = 'place' | 'shop' | 'space';
+/** Мини-превью салона во вкладке «Обстановка»: 1280×720 → 708×398.25 в координатах окна. */
+const PREV_SCALE = 708 / 1280;
+const PREV_X0 = -519;
+const PREV_Y0 = -155;
 /**
  * Сколько игровых минут проходит за секунду реального времени.
  * Замедлено (было 0.9): день идёт неспешно, между клиентами есть «свободная минутка».
@@ -232,6 +255,15 @@ export class SalonScene extends Phaser.Scene {
   private renoMsg = '';
   private pendingTrophyToasts: string[] = [];
 
+  // «Обустройство салона»: расставленная мебель и окно обстановки
+  private decorImgs: Phaser.GameObjects.Image[] = [];
+  private decorTab: DecorTab = 'place';
+  private decorContent: Phaser.GameObjects.Container | null = null;
+  private decorNote: Phaser.GameObjects.Text | null = null;
+  private decorTabBtns: Array<{ id: DecorTab; btn: UIButton }> = [];
+  private decorSelected: string | null = null;
+  private decorMsg = '';
+
   /* --- HUD: карточка клиента --- */
   private clipAvatar!: Phaser.GameObjects.Image;
   private clipName!: Phaser.GameObjects.Text;
@@ -380,11 +412,18 @@ export class SalonScene extends Phaser.Scene {
     this.shopBadge = null;
     this.shopBadgeText = null;
     this.questRefreshFns = [];
+    this.decorImgs = [];
+    this.decorContent = null;
+    this.decorTabBtns = [];
+    this.decorSelected = null;
+    this.decorMsg = '';
+    this.decorTab = 'place';
 
     applyCamera(this.cameras.main);
     this.cameras.main.setBackgroundColor('#F6DAD2');
 
     this.buildStationsAndPet();
+    this.refreshDecorations();
     this.buildToolAndBubble();
     this.buildItemTray();
     this.buildHintHand();
@@ -673,7 +712,7 @@ export class SalonScene extends Phaser.Scene {
       if (ev.key === 'Escape') {
         if (this.modal.isOpen) {
           const n = this.modal.name;
-          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation') this.modal.close();
+          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation' || n === 'decor') this.modal.close();
         } else if (this.clientCardOpen) {
           this.closeClientCard();
         } else {
@@ -1852,14 +1891,15 @@ export class SalonScene extends Phaser.Scene {
         decay *= 1.9 * b.dryerFear;
         activeTrigger = true;
       }
-      decay *= b.calmDecay;
+      // мебель в зале (гирлянды, лежанки, фикус) дополнительно снижает спад спокойствия
+      decay *= b.calmDecay * (1 - this.store.decorBonuses.calmDecay);
       // игрушка: питомец отвлечён и спокойнее переносит процедуры
       if (guard) decay *= c.guardMult;
       if (c.calm <= 25) decay *= 1.25;
       c.calm = Math.max(0, c.calm - decay * dt);
     } else if (!c.panicked) {
       const idleDecay = c.stage === 'nails' ? 0.5 : 1;
-      c.calm = Math.max(0, c.calm - 0.3 * idleDecay * b.calmDecay * (guard ? c.guardMult : 1) * dt);
+      c.calm = Math.max(0, c.calm - 0.3 * idleDecay * b.calmDecay * (1 - this.store.decorBonuses.calmDecay) * (guard ? c.guardMult : 1) * dt);
     }
     c.calmSum += c.calm * dt;
     c.calmTime += dt;
@@ -2448,7 +2488,7 @@ export class SalonScene extends Phaser.Scene {
       fontSize: 19,
       radius: 26,
       onClick: () => {
-        if (this.idleActive && !this.modal.isOpen) this.openRenovation();
+        if (this.idleActive && !this.modal.isOpen) this.openDecorModal();
       },
     });
     const btnCall = new UIButton(this, {
@@ -3082,8 +3122,11 @@ export class SalonScene extends Phaser.Scene {
     // «Лавка мелочей»: выбранные средство ухода и украшение дают бонусы к награде
     const careDef = c.careId ? ITEM_BY_ID[c.careId] : undefined;
     const styleDef = c.styleId ? ITEM_BY_ID[c.styleId] : undefined;
-    const bonusXpPct = (careDef?.xpPct ?? 0) + (styleDef?.xpPct ?? 0);
-    const repExtra = (careDef?.rep ?? 0) + (styleDef?.rep ?? 0);
+    // «Обустройство салона»: расставленная мебель и нанятые сотрудники тоже добавляют бонусы
+    const dec = this.store.decorBonuses;
+    const emp = this.store.employeeBonuses;
+    const bonusXpPct = (careDef?.xpPct ?? 0) + (styleDef?.xpPct ?? 0) + dec.xpPct + emp.xpPct;
+    const repExtra = (careDef?.rep ?? 0) + (styleDef?.rep ?? 0) + dec.rep;
 
     const starMult = stars === 3 ? 1.35 : stars === 2 ? 1.0 : 0.7;
     const base = c.def.reward;
@@ -3094,7 +3137,9 @@ export class SalonScene extends Phaser.Scene {
       (c.totalTime <= c.def.parTime ? 0.05 : 0) +
       reputationTip(this.store.data.reputation) +
       (careDef?.tipPct ?? 0) +
-      (styleDef?.tipPct ?? 0);
+      (styleDef?.tipPct ?? 0) +
+      dec.tipPct +
+      emp.tipPct;
     const nightMult = c.slot.night ? 1.25 : 1;
     // эксклюзивный клиент: если всё прошло хорошо (2–3★ без паник) — +25% монет и множитель опыта
     const exotic = !!c.def.exotic;
@@ -3675,6 +3720,23 @@ export class SalonScene extends Phaser.Scene {
       build: (content) => {
         addModalHeader(content, this, w, h, 'Ремонт и гости салона');
         addCloseButton(content, this, w, h, () => this.modal.close());
+        content.add(
+          new UIButton(this, {
+            x: -420,
+            y: -h / 2 + 44,
+            w: 200,
+            h: 38,
+            icon: 'icon_home',
+            label: 'Обустройство',
+            color: 'cream',
+            fontSize: 15,
+            radius: 19,
+            onClick: () => {
+              this.modal.closeSilent();
+              this.openDecorModal('place');
+            },
+          }),
+        );
         const tabs: Array<[RenoTab, string]> = [
           ['zones', 'Ремонт зон'],
           ['styles', 'Стили'],
@@ -3807,7 +3869,7 @@ export class SalonScene extends Phaser.Scene {
       if (lvl >= z.levels.length) {
         c.add(addText(this, x + 22, y + 86, 'Зона отремонтирована!', 16, '#3E9F7C').setOrigin(0, 0.5));
         c.add(
-          addText(this, x + 22, y + 110, z.levels.map((l) => l.name).join(' · '), 14, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 210 } }).setOrigin(0, 0),
+          addText(this, x + 22, y + 110, z.levels.map((l) => l.name).join(' · '), 14, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 240 } }).setOrigin(0, 0),
         );
         const done = new UIButton(this, { x: x + cardW - 112, y: y + 78, w: 190, h: 48, icon: 'icon_check', label: 'Готово', color: 'gold', fontSize: 19, radius: 24, onClick: () => undefined });
         done.setEnabled(false);
@@ -3815,8 +3877,9 @@ export class SalonScene extends Phaser.Scene {
       } else {
         const next = z.levels[lvl];
         const chk = this.store.canRenovate(z.id);
-        c.add(addText(this, x + 22, y + 86, `Следующий шаг: ${next.name}`, 17, COLORS.brown).setOrigin(0, 0.5));
-        c.add(addText(this, x + 22, y + 108, next.desc, 14, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 230 }, lineSpacing: 1 }).setOrigin(0, 0));
+        // подпись не залезает под кнопку покупки: короткий префикс и перенос по ширине
+        c.add(addText(this, x + 22, y + 86, `Дальше: ${next.name}`, 16.5, COLORS.brown, { wordWrap: { width: cardW - 238 }, lineSpacing: -1 }).setOrigin(0, 0.5));
+        c.add(addText(this, x + 22, y + 110, next.desc, 14, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: cardW - 238 }, lineSpacing: 1 }).setOrigin(0, 0));
         let label = String(next.cost);
         let icon = 'icon_coin';
         let color: 'mint' | 'cream' = chk.ok ? 'mint' : 'cream';
@@ -4089,6 +4152,503 @@ export class SalonScene extends Phaser.Scene {
       if (!enabled) btn.setEnabled(false);
       c.add(btn);
     });
+  }
+
+  /* ======================================================================
+   *  ОБУСТРОЙСТВО САЛОНА: мебель, расстановка, расширение, сотрудники
+   * ==================================================================== */
+
+  /** Перерисовывает расставленную мебель в зале поверх фона. */
+  private refreshDecorations(): void {
+    for (const img of this.decorImgs) img.destroy();
+    this.decorImgs = [];
+    if (!this.scene.isActive()) return;
+    for (const [slotId, itemId] of Object.entries(this.store.data.decor.placed)) {
+      const slot = DECOR_SLOT_BY_ID[slotId];
+      const item = DECOR_BY_ID[itemId];
+      if (!slot || !item) continue;
+      const key = `decor_${item.id}`;
+      if (!this.textures.exists(key)) continue;
+      const img = this.add.image(slot.x, slot.y, key).setOrigin(0.5, item.anchorY).setDisplaySize(item.w, item.h).setDepth(slot.depth);
+      this.decorImgs.push(img);
+    }
+  }
+
+  private openDecorModal(tab: DecorTab = 'place'): void {
+    if (this.modal.isOpen) return;
+    this.stopWorkLoop();
+    audio.stopAllLoops();
+    this.decorTab = tab;
+    this.decorMsg = '';
+    this.decorSelected = null;
+    const w = 1120;
+    const h = 700;
+    this.decorTabBtns = [];
+    this.modal.open({
+      name: 'decor',
+      w,
+      h,
+      dismissible: true,
+      onClose: () => {
+        this.decorContent = null;
+        this.decorNote = null;
+        this.decorTabBtns = [];
+        this.decorSelected = null;
+        this.refreshTopBar();
+        this.refreshHudBadges();
+      },
+      build: (content) => {
+        addModalHeader(content, this, w, h, 'Обустройство салона', 'Покупайте мебель, расставляйте её по местам и расширяйте зал');
+        addCloseButton(content, this, w, h, () => this.modal.close());
+        const tabs: Array<[DecorTab, string]> = [
+          ['place', 'Обстановка'],
+          ['shop', 'Мебель'],
+          ['space', 'Расширение и штат'],
+        ];
+        tabs.forEach(([id, label], i) => {
+          const btn = new UIButton(this, {
+            x: -330 + i * 330,
+            y: -h / 2 + 132,
+            w: 310,
+            h: 42,
+            label,
+            color: 'cream',
+            fontSize: 18,
+            radius: 21,
+            silent: true,
+            onClick: () => {
+              if (this.decorTab === id) return;
+              this.decorTab = id;
+              this.decorMsg = '';
+              audio.play('click');
+              this.refreshDecorTabs();
+              this.buildDecorTab();
+            },
+          });
+          this.decorTabBtns.push({ id, btn });
+          content.add(btn);
+        });
+        this.decorContent = this.add.container(0, 0);
+        content.add(this.decorContent);
+        this.decorNote = addText(this, 0, h / 2 - 30, '', 17, '#B0791E').setOrigin(0.5);
+        content.add(this.decorNote);
+        this.refreshDecorTabs();
+        this.buildDecorTab();
+        this.modal.primaryAction = () => this.modal.close();
+      },
+    });
+  }
+
+  private refreshDecorTabs(): void {
+    this.decorTabBtns.forEach(({ id, btn }) => btn.setSelected(id === this.decorTab));
+  }
+
+  private buildDecorTab(): void {
+    const c = this.decorContent;
+    if (!c) return;
+    c.removeAll(true);
+    if (this.decorNote) this.decorNote.setText(this.decorMsg);
+    this.decorMsg = '';
+    if (this.decorTab === 'place') this.buildDecorPlaceTab(c);
+    else if (this.decorTab === 'shop') this.buildDecorShopTab(c);
+    else this.buildDecorSpaceTab(c);
+  }
+
+  private toPreview(x: number, y: number): { x: number; y: number } {
+    return { x: PREV_X0 + x * PREV_SCALE, y: PREV_Y0 + y * PREV_SCALE };
+  }
+
+  /** Вкладка «Обстановка»: мини-превью зала с местами для мебели и выбор предмета. */
+  private buildDecorPlaceTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    // рамка и фон-превью
+    addCard(c, this, PREV_X0 - 6, PREV_Y0 - 6, 708 + 12, 398 + 12, { fill: 0xfff4ea, fillAlpha: 0.9, radius: 18 });
+    const bgKey = this.bgImgKey || this.bgKey;
+    if (bgKey && this.textures.exists(bgKey)) {
+      c.add(this.add.image(PREV_X0 + 354, PREV_Y0 + 199, bgKey).setDisplaySize(708, 398.25));
+    }
+    // расставленная мебель на превью
+    for (const [slotId, itemId] of Object.entries(d.decor.placed)) {
+      const slot = DECOR_SLOT_BY_ID[slotId];
+      const item = DECOR_BY_ID[itemId];
+      if (!slot || !item || !this.textures.exists(item.icon)) continue;
+      const p = this.toPreview(slot.x, slot.y);
+      c.add(
+        this.add
+          .image(p.x, p.y, `decor_${item.id}`)
+          .setOrigin(0.5, item.anchorY)
+          .setDisplaySize(item.w * PREV_SCALE, item.h * PREV_SCALE),
+      );
+    }
+    // маркеры мест
+    for (const slot of DECOR_SLOTS) {
+      const unlocked = slot.reqSpace <= d.space;
+      const p = this.toPreview(slot.x, slot.y);
+      const placedId = d.decor.placed[slot.id];
+      const selected = this.decorSelected === slot.id;
+      const g = this.add.graphics();
+      if (unlocked) {
+        if (placedId) {
+          g.fillStyle(0xffffff, 0.95);
+          g.fillCircle(p.x, p.y, 15);
+          g.lineStyle(3, 0x7fd3a8, 1);
+          g.strokeCircle(p.x, p.y, 15);
+        } else {
+          g.fillStyle(0xfff9f2, 0.92);
+          g.lineStyle(3, 0xe58aa8, 1);
+          g.strokeCircle(p.x, p.y, 14);
+          g.lineStyle(3, 0xe58aa8, 1);
+          g.lineBetween(p.x - 6, p.y, p.x + 6, p.y);
+          g.lineBetween(p.x, p.y - 6, p.x, p.y + 6);
+        }
+      } else {
+        g.fillStyle(0xd9cfc9, 0.92);
+        g.fillCircle(p.x, p.y, 14);
+        g.lineStyle(2.5, 0xb7a9a1, 1);
+        g.strokeCircle(p.x, p.y, 14);
+      }
+      if (selected) {
+        g.lineStyle(4, 0xffc24a, 1);
+        g.strokeCircle(p.x, p.y, 19);
+      }
+      c.add(g);
+      if (!unlocked) c.add(this.add.image(p.x, p.y, 'icon_lock').setDisplaySize(16, 16).setAlpha(0.8));
+      else if (placedId && DECOR_BY_ID[placedId]) c.add(this.add.image(p.x, p.y, DECOR_BY_ID[placedId].icon).setDisplaySize(22, 22));
+      const hit = this.add.zone(p.x, p.y, 38, 38).setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', () => {
+        audio.play('click');
+        this.decorSelected = slot.id;
+        this.decorMsg = '';
+        this.buildDecorTab();
+      });
+      c.add(hit);
+    }
+
+    // сводка бонусов под превью
+    const b = this.store.decorBonuses;
+    const bits: string[] = [];
+    if (b.calmDecay > 0) bits.push(`−${Math.round(b.calmDecay * 100)}% спад спокойствия`);
+    if (b.tipPct > 0) bits.push(`+${Math.round(b.tipPct * 100)}% чаевых`);
+    if (b.xpPct > 0) bits.push(`+${Math.round(b.xpPct * 100)}% опыта`);
+    if (b.rep > 0) bits.push(`+${b.rep.toFixed(2)} репутации`);
+    c.add(
+      addText(this, PREV_X0 + 354, 262, `Мебель в зале: ${Object.keys(d.decor.placed).length} из ${unlockedSlotCount(d.space)} мест`, 15.5, COLORS.brown).setOrigin(0.5),
+    );
+    c.add(
+      addText(this, PREV_X0 + 354, 284, bits.length ? `Бонусы обстановки: ${bits.join(' · ')}` : 'Нажмите на маркер места, чтобы выбрать мебель', 13.5, bits.length ? '#3E9F7C' : COLORS.brownSoft, {
+        fontStyle: 'normal',
+      }).setOrigin(0.5),
+    );
+
+    // правая панель выбора предмета
+    const px = 200;
+    const py = -155;
+    const pw = 350;
+    const ph = 398;
+    addCard(c, this, px, py, pw, ph, { fill: 0xffffff, fillAlpha: 0.86, radius: 20 });
+    const slot = this.decorSelected ? DECOR_SLOT_BY_ID[this.decorSelected] : null;
+    if (!slot) {
+      c.add(addText(this, px + pw / 2, py + 26, 'Куда поставить мебель?', 19, COLORS.brown).setOrigin(0.5));
+      c.add(
+        addText(this, px + pw / 2, py + 56, 'Нажмите на маркер на превью салона — откроются подходящие предметы из вашей коллекции.', 13.5, COLORS.brownSoft, {
+          fontStyle: 'normal',
+          align: 'center',
+          wordWrap: { width: pw - 36 },
+        }).setOrigin(0.5, 0),
+      );
+      const placedList = Object.entries(d.decor.placed)
+        .map(([sid, iid]) => `${DECOR_SLOT_BY_ID[sid]?.name ?? sid} — ${DECOR_BY_ID[iid]?.name ?? iid}`)
+        .join('\n');
+      c.add(
+        addText(this, px + pw / 2, py + 132, placedList || 'Пока в зале пусто. Загляните во вкладку «Мебель»!', 13, placedList ? COLORS.brown : '#B0791E', {
+          fontStyle: 'normal',
+          align: 'center',
+          wordWrap: { width: pw - 36 },
+          lineSpacing: 4,
+        }).setOrigin(0.5, 0),
+      );
+    } else {
+      c.add(addText(this, px + 18, py + 22, slot.name, 17, COLORS.brown).setOrigin(0, 0.5));
+      c.add(addText(this, px + 18, py + 42, DECOR_KIND_LABEL[slot.kind], 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+      const toggle = new UIButton(this, {
+        x: px + pw - 50,
+        y: py + 26,
+        w: 76,
+        h: 28,
+        label: 'Назад',
+        color: 'cream',
+        fontSize: 13,
+        radius: 14,
+        onClick: () => {
+          this.decorSelected = null;
+          this.buildDecorTab();
+        },
+      });
+      c.add(toggle);
+      if (slot.reqSpace > d.space) {
+        const tier = SPACE_TIERS[slot.reqSpace];
+        c.add(
+          addText(this, px + pw / 2, py + 120, `Место закрыто.\nНужно расширение «${tier.name}» (${tier.reqLevel} ур.).\nЗагляните во вкладку «Расширение и штат».`, 15, '#B0791E', {
+            fontStyle: 'normal',
+            align: 'center',
+            wordWrap: { width: pw - 40 },
+            lineSpacing: 4,
+          }).setOrigin(0.5, 0),
+        );
+      } else {
+        const items = DECOR_ITEMS.filter((it) => it.kind === slot.kind && d.decor.owned.includes(it.id));
+        if (items.length === 0) {
+          c.add(
+            addText(this, px + pw / 2, py + 110, `Для этого места пока нет подходящей мебели.\nКупите её во вкладке «Мебель» — подойдёт: ${DECOR_KIND_LABEL[slot.kind].toLowerCase()}.`, 14, '#B0791E', {
+              fontStyle: 'normal',
+              align: 'center',
+              wordWrap: { width: pw - 40 },
+              lineSpacing: 3,
+            }).setOrigin(0.5, 0),
+          );
+        }
+        // сетка 2×3 карточек предметов
+        const cw = 160;
+        const ch = 108;
+        items.slice(0, 6).forEach((it, i) => {
+          const col = i % 2;
+          const row = Math.floor(i / 2);
+          const x = px + 12 + col * 166;
+          const y = py + 62 + row * 112;
+          const here = d.decor.placed[slot.id] === it.id;
+          const elsewhere = this.store.decorSlotOf(it.id);
+          const cx = x + cw / 2;
+          addCard(c, this, x, y, cw, ch, { fill: here ? 0xfff8e6 : 0xffffff, fillAlpha: 0.9, border: here ? 0xf0c060 : 0xf0d5c6, radius: 14 });
+          c.add(this.add.image(cx, y + 20, it.icon).setDisplaySize(30, 30));
+          c.add(addText(this, cx, y + 36, it.name, 11.5, COLORS.brown, { align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0));
+          c.add(
+            addText(this, cx, y + 64, decorEffectText(it), 9.5, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0),
+          );
+          const label = here ? 'Убрать' : elsewhere ? 'Перенести' : 'Поставить';
+          const btn = new UIButton(this, {
+            x: cx,
+            y: y + 92,
+            w: cw - 22,
+            h: 24,
+            label,
+            color: here ? 'cream' : 'mint',
+            fontSize: 12,
+            radius: 12,
+            onClick: () => {
+              const ok = this.store.placeDecor(slot.id, here ? null : it.id);
+              if (!ok) {
+                audio.play('error');
+                return;
+              }
+              audio.play(here ? 'click' : 'upgrade');
+              this.decorMsg = here ? `Убрано: ${it.name}` : `${it.name} — на месте «${slot.name}»`;
+              this.refreshDecorations();
+              this.refreshTopBar();
+              this.buildDecorTab();
+            },
+          });
+          c.add(btn);
+        });
+      }
+    }
+  }
+
+  /** Вкладка «Мебель»: витрина предметов по наборам (обычные и праздничные). */
+  private buildDecorShopTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    c.add(this.add.image(-508, -176, 'icon_coin').setDisplaySize(26, 26));
+    c.add(addText(this, -488, -176, `${d.coins}`, 21, '#7A5220').setOrigin(0, 0.5));
+    c.add(addText(this, -420, -176, '· Купите мебель и расставьте её во вкладке «Обстановка»', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+
+    const cols = 6;
+    const cw = 166;
+    const ch = 122;
+    let y = -150;
+    for (const pack of DECOR_PACK_ORDER) {
+      const items = DECOR_ITEMS.filter((it) => it.pack === pack);
+      if (!items.length) continue;
+      if (y > -148) y += 12;
+      c.add(addText(this, -516, y, DECOR_PACK_LABEL[pack], 16.5, pack === 'newyear' ? '#C2557A' : COLORS.brown).setOrigin(0, 0.5));
+      y += 8;
+      items.forEach((it, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const x = -516 + col * 172;
+        const cy = y + row * 128;
+        const cx = x + cw / 2;
+        const owned = d.decor.owned.includes(it.id);
+        const placed = this.store.decorSlotOf(it.id) !== null;
+        const chk = this.store.canBuyDecor(it.id);
+        addCard(c, this, x, cy, cw, ch, { fill: owned ? 0xfffdf9 : 0xffffff, fillAlpha: 0.86, border: chk.ok ? 0xa7e0cb : 0xf0d5c6, radius: 16 });
+        c.add(this.add.image(cx, cy + 20, it.icon).setDisplaySize(34, 34));
+        c.add(addText(this, cx, cy + 38, it.name, 12, COLORS.brown, { align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0));
+        c.add(
+          addText(this, cx, cy + 66, decorEffectText(it), 9.8, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cw - 14 }, lineSpacing: -1 }).setOrigin(0.5, 0),
+        );
+        let label = owned ? (placed ? 'В обстановке' : 'Куплено') : `Купить · ${it.price}`;
+        let enabled = chk.ok;
+        if (!owned) {
+          if (chk.reason === 'level') label = `С ${chk.reqLevel} ур.`;
+          else if (chk.reason === 'coins') label = `Нужно ${it.price}`;
+        }
+        const btn = new UIButton(this, {
+          x: cx,
+          y: cy + 106,
+          w: cw - 20,
+          h: 26,
+          label,
+          color: chk.ok ? 'mint' : owned ? 'gold' : 'cream',
+          fontSize: 12.5,
+          radius: 13,
+          onClick: () => {
+            if (!this.store.buyDecor(it.id)) {
+              audio.play('error');
+              return;
+            }
+            audio.play('upgrade');
+            this.decorMsg = `Куплено: ${it.name}. Теперь его можно поставить во вкладке «Обстановка»`;
+            this.refreshTopBar();
+            this.buildDecorTab();
+          },
+        });
+        if (!enabled) btn.setEnabled(false);
+        c.add(btn);
+      });
+      y += Math.ceil(items.length / cols) * 128 + 4;
+    }
+  }
+
+  /** Вкладка «Расширение и штат»: покупка расширений зала и наём сотрудников (с 8 ур.). */
+  private buildDecorSpaceTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    const leftX = -520;
+    const colW = 500;
+    c.add(addText(this, leftX, -176, `Пространство салона · мест для мебели: ${unlockedSlotCount(d.space)}`, 19, COLORS.brown).setOrigin(0, 0.5));
+    SPACE_TIERS.forEach((t, i) => {
+      const y = -148 + i * 126;
+      const owned = d.space >= t.tier;
+      const isNext = d.space + 1 === t.tier;
+      addCard(c, this, leftX, y, colW, 118, { fill: owned ? 0xf1fbf6 : 0xffffff, fillAlpha: 0.86, border: owned ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
+      c.add(addText(this, leftX + 20, y + 24, t.name, 19, COLORS.brown).setOrigin(0, 0.5));
+      c.add(
+        addText(this, leftX + 20, y + 44, `${t.workplaces} ${t.workplaces === 1 ? 'рабочее место' : 'рабочих места'}${i > 0 ? ` · с ${t.reqLevel} ур.` : ''}`, 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
+      );
+      c.add(
+        addText(this, leftX + 20, y + 64, t.desc, 12.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: colW - 190 }, lineSpacing: 1 }).setOrigin(0, 0),
+      );
+      if (t.tier === 0) {
+        c.add(addText(this, leftX + colW - 20, y + 92, owned ? 'Текущий зал' : '', 15, '#3E9F7C').setOrigin(1, 0.5));
+      } else if (owned) {
+        c.add(addText(this, leftX + colW - 20, y + 92, 'Расширено', 16, '#3E9F7C').setOrigin(1, 0.5));
+      } else {
+        const chk = this.store.canBuySpace();
+        let label = `Расширить · ${t.cost}`;
+        let enabled = false;
+        if (!isNext) label = 'Сначала предыдущее';
+        else if (chk.reason === 'level') label = `С ${t.reqLevel} ур.`;
+        else if (chk.reason === 'coins') label = `Нужно ${t.cost}`;
+        else enabled = true;
+        const btn = new UIButton(this, {
+          x: leftX + colW - 104,
+          y: y + 90,
+          w: 176,
+          h: 34,
+          icon: enabled ? 'icon_coin' : undefined,
+          label,
+          color: enabled ? 'mint' : 'cream',
+          fontSize: 14,
+          radius: 17,
+          onClick: () => {
+            if (!this.store.buySpace()) {
+              audio.play('error');
+              return;
+            }
+            audio.play('upgrade');
+            this.decorMsg = `Зал расширен: «${t.name}»! Открыто мест для мебели: ${unlockedSlotCount(this.store.data.space)}`;
+            this.refreshDecorations();
+            this.refreshTopBar();
+            this.refreshHudBadges();
+            this.buildDecorTab();
+          },
+        });
+        if (!enabled) btn.setEnabled(false);
+        c.add(btn);
+      }
+    });
+
+    // правая колонка: штат и пассивный доход
+    const rx = leftX + colW + 22;
+    const rw = 500;
+    const cap = employeeCapacity(d.space);
+    c.add(addText(this, rx, -176, `Штат и пассивный доход · сотрудников: ${d.employees.length} / ${cap}`, 19, COLORS.brown).setOrigin(0, 0.5));
+    EMPLOYEES.forEach((e, i) => {
+      const y = -144 + i * 108;
+      const hired = d.employees.includes(e.id);
+      const chk = this.store.canHireEmployee(e.id);
+      addCard(c, this, rx, y, rw, 100, { fill: hired ? 0xf1fbf6 : 0xffffff, fillAlpha: 0.86, border: hired ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
+      this.drawAvatar(c, rx + 42, y + 50, 26, e.color, e.accent, e.letter);
+      c.add(addText(this, rx + 80, y + 22, e.name, 18, COLORS.brown).setOrigin(0, 0.5));
+      c.add(addText(this, rx + 80, y + 43, `${e.role} · рабочее место №${e.workplace}`, 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+      c.add(addText(this, rx + 80, y + 66, employeeEffectText(e), 12.5, '#3E9F7C', { fontStyle: 'normal', wordWrap: { width: rw - 250 } }).setOrigin(0, 0.5));
+      if (hired) {
+        c.add(addText(this, rx + rw - 18, y + 50, 'Работает', 16, '#3E9F7C').setOrigin(1, 0.5));
+      } else {
+        let label = `Нанять · ${e.hireCost}`;
+        if (chk.reason === 'level') label = `С ${chk.reqLevel} ур.`;
+        else if (chk.reason === 'space') label = `Нужно место №${e.workplace}`;
+        else if (chk.reason === 'cap') label = 'Нет рабочих мест';
+        else if (chk.reason === 'coins') label = `Нужно ${e.hireCost}`;
+        const btn = new UIButton(this, {
+          x: rx + rw - 86,
+          y: y + 50,
+          w: 150,
+          h: 40,
+          icon: chk.ok ? 'icon_coin' : undefined,
+          label,
+          color: chk.ok ? 'gold' : 'cream',
+          fontSize: 13.5,
+          radius: 20,
+          onClick: () => {
+            if (!this.store.hireEmployee(e.id)) {
+              audio.play('error');
+              return;
+            }
+            audio.play('upgrade');
+            this.decorMsg = `${e.name} — в команде! Пассивный доход: ${this.store.passiveRatePerHour()} монет/ч`;
+            this.refreshTopBar();
+            this.buildDecorTab();
+          },
+        });
+        if (!chk.ok) btn.setEnabled(false);
+        c.add(btn);
+      }
+    });
+    // сводка дохода
+    const sy = -144 + EMPLOYEES.length * 108;
+    addCard(c, this, rx, sy, rw, 104, { fill: 0xfff8e6, fillAlpha: 0.9, border: 0xf0c060, radius: 18 });
+    const rate = this.store.passiveRatePerHour();
+    const staff = d.upgrades.staff;
+    const empRate = this.store.employeeBonuses.rate;
+    const mode247 = d.upgrades.mode247 > 0;
+    c.add(addText(this, rx + 18, sy + 22, `Пассивный доход: ${rate} монет/ч`, 18, '#B0791E').setOrigin(0, 0.5));
+    c.add(
+      addText(
+        this,
+        rx + 18,
+        sy + 46,
+        `Помощник Таня: ${staff * 15} в час · сотрудники: ${empRate} в час${mode247 ? ' · режим 24/7: +25 в час, ×1.25' : ''}`,
+        12.5,
+        COLORS.brownSoft,
+        { fontStyle: 'normal', wordWrap: { width: rw - 36 }, lineSpacing: 1 },
+      ).setOrigin(0, 0),
+    );
+    c.add(
+      addText(this, rx + 18, sy + 74, 'Доход копится, пока вас нет в игре (до 4 часов, 24/7 — до 8 часов). Рабочие места открываются расширением зала.', 11.5, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        wordWrap: { width: rw - 36 },
+        lineSpacing: 1,
+      }).setOrigin(0, 0),
+    );
   }
 
   private doRenovation(zone: ZoneId): void {
@@ -4739,6 +5299,11 @@ export class SalonScene extends Phaser.Scene {
       styleId: c ? c.styleId : null,
       treatUsed: c ? c.treatUsed : false,
       toyUsed: c ? c.toyUsed : false,
+      space: this.store.data.space,
+      decorPlaced: { ...this.store.data.decor.placed },
+      decorOwned: [...this.store.data.decor.owned],
+      employees: [...this.store.data.employees],
+      decorBonuses: { ...this.store.decorBonuses },
       lastReward: this.lastReward,
       lastError: errors.length > 0 ? errors[errors.length - 1] : null,
     };

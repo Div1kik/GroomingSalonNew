@@ -195,6 +195,12 @@ export interface Snapshot {
   styleId: string | null;
   treatUsed: boolean;
   toyUsed: boolean;
+  /** «Обустройство салона»: расширение, расстановка мебели, сотрудники. */
+  space: number;
+  decorPlaced: Record<string, string>;
+  decorOwned: string[];
+  employees: string[];
+  decorBonuses: { calmDecay: number; tipPct: number; xpPct: number; rep: number };
   lastReward: RewardResult | null;
   lastError: string | null;
 }

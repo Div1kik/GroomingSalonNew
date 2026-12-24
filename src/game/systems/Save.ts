@@ -15,6 +15,21 @@ import {
 import { GUESTS_PER_DAY } from '../data/social';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
+import {
+  DECOR_BY_ID,
+  DECOR_ITEMS,
+  DECOR_SLOT_BY_ID,
+  DECOR_SLOTS,
+  EMPLOYEE_BY_ID,
+  EMPLOYEES,
+  MAX_SPACE,
+  SPACE_TIERS,
+  decorBonuses,
+  employeeBonuses,
+  employeeCapacity,
+  type DecorBonuses,
+  type EmployeeBonuses,
+} from '../data/decor';
 import type { StorageAdapter } from './Storage';
 
 export const SAVE_VERSION = 1;
@@ -68,6 +83,12 @@ export interface SaveData {
   ads: { day: number; extraCoinsUsed: number; dayBonusDay: number; lastInterstitialDay: number; bundleDay: number };
   /** «Лавка мелочей»: запас расходуемых товаров (id → количество). */
   inventory: Record<string, number>;
+  /** «Обустройство салона»: купленная мебель и расстановка (id места → id предмета). */
+  decor: { owned: string[]; placed: Record<string, string> };
+  /** Уровень расширения зала: 0 — базовый, 1 (с 5 ур.), 2 (с 8 ур.). */
+  space: number;
+  /** Нанятые сотрудники (id из EMPLOYEES). */
+  employees: string[];
   /** Репутация салона 0..5: растёт от звёзд за заказы, влияет на поток клиентов и чаевые. */
   reputation: number;
   tutorialSeen: boolean;
@@ -133,6 +154,9 @@ export function createDefaultSave(muted = false): SaveData {
     dailyGift: { lastKey: '', streak: 0 },
     ads: { day: 0, extraCoinsUsed: 0, dayBonusDay: 0, lastInterstitialDay: 0, bundleDay: 0 },
     inventory: { ...STARTER_ITEMS },
+    decor: { owned: [], placed: {} },
+    space: 0,
+    employees: [],
     reputation: 3,
     tutorialSeen: false,
     muted,
@@ -207,6 +231,9 @@ export function sanitizeSave(raw: unknown): SaveData {
       bundleDay: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.bundleDay, 0))),
     },
     inventory: {},
+    decor: { owned: [], placed: {} },
+    space: 0,
+    employees: [],
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
@@ -256,6 +283,35 @@ export function sanitizeSave(raw: unknown): SaveData {
   if (!data.stylesOwned.includes(data.style)) data.style = 'classic';
   if (Array.isArray(r.collection)) {
     data.collection = r.collection.filter((id): id is string => typeof id === 'string' && !!TROPHY_BY_ID[id]);
+  }
+  // «Обустройство салона»: расширение, мебель, сотрудники
+  data.space = Math.min(MAX_SPACE, Math.max(0, Math.round(num(r.space, 0))));
+  if (r.decor && typeof r.decor === 'object') {
+    const rd = r.decor as { owned?: unknown; placed?: unknown };
+    const owned = new Set<string>();
+    if (Array.isArray(rd.owned)) {
+      for (const id of rd.owned) if (typeof id === 'string' && DECOR_BY_ID[id]) owned.add(id);
+    }
+    data.decor.owned = DECOR_ITEMS.filter((it) => owned.has(it.id)).map((it) => it.id);
+    if (rd.placed && typeof rd.placed === 'object') {
+      const used = new Set<string>();
+      for (const slot of DECOR_SLOTS) {
+        if (slot.reqSpace > data.space) continue;
+        const itemId = (rd.placed as Record<string, unknown>)[slot.id];
+        if (typeof itemId !== 'string') continue;
+        const item = DECOR_BY_ID[itemId];
+        if (!item || !owned.has(itemId) || used.has(itemId)) continue;
+        if (item.kind !== slot.kind) continue;
+        data.decor.placed[slot.id] = itemId;
+        used.add(itemId);
+      }
+    }
+  }
+  if (Array.isArray(r.employees)) {
+    const hired = new Set<string>();
+    for (const id of r.employees) if (typeof id === 'string' && EMPLOYEE_BY_ID[id]) hired.add(id);
+    const cap = employeeCapacity(data.space);
+    data.employees = EMPLOYEES.filter((e) => hired.has(e.id)).slice(0, cap).map((e) => e.id);
   }
   if (r.social && typeof r.social === 'object') {
     const s = r.social as Partial<SocialSave>;
@@ -650,6 +706,140 @@ export class GameStore {
     for (const id of ids) this.addItem(id, AD_BUNDLE[id]);
     this.requestSave();
     return ids;
+  }
+
+  /* ------------------------- Обустройство салона ------------------------- */
+
+  decorOwned(id: string): boolean {
+    return this.data.decor.owned.includes(id);
+  }
+
+  decorPlacedAt(slotId: string): string | null {
+    return this.data.decor.placed[slotId] ?? null;
+  }
+
+  /** Где сейчас стоит предмет (id места) или null. */
+  decorSlotOf(itemId: string): string | null {
+    for (const [slot, id] of Object.entries(this.data.decor.placed)) if (id === itemId) return slot;
+    return null;
+  }
+
+  canBuyDecor(id: string): { ok: boolean; reason: 'ok' | 'owned' | 'level' | 'coins'; price: number; reqLevel: number } {
+    const def = DECOR_BY_ID[id];
+    if (!def) return { ok: false, reason: 'owned', price: 0, reqLevel: 1 };
+    const reqLevel = def.reqLevel;
+    if (this.data.decor.owned.includes(id)) return { ok: false, reason: 'owned', price: def.price, reqLevel };
+    if (this.data.level < reqLevel) return { ok: false, reason: 'level', price: def.price, reqLevel };
+    if (this.data.coins < def.price) return { ok: false, reason: 'coins', price: def.price, reqLevel };
+    return { ok: true, reason: 'ok', price: def.price, reqLevel };
+  }
+
+  buyDecor(id: string): boolean {
+    const chk = this.canBuyDecor(id);
+    if (!chk.ok) return false;
+    if (!this.spendCoins(chk.price)) return false;
+    this.data.decor.owned.push(id);
+    this.requestSave();
+    return true;
+  }
+
+  /** Можно ли поставить предмет в место (itemId = null — убрать). */
+  canPlaceDecor(slotId: string, itemId: string | null): { ok: boolean; reason: 'ok' | 'slot' | 'locked' | 'item' | 'kind' | 'owned' } {
+    const slot = DECOR_SLOT_BY_ID[slotId];
+    if (!slot) return { ok: false, reason: 'slot' };
+    if (slot.reqSpace > this.data.space) return { ok: false, reason: 'locked' };
+    if (itemId === null) return { ok: true, reason: 'ok' };
+    const item = DECOR_BY_ID[itemId];
+    if (!item) return { ok: false, reason: 'item' };
+    if (!this.data.decor.owned.includes(itemId)) return { ok: false, reason: 'owned' };
+    if (item.kind !== slot.kind) return { ok: false, reason: 'kind' };
+    return { ok: true, reason: 'ok' };
+  }
+
+  /** Поставить предмет в место (или убрать, если itemId = null). Предмет переносится из старого места. */
+  placeDecor(slotId: string, itemId: string | null): boolean {
+    const chk = this.canPlaceDecor(slotId, itemId);
+    if (!chk.ok) return false;
+    if (itemId === null) {
+      if (!(slotId in this.data.decor.placed)) return true;
+      delete this.data.decor.placed[slotId];
+      this.requestSave();
+      return true;
+    }
+    if (this.data.decor.placed[slotId] === itemId) return true;
+    const prev = this.decorSlotOf(itemId);
+    if (prev) delete this.data.decor.placed[prev];
+    this.data.decor.placed[slotId] = itemId;
+    this.requestSave();
+    return true;
+  }
+
+  /* ------------------------- Расширение зала ------------------------- */
+
+  /** Проверка покупки следующего расширения. */
+  canBuySpace(): { ok: boolean; reason: 'ok' | 'max' | 'level' | 'coins'; cost: number; reqLevel: number; next: number } {
+    const cur = this.data.space;
+    if (cur >= MAX_SPACE) return { ok: false, reason: 'max', cost: 0, reqLevel: 0, next: cur };
+    const def = SPACE_TIERS[cur + 1];
+    if (this.data.level < def.reqLevel) return { ok: false, reason: 'level', cost: def.cost, reqLevel: def.reqLevel, next: cur + 1 };
+    if (this.data.coins < def.cost) return { ok: false, reason: 'coins', cost: def.cost, reqLevel: def.reqLevel, next: cur + 1 };
+    return { ok: true, reason: 'ok', cost: def.cost, reqLevel: def.reqLevel, next: cur + 1 };
+  }
+
+  buySpace(): boolean {
+    const chk = this.canBuySpace();
+    if (!chk.ok) return false;
+    if (!this.spendCoins(chk.cost)) return false;
+    this.data.space = chk.next;
+    this.requestSave();
+    return true;
+  }
+
+  /* ------------------------- Сотрудники ------------------------- */
+
+  /** Состояние найма сотрудника и текст кнопки. */
+  canHireEmployee(id: string): { ok: boolean; reason: 'ok' | 'hired' | 'level' | 'space' | 'cap' | 'coins'; cost: number; reqLevel: number } {
+    const def = EMPLOYEE_BY_ID[id];
+    if (!def) return { ok: false, reason: 'hired', cost: 0, reqLevel: 1 };
+    if (this.data.employees.includes(id)) return { ok: false, reason: 'hired', cost: def.hireCost, reqLevel: def.reqLevel };
+    if (this.data.level < def.reqLevel) return { ok: false, reason: 'level', cost: def.hireCost, reqLevel: def.reqLevel };
+    // рабочее место сотрудника открывается, когда зал расширен на def.workplace уровней
+    if (this.data.space < def.workplace) return { ok: false, reason: 'space', cost: def.hireCost, reqLevel: def.reqLevel };
+    if (this.data.employees.length >= employeeCapacity(this.data.space)) {
+      return { ok: false, reason: 'cap', cost: def.hireCost, reqLevel: def.reqLevel };
+    }
+    if (this.data.coins < def.hireCost) return { ok: false, reason: 'coins', cost: def.hireCost, reqLevel: def.reqLevel };
+    return { ok: true, reason: 'ok', cost: def.hireCost, reqLevel: def.reqLevel };
+  }
+
+  hireEmployee(id: string): boolean {
+    const chk = this.canHireEmployee(id);
+    if (!chk.ok) return false;
+    if (!this.spendCoins(chk.cost)) return false;
+    this.data.employees.push(id);
+    if (this.data.employees.length > 8) this.data.employees.length = 8;
+    this.requestSave();
+    return true;
+  }
+
+  /** Бонусы расставленной мебели (спад спокойствия, чаевые, опыт, репутация). */
+  get decorBonuses(): DecorBonuses {
+    return decorBonuses(this.data.decor.placed);
+  }
+
+  /** Бонусы нанятых сотрудников и их базовый пассивный доход. */
+  get employeeBonuses(): EmployeeBonuses {
+    return employeeBonuses(this.data.employees);
+  }
+
+  /** Пассивный доход в час с учётом всех множителей (для подсказок в интерфейсе). */
+  passiveRatePerHour(): number {
+    const b = computeBonuses(this.data.upgrades, this.data.level);
+    const emp = this.employeeBonuses;
+    const staff = this.data.upgrades.staff;
+    const mode247 = this.data.upgrades.mode247 > 0;
+    const base = staff * 15 + emp.rate + (mode247 ? 25 : 0);
+    return Math.round(base * b.rewardMult * (mode247 ? 1.25 : 1));
   }
 
   /* ------------------------- Возвращение: подарок и пассивный доход ------------------------- */
