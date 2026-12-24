@@ -19,6 +19,14 @@ export class PetActor {
   private dirtImg: Phaser.GameObjects.Image;
   private wetImg: Phaser.GameObjects.Image;
   private foamImg: Phaser.GameObjects.Image;
+  /** «Надетое» украшение (бантик, ленточка…) — рисуется поверх шёрстки. */
+  private accImg: Phaser.GameObjects.Image;
+  /**
+   * Целевые прозрачности наложений. Сглаживаем их в update() покадрово,
+   * а не твинами: во время мытья/сушки значения меняются каждый кадр, и
+   * раньше на каждый кадр создавался новый твин (сотни твинов → фризы).
+   */
+  private overlayTarget = { dirt: 1, wet: 0, foam: 0 };
 
   private petId: PetId;
   private fur: FurState = 'shaggy';
@@ -51,7 +59,8 @@ export class PetActor {
     this.wetImg = scene.add.image(0, 0, 'ov_wet').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
     this.dirtImg = scene.add.image(0, 0, 'ov_dirt').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(1);
     this.foamImg = scene.add.image(0, 0, 'ov_foam').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
-    this.inner.add([this.sprite, this.wetImg, this.dirtImg, this.foamImg]);
+    this.accImg = scene.add.image(0, 0, '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS).setVisible(false);
+    this.inner.add([this.sprite, this.wetImg, this.dirtImg, this.foamImg, this.accImg]);
     this.root.setScale(PET_SCALE);
 
     // лёгкое «дыхание» питомца
@@ -101,10 +110,22 @@ export class PetActor {
     this.blinkTimer = 1.6 + Math.random() * 2.4;
     this.stopShiver();
     this.setSpriteTexture(petKey(petId, this.fur, this.expr));
+    this.overlayTarget = { dirt: 1, wet: 0, foam: 0 };
     this.dirtImg.setAlpha(1);
     this.wetImg.setAlpha(0);
     this.foamImg.setAlpha(0);
+    this.setAccessory(null);
     this.root.setVisible(true);
+  }
+
+  /** Надеть украшение (id товара из лавки) или снять его (null). */
+  setAccessory(id: string | null): void {
+    const key = id ? `wear_${id}` : '';
+    if (id && key && this.scene.textures.exists(key)) {
+      this.accImg.setTexture(key).setDisplaySize(PET_DESIGN_SIZE, PET_DESIGN_SIZE).setVisible(true).setAlpha(1);
+    } else {
+      this.accImg.setVisible(false);
+    }
   }
 
   setVisible(v: boolean): void {
@@ -138,6 +159,20 @@ export class PetActor {
   }
 
   update(dt: number): void {
+    // плавное приближение наложений (грязь/мокрость/пена) к целевой прозрачности — без твинов
+    const k = 1 - Math.exp(-dt / 0.09);
+    const step = (img: Phaser.GameObjects.Image, target: number): void => {
+      const cur = img.alpha;
+      if (Math.abs(target - cur) < 0.004) {
+        if (cur !== target) img.setAlpha(target);
+        return;
+      }
+      img.setAlpha(cur + (target - cur) * k);
+    };
+    step(this.dirtImg, this.overlayTarget.dirt);
+    step(this.wetImg, this.overlayTarget.wet);
+    step(this.foamImg, this.overlayTarget.foam);
+
     if (this.happyFlash > 0) {
       this.happyFlash -= dt;
       if (this.happyFlash <= 0) {
@@ -168,17 +203,14 @@ export class PetActor {
   }
 
   setOverlays(o: Overlays, animate = true): void {
-    const apply = (img: Phaser.GameObjects.Image, target: number) => {
+    const apply = (img: Phaser.GameObjects.Image, key: 'dirt' | 'wet' | 'foam', target: number) => {
       const t = Phaser.Math.Clamp(target, 0, 1);
-      if (animate && Math.abs(img.alpha - t) > 0.005) {
-        this.scene.tweens.add({ targets: img, alpha: t, duration: 180 });
-      } else {
-        img.setAlpha(t);
-      }
+      this.overlayTarget[key] = t;
+      if (!animate) img.setAlpha(t);
     };
-    if (o.dirt !== undefined) apply(this.dirtImg, o.dirt);
-    if (o.wet !== undefined) apply(this.wetImg, o.wet);
-    if (o.foam !== undefined) apply(this.foamImg, o.foam);
+    if (o.dirt !== undefined) apply(this.dirtImg, 'dirt', o.dirt);
+    if (o.wet !== undefined) apply(this.wetImg, 'wet', o.wet);
+    if (o.foam !== undefined) apply(this.foamImg, 'foam', o.foam);
   }
 
   private refreshTexture(): void {

@@ -128,6 +128,13 @@ export interface RewardResult {
   /** Первая встреча с клиентом (новый знакомый). */
   firstMeet?: boolean;
   clientId?: string;
+  /** Выбранное уходовое средство и украшение (лавка мелочей). */
+  careId?: string;
+  styleId?: string;
+  /** Бонус к опыту от средства и украшения (доля: 0.15 = +15%). */
+  bonusXpPct?: number;
+  /** Дополнительный бонус к репутации за средства и украшения. */
+  repExtra?: number;
 }
 
 export interface QuestState {
@@ -183,6 +190,11 @@ export interface Snapshot {
   /** Эксклюзивный ли клиент и его особенности характера. */
   exotic: boolean;
   triggers: TriggerId[];
+  /** Свобода выбора: средство на этапе ухода, украшение в финале, лакомство/игрушка. */
+  careId: string | null;
+  styleId: string | null;
+  treatUsed: boolean;
+  toyUsed: boolean;
   lastReward: RewardResult | null;
   lastError: string | null;
 }

@@ -8,6 +8,7 @@ import { applyCamera, isTouchDevice, requestFullscreen, toggleFullscreen, viewpo
 import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
 import { addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
+import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, type NativeUpdater, type UpdateInfo } from '../version';
 
 /** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
@@ -24,6 +25,10 @@ export class MenuScene extends Phaser.Scene {
   private fsBtn!: Phaser.GameObjects.Container;
   private starting = false;
   private built = false;
+  /** Найдено ли обновление Android-сборки (APK поверх текущей версии). */
+  private updateInfo: UpdateInfo | null = null;
+  private updateShown = false;
+  private updateBtn: UIButton | null = null;
 
   private bgImg: Phaser.GameObjects.Image | null = null;
   private bgKey = '';
@@ -63,6 +68,9 @@ export class MenuScene extends Phaser.Scene {
     this.bgKey = '';
     this.gamePromise = null;
     this.sparkles = [];
+    this.updateInfo = null;
+    this.updateShown = false;
+    this.updateBtn = null;
     this.modal = new ModalHost(this);
     audio.setScene('menu');
     this.cameras.main.setBackgroundColor('#F6DAD2');
@@ -83,7 +91,7 @@ export class MenuScene extends Phaser.Scene {
           this.onPrimary();
         }
       } else if (ev.key === 'Escape' && this.modal.isOpen) {
-        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto') this.modal.close();
+        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update') this.modal.close();
       }
     });
 
@@ -104,6 +112,151 @@ export class MenuScene extends Phaser.Scene {
     window.setTimeout(() => {
       if (this.sys.isActive() && !this.starting) this.showReturnModals();
     }, 420);
+    // Android-оболочка: проверяем, не вышла ли новая версия (обновление — поверх, без переустановки)
+    void this.checkForUpdate();
+  }
+
+  /* ------------------------- Обновление Android-сборки ------------------------- */
+
+  private nativeUpdater(): NativeUpdater | null {
+    const u = (window as unknown as { GSUpdater?: NativeUpdater }).GSUpdater;
+    return u && typeof u.versionCode === 'function' ? u : null;
+  }
+
+  /**
+   * Сверяет версию установленного APK с манифестом последней сборки.
+   * В браузере ничего не делает: веб-версия всегда свежая с сайта.
+   */
+  async checkForUpdate(): Promise<UpdateInfo | null> {
+    const native = this.nativeUpdater();
+    if (!native) return null;
+    let cur = APP_VERSION_CODE;
+    try {
+      cur = Number(native.versionCode()) || APP_VERSION_CODE;
+    } catch {
+      cur = APP_VERSION_CODE;
+    }
+    try {
+      const res = await fetch(`${UPDATE_MANIFEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return null;
+      const info = (await res.json()) as UpdateInfo;
+      if (!info || typeof info.versionCode !== 'number' || info.versionCode <= cur) return null;
+      if (!this.sys.isActive() || this.starting) return null;
+      this.updateInfo = info;
+      this.refreshUpdateButton();
+      // окно обновления показываем, когда закрыты окна возвращения; иначе остаётся кнопка в меню
+      window.setTimeout(() => {
+        if (this.sys.isActive() && !this.starting && this.updateInfo && !this.modal.isOpen) this.openUpdateModal();
+      }, 900);
+      return info;
+    } catch {
+      // нет сети / GitHub недоступен — не мешаем игре
+      return null;
+    }
+  }
+
+  /** Кнопка «Обновить до vX» под кнопками меню (появляется, если найдено обновление). */
+  private refreshUpdateButton(): void {
+    if (!this.updateInfo) return;
+    const label = `Обновить до v${this.updateInfo.versionName ?? ''}`.trim();
+    if (!this.updateBtn) {
+      this.updateBtn = new UIButton(this, {
+        x: 640,
+        y: 566,
+        w: 300,
+        h: 46,
+        icon: 'icon_arrow',
+        label,
+        color: 'gold',
+        fontSize: 19,
+        radius: 23,
+        onClick: () => this.openUpdateModal(),
+      });
+      this.updateBtn.setDepth(31);
+      this.relayout();
+    } else {
+      this.updateBtn.setLabel(label).setVisible(true);
+    }
+  }
+
+  private openUpdateModal(): void {
+    const info = this.updateInfo;
+    if (!info || !this.sys.isActive()) return;
+    this.updateShown = true;
+    const w = 640;
+    const h = 430;
+    const notes = info.notes ? String(info.notes) : '';
+    this.modal.open({
+      name: 'update',
+      w,
+      h,
+      dismissible: true,
+      build: (content) => {
+        content.add(addText(this, 0, -h / 2 + 50, 'Доступно обновление', 34, COLORS.pinkDeep).setOrigin(0.5));
+        content.add(this.add.image(0, -h / 2 + 112, 'icon_gift').setDisplaySize(52, 52));
+        content.add(
+          addText(
+            this,
+            0,
+            -h / 2 + 162,
+            `Вышла версия ${info.versionName ?? info.versionCode} (у вас ${APP_VERSION}).\nОна установится поверх текущей — прогресс и монеты сохранятся!`,
+            18,
+            COLORS.brown,
+            { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 }, lineSpacing: 3 },
+          ).setOrigin(0.5),
+        );
+        if (notes) {
+          content.add(
+            addText(this, 0, -h / 2 + 246, notes, 15, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 100 }, lineSpacing: 2 }).setOrigin(0.5),
+          );
+        }
+        const btn = new UIButton(this, {
+          x: 0,
+          y: h / 2 - 116,
+          w: 320,
+          h: 58,
+          icon: 'icon_arrow',
+          label: 'Обновить сейчас',
+          color: 'pink',
+          fontSize: 23,
+          onClick: () => this.startUpdate(btn),
+        });
+        content.add(btn);
+        content.add(
+          new UIButton(this, {
+            x: 0,
+            y: h / 2 - 52,
+            w: 220,
+            h: 46,
+            label: 'Позже',
+            color: 'cream',
+            fontSize: 19,
+            onClick: () => this.modal.close(),
+          }),
+        );
+        this.modal.primaryAction = () => this.startUpdate(btn);
+      },
+    });
+  }
+
+  /** Запускает скачивание APK и системную установку поверх текущей версии. */
+  private startUpdate(btn: UIButton): void {
+    const info = this.updateInfo;
+    const native = this.nativeUpdater();
+    if (!info || !native) return;
+    const url = info.apkUrl || APK_DOWNLOAD_URL;
+    audio.play('click');
+    btn.setEnabled(false).setLabel('Скачиваем…').setSublabel('Установка откроется автоматически');
+    try {
+      native.downloadAndInstall(url);
+    } catch {
+      try {
+        native.openUrl?.(url);
+      } catch {
+        showToast(this, 'Не удалось запустить загрузку — попробуйте позже', { icon: 'icon_warning', y: 96 });
+      }
+      btn.setEnabled(true).setLabel('Обновить сейчас').setSublabel('');
+    }
   }
 
   /** Перерисовывает цифры в карточке прогресса меню. */
@@ -490,7 +643,7 @@ export class MenuScene extends Phaser.Scene {
     this.fsBtn = iconButton(this, 1172, 44, 'icon_fullscreen', () => toggleFullscreen(), { size: 54, silent: true });
     this.fsBtn.setDepth(40);
 
-    this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.4 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
+    this.footer = addText(this, 640, 704, `Груминг-салон «Лапки и бантики» · v${APP_VERSION} · уютная 2D-игра`, 14, '#8A6A58', { fontStyle: 'normal' });
     this.footer.setOrigin(0.5).setAlpha(0.78).setDepth(30);
 
     this.relayout();
@@ -559,6 +712,10 @@ export class MenuScene extends Phaser.Scene {
     this.logoTitle.setPosition(640, logoY - 13);
     this.logoRibbon.setPosition(640, logoY + 78);
 
+    if (this.updateBtn) {
+      this.updateBtn.setPosition(640, l.compact ? 584 : 566).setScale(l.compact ? 1.08 : 1);
+      this.updateBtn.setDepth(31);
+    }
     this.statsCard.setPosition(left + 22, top + 22);
     this.soundBtn.setPosition(right - 44, top + 44);
     this.fsBtn.setPosition(right - 108, top + 44);

@@ -112,6 +112,8 @@ export const AD_PLACEMENTS = {
   extraCoins: 'extra_coins',
   /** Итоги дня: дополнительный бонус. */
   dayBonus: 'day_bonus',
+  /** Лавка: подарочный набор средств, лакомств, игрушек и украшений (1 раз в день). */
+  itemBundle: 'item_bundle',
 } as const;
 
 export type AdPlacementId = (typeof AD_PLACEMENTS)[keyof typeof AD_PLACEMENTS];

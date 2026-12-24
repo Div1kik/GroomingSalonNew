@@ -14,6 +14,7 @@ import {
 } from '../data/renovation';
 import { GUESTS_PER_DAY } from '../data/social';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
+import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import type { StorageAdapter } from './Storage';
 
 export const SAVE_VERSION = 1;
@@ -64,7 +65,9 @@ export interface SaveData {
   /** Ежедневный подарок: дата последнего получения (YYYY-MM-DD) и серия дней. */
   dailyGift: { lastKey: string; streak: number };
   /** Лимиты рекламных наград (сброс каждый игровой день) и межстраничной рекламы. */
-  ads: { day: number; extraCoinsUsed: number; dayBonusDay: number; lastInterstitialDay: number };
+  ads: { day: number; extraCoinsUsed: number; dayBonusDay: number; lastInterstitialDay: number; bundleDay: number };
+  /** «Лавка мелочей»: запас расходуемых товаров (id → количество). */
+  inventory: Record<string, number>;
   /** Репутация салона 0..5: растёт от звёзд за заказы, влияет на поток клиентов и чаевые. */
   reputation: number;
   tutorialSeen: boolean;
@@ -128,7 +131,8 @@ export function createDefaultSave(muted = false): SaveData {
     lastSeen: 0,
     metClients: [],
     dailyGift: { lastKey: '', streak: 0 },
-    ads: { day: 0, extraCoinsUsed: 0, dayBonusDay: 0, lastInterstitialDay: 0 },
+    ads: { day: 0, extraCoinsUsed: 0, dayBonusDay: 0, lastInterstitialDay: 0, bundleDay: 0 },
+    inventory: { ...STARTER_ITEMS },
     reputation: 3,
     tutorialSeen: false,
     muted,
@@ -200,7 +204,9 @@ export function sanitizeSave(raw: unknown): SaveData {
       extraCoinsUsed: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.extraCoinsUsed, 0))),
       dayBonusDay: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.dayBonusDay, 0))),
       lastInterstitialDay: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.lastInterstitialDay, 0))),
+      bundleDay: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.bundleDay, 0))),
     },
+    inventory: {},
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
@@ -218,6 +224,16 @@ export function sanitizeSave(raw: unknown): SaveData {
       const lvl = Math.round(num((r.upgrades as Record<string, unknown>)[id], 0));
       data.upgrades[id] = Math.min(def2.maxLevel, Math.max(0, lvl));
     }
+  }
+  // «Лавка мелочей»: запас товаров. В старых сейвах инвентаря нет — выдаём стартовый набор
+  if (r.inventory && typeof r.inventory === 'object') {
+    for (const id of Object.keys(ITEM_BY_ID)) {
+      if (id === 'care_base') continue;
+      const n = Math.round(num((r.inventory as Record<string, unknown>)[id], 0));
+      if (n > 0) data.inventory[id] = Math.min(999, n);
+    }
+  } else {
+    data.inventory = { ...STARTER_ITEMS };
   }
   if (r.stats && typeof r.stats === 'object') {
     for (const k of Object.keys(data.stats) as Array<keyof SaveData['stats']>) {
@@ -579,6 +595,61 @@ export class GameStore {
     if (this.data.metClients.length > 400) this.data.metClients.splice(0, this.data.metClients.length - 400);
     this.requestSave();
     return true;
+  }
+
+  /* ------------------------- Лавка мелочей ------------------------- */
+
+  itemCount(id: string): number {
+    return this.data.inventory[id] ?? 0;
+  }
+
+  /** Выдать товар(ы) в запас (без списания монет). */
+  addItem(id: string, n = 1): void {
+    if (id === 'care_base' || !ITEM_BY_ID[id] || n <= 0) return;
+    this.data.inventory[id] = Math.min(999, (this.data.inventory[id] ?? 0) + Math.round(n));
+    this.requestSave();
+  }
+
+  /** Потратить одну штуку товара; true — если он был в наличии. */
+  useItem(id: string): boolean {
+    if (id === 'care_base') return true;
+    const have = this.data.inventory[id] ?? 0;
+    if (have <= 0) return false;
+    this.data.inventory[id] = have - 1;
+    this.requestSave();
+    return true;
+  }
+
+  canBuyItem(id: string): { ok: boolean; reason: 'ok' | 'nosale' | 'level' | 'coins'; price: number; reqLevel: number } {
+    const def = ITEM_BY_ID[id];
+    if (!def || id === 'care_base' || def.price <= 0) return { ok: false, reason: 'nosale', price: 0, reqLevel: 0 };
+    const reqLevel = def.reqLevel ?? 1;
+    if (this.data.level < reqLevel) return { ok: false, reason: 'level', price: def.price, reqLevel };
+    if (this.data.coins < def.price) return { ok: false, reason: 'coins', price: def.price, reqLevel };
+    return { ok: true, reason: 'ok', price: def.price, reqLevel };
+  }
+
+  buyItem(id: string): boolean {
+    const chk = this.canBuyItem(id);
+    if (!chk.ok) return false;
+    if (!this.spendCoins(chk.price)) return false;
+    this.addItem(id, 1);
+    return true;
+  }
+
+  /** Доступен ли подарочный набор за рекламу сегодня. */
+  adBundleAvailable(): boolean {
+    return this.data.ads.bundleDay !== this.data.day;
+  }
+
+  /** Выдать подарочный набор за рекламу (1 раз в игровой день); вернёт список id или null. */
+  grantAdBundle(): string[] | null {
+    if (!this.adBundleAvailable()) return null;
+    this.data.ads.bundleDay = this.data.day;
+    const ids = Object.keys(AD_BUNDLE);
+    for (const id of ids) this.addItem(id, AD_BUNDLE[id]);
+    this.requestSave();
+    return ids;
   }
 
   /* ------------------------- Возвращение: подарок и пассивный доход ------------------------- */

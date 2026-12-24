@@ -449,13 +449,21 @@ export const TOOL_SCISSORS: SvgDef = {
     `
     <ellipse cx="88" cy="140" rx="50" ry="10" fill="#5A3A4A" opacity="0.15" filter="url(#soft)"/>
     <g filter="url(#sh)" transform="rotate(-18 80 80)">
-      <!-- лезвия: острие у (70,74) -->
-      <path d="M74 72 L134 38 C140 35 144 42 139 46 L84 82 Z" fill="url(#blade)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
-      <path d="M74 82 L134 116 C140 119 144 112 139 108 L84 72 Z" fill="url(#blade)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
-      <circle cx="92" cy="77" r="4.6" fill="#8E7A6A" stroke="#FFFFFF" stroke-width="1.6"/>
-      <!-- кольца-ручки -->
-      <path d="M118 52 C128 46 142 52 142 64 C142 74 130 78 122 72" fill="none" stroke="url(#coral)" stroke-width="9" stroke-linecap="round"/>
-      <path d="M118 102 C128 108 142 102 142 90 C142 80 130 76 122 82" fill="none" stroke="url(#coral)" stroke-width="9" stroke-linecap="round"/>
+      <!-- заднее лезвие (нижняя половина ножниц), остриё слева -->
+      <path d="M20 94 Q58 98 100 86 L100 74 Q58 80 22 88 Z" fill="url(#blade2)" stroke="#8194AA" stroke-width="3.5" stroke-linejoin="round"/>
+      <!-- переднее лезвие: сходится с задним в винте (92, 80) -->
+      <path d="M18 66 Q58 62 100 74 L100 86 Q58 80 20 72 Z" fill="url(#blade)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M26 71 Q58 68 90 77" stroke="#FFFFFF" stroke-width="2.4" fill="none" stroke-linecap="round" opacity="0.75"/>
+      <!-- винт-ось -->
+      <circle cx="92" cy="80" r="5.2" fill="#8E7A6A" stroke="#FFFFFF" stroke-width="1.8"/>
+      <circle cx="92" cy="80" r="1.8" fill="#5B4A40"/>
+      <!-- ручки-кольца на другой стороне от лезвий -->
+      <path d="M98 76 C110 73 118 65 126 59" fill="none" stroke="url(#coral)" stroke-width="10" stroke-linecap="round"/>
+      <circle cx="133" cy="52" r="13" fill="none" stroke="url(#coral)" stroke-width="10"/>
+      <path d="M126 43 C132 39 140 40 143 46" stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.6"/>
+      <path d="M98 84 C110 87 118 95 126 101" fill="none" stroke="url(#coral)" stroke-width="10" stroke-linecap="round"/>
+      <circle cx="133" cy="108" r="13" fill="none" stroke="url(#coral)" stroke-width="10"/>
+      <path d="M126 117 C132 121 140 120 143 114" stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.45"/>
     </g>
     <path d="M34 36 C35.5 46 39 49.5 49 51 C39 52.5 35.5 56 34 66 C32.5 56 29 52.5 19 51 C29 49.5 32.5 46 34 36 Z" fill="#FFF3B0"/>
     <path d="M52 98 C53 104 55.5 106.5 61.5 108 C55.5 109.5 53 112 52 118 C51 112 48.5 109.5 42.5 108 C48.5 106.5 51 104 52 98 Z" fill="#FFFFFF" opacity="0.85"/>
@@ -469,6 +477,10 @@ export const TOOL_SCISSORS: SvgDef = {
       [0, '#FFFFFF'],
       [0.6, '#E6EEF6'],
       [1, '#B9C7D8'],
+    ])}${lin('blade2', [
+      [0, '#E3EBF3'],
+      [0.6, '#C6D2E0'],
+      [1, '#9DAEC2'],
     ])}${dropShadow('sh', 4, 5, '#7a4a4a', 0.25)}${blurFilter('soft', 6)}`,
   ),
 };

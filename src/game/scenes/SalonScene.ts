@@ -10,6 +10,19 @@ import {
   type WorkStageId,
 } from '../data/routine';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, AD_PLACEMENTS, dayAdBonus, type AdPlacementId } from '../data/economy';
+import {
+  AD_BUNDLE,
+  AD_BUNDLE_IDS,
+  CARE_ORDER,
+  ITEM_BY_ID,
+  SHOP_ORDER,
+  STYLE_ORDER,
+  TOY_ORDER,
+  TREAT_ORDER,
+  calmItemGain,
+  itemEffectText,
+  type ItemDef,
+} from '../data/items';
 import { GOALS } from '../data/quests';
 import { MAX_RENO, STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
 import { GUESTS_PER_DAY, buildLeaderboard, guestsForDay, type GuestDef } from '../data/social';
@@ -50,7 +63,7 @@ const TOOL_ANCHOR: Record<string, { x: number; y: number }> = {
   tool_dryer: { x: -46, y: 2 },
   tool_cotton: { x: -4, y: -4 },
   tool_nails: { x: -12, y: -8 },
-  tool_scissors: { x: -12, y: -6 },
+  tool_scissors: { x: -28, y: 10 },
   tool_care: { x: -14, y: -4 },
 };
 const BUBBLE_RADIUS = 60;
@@ -66,7 +79,7 @@ const PAW_OFFSETS: Array<{ x: number; y: number }> = [
 const PAW_RADIUS = 46;
 
 /** Вкладки окна «Ремонт и гости». */
-type RenoTab = 'zones' | 'styles' | 'collection' | 'social';
+type RenoTab = 'zones' | 'styles' | 'collection' | 'social' | 'items';
 /**
  * Сколько игровых минут проходит за секунду реального времени.
  * Замедлено (было 0.9): день идёт неспешно, между клиентами есть «свободная минутка».
@@ -79,6 +92,18 @@ const CLIP_W = 314;
 const CLIP_H = 338;
 /** Бонус монетами за первый визит нового клиента (книга знакомств). */
 const NEW_CLIENT_BONUS = 15;
+/**
+ * Работа инструментом засчитывается, только если им реально водят:
+ * «зажать и ждать» больше не продвигает процедуру. Скользящее окно ~0.14 с
+ * накапливает пройденный указателем путь; порог — 8 px за окно (≈ 57 px/с).
+ */
+const MOVE_WINDOW_SEC = 0.14;
+const MOVE_MIN = 8;
+/** Небольшой бонус к скорости за активное движение — компенсирует паузы между взмахами. */
+const WORK_MOVE_BOOST = 1.15;
+/** Кнопки «лакомство» и «игрушка» под сердечком-пузырём. */
+const TRAY_Y = CALM_Y + 108;
+const TRAY_DX = 37;
 
 const hex = (c: string): number => Phaser.Display.Color.HexStringToColor(c).color;
 
@@ -119,6 +144,15 @@ interface ClientRuntime {
   panicDuringWash: boolean;
   /** За рекламу уже начислен ×2 бонус за этого клиента. */
   adDoubled: boolean;
+  /** Лавка мелочей: выбранное средство, украшение, использованные лакомство/игрушка. */
+  careId: string | null;
+  styleId: string | null;
+  styleChosen: boolean;
+  treatUsed: boolean;
+  toyUsed: boolean;
+  /** Игрушка: остаток секунд «антистресса» и множитель потерь спокойствия. */
+  guardTimer: number;
+  guardMult: number;
 }
 
 /**
@@ -247,6 +281,16 @@ export class SalonScene extends Phaser.Scene {
   private adBusy = false;
   private lastPawAt = 0;
 
+  /* --- лавка мелочей: кнопки лакомства/игрушки у пузыря --- */
+  private trayTreat!: Phaser.GameObjects.Container;
+  private trayToy!: Phaser.GameObjects.Container;
+  private trayTreatCount!: Phaser.GameObjects.Text;
+  private trayToyCount!: Phaser.GameObjects.Text;
+
+  /* --- движение указателя (работа только при активном ведении инструмента) --- */
+  private moveAccum = 0;
+  private workingNow = false;
+
   /* --- ввод --- */
   private petHold = false;
   private lastPetAt = -9999;
@@ -299,6 +343,8 @@ export class SalonScene extends Phaser.Scene {
     this.prevPointerDown = false;
     this.adBusy = false;
     this.lastPawAt = 0;
+    this.moveAccum = 0;
+    this.workingNow = false;
     this.dayPanics = 0;
     this.pendingLevel = null;
     this.lastReward = null;
@@ -340,6 +386,7 @@ export class SalonScene extends Phaser.Scene {
 
     this.buildStationsAndPet();
     this.buildToolAndBubble();
+    this.buildItemTray();
     this.buildHintHand();
     this.buildPromptBar();
     this.buildIdlePanel();
@@ -574,6 +621,39 @@ export class SalonScene extends Phaser.Scene {
       },
     );
     this.tweens.add({ targets: img, angle: 4, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  /** Две круглые кнопки под сердечком: дать лакомство или игрушку (снижают стресс). */
+  private buildItemTray(): void {
+    const mk = (x: number, icon: string, onClick: () => void): { c: Phaser.GameObjects.Container; count: Phaser.GameObjects.Text } => {
+      const c = this.add.container(x, TRAY_Y).setDepth(1050).setVisible(false);
+      const g = this.add.graphics();
+      g.fillStyle(0x6b3f52, 0.22);
+      g.fillCircle(0, 3, 27);
+      g.fillStyle(0xfff3e8, 0.97);
+      g.fillCircle(0, 0, 27);
+      g.lineStyle(3, 0xe3b6a4, 1);
+      g.strokeCircle(0, 0, 27);
+      g.fillStyle(0xffffff, 0.4);
+      g.fillEllipse(-6, -15, 24, 11);
+      c.add(g);
+      c.add(this.add.image(0, -2, icon).setDisplaySize(34, 34));
+      const t = addText(this, 17, 16, '0', 14, '#5B4636', { stroke: '#FFFFFF', strokeThickness: 4 }).setOrigin(0.5);
+      c.add(t);
+      c.setInteractive(new Phaser.Geom.Rectangle(0, 0, 58, 58), Phaser.Geom.Rectangle.Contains);
+      c.input!.cursor = 'pointer';
+      c.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+        ev.stopPropagation();
+        onClick();
+      });
+      return { c, count: t };
+    };
+    const treat = mk(CALM_X - TRAY_DX, 'item_treat_biscuit', () => this.giveCalmItem('treat'));
+    this.trayTreat = treat.c;
+    this.trayTreatCount = treat.count;
+    const toy = mk(CALM_X + TRAY_DX, 'item_toy_ball', () => this.giveCalmItem('toy'));
+    this.trayToy = toy.c;
+    this.trayToyCount = toy.count;
   }
 
   private buildHintHand(): void {
@@ -1277,7 +1357,11 @@ export class SalonScene extends Phaser.Scene {
       if (c.stage === 'nails') {
         this.setPrompt(info.prompt(c.def), c.nailsDone / 4, info.icon, info.color);
       } else {
-        this.setPrompt(info.prompt(c.def), this.stepProgress(c), info.icon, info.color);
+        // если игрок просто зажал кнопку и не двигает — мягко подсказываем, что инструмент нужно водить
+        const p = this.input.activePointer;
+        const holding = p.isDown && WORK_RECT.contains(p.worldX, p.worldY) && !this.petHold && !c.panicked;
+        const hint = holding && !this.workingNow ? 'Двигай инструментом!' : info.prompt(c.def);
+        this.setPrompt(hint, this.stepProgress(c), info.icon, info.color);
       }
       return;
     }
@@ -1475,6 +1559,7 @@ export class SalonScene extends Phaser.Scene {
     this.pet.update(dt);
     this.updateTool(rawDt);
     this.updateBubble(time);
+    this.updateTray(this.modal.pausesGame || this.idleActive ? null : this.current);
 
     if (this.modal.pausesGame) {
       this.stopWorkLoop();
@@ -1492,6 +1577,8 @@ export class SalonScene extends Phaser.Scene {
 
     const c = this.current;
     if (!c) return;
+    this.workingNow = false;
+    if (c.guardTimer > 0) c.guardTimer = Math.max(0, c.guardTimer - dt);
 
     // удержание сердечка — авто-поглаживания
     const p = this.input.activePointer;
@@ -1554,11 +1641,26 @@ export class SalonScene extends Phaser.Scene {
     p.updateWorldPoint(this.cameras.main);
     const wx = p.worldX;
     const wy = p.worldY;
-    const inZone = WORK_RECT.contains(wx, wy);
-    const working = p.isDown && inZone && !this.petHold && !c.panicked && !this.modal.isOpen;
-    const moved = Phaser.Math.Distance.Between(wx, wy, this.lastPtrX, this.lastPtrY) > 1.4;
+    const dist = Phaser.Math.Distance.Between(wx, wy, this.lastPtrX, this.lastPtrY);
     this.lastPtrX = wx;
     this.lastPtrY = wy;
+    const inZone = WORK_RECT.contains(wx, wy);
+    const down = p.isDown && inZone && !this.petHold && !c.panicked && !this.modal.isOpen;
+    // Процедура идёт, только пока инструментом реально водят: «зажать и держать» не работает.
+    // Скользящее окно накапливает пройденный путь и затухает, если палец/мышь замерли.
+    this.workingNow = false;
+    const wasDown = this.prevPointerDown;
+    this.prevPointerDown = down;
+    if (!down) {
+      this.moveAccum = 0;
+    } else if (!wasDown) {
+      // первый кадр нажатия: только запоминаем точку, скачок курсора до касания не считается работой
+      this.moveAccum = 0;
+    } else {
+      this.moveAccum = Math.min(80, this.moveAccum * Math.exp(-dt / MOVE_WINDOW_SEC) + dist);
+    }
+    const working = down && wasDown && this.moveAccum >= MOVE_MIN;
+    this.workingNow = working;
 
     this.setWorkLoop(working ? this.loopForStage(c) : null);
     const b = this.store.bonuses;
@@ -1583,7 +1685,7 @@ export class SalonScene extends Phaser.Scene {
                   : stage === 'dry'
                     ? b.dryerSpeed
                     : 1;
-      let rate = (1 / info.baseSec) * speed * b.staffSpeed * (moved ? 1.2 : 0.9);
+      let rate = (1 / info.baseSec) * speed * b.staffSpeed * WORK_MOVE_BOOST;
       if (c.calm <= 25) rate *= 0.55;
       const step = rate * dt;
 
@@ -1634,18 +1736,10 @@ export class SalonScene extends Phaser.Scene {
     }
   }
 
-  /** Стрижка когтей: спокойствие питомца идёт вниз, пока он ждёт щипцы (сам клик ловит onPointerDown). */
+  /** Стрижка когтей: спокойствие питомца мягко тает, пока он ждёт щипцы (сам клик ловит onPointerDown). */
   private updateNails(c: ClientRuntime, dt: number): void {
-    const p = this.input.activePointer;
-    const down = p.isDown && !this.petHold && !c.panicked && !this.modal.isOpen;
     this.setWorkLoop(null);
-    if (down) {
-      c.stageTime += dt;
-      c.totalTime += dt;
-      this.updateCalmMeters(c, dt, true);
-    } else {
-      this.updateCalmMeters(c, dt, false);
-    }
+    this.updateCalmMeters(c, dt, false);
   }
 
   private clipNail(c: ClientRuntime, i: number): void {
@@ -1734,8 +1828,11 @@ export class SalonScene extends Phaser.Scene {
     const waterLover = d.triggers.includes('water_lover') && c.stage === 'wash';
     const heatLover = d.triggers.includes('heat_lover') && c.stage === 'dry' && c.dryMethod === 'dryer';
     const spa = working && (c.stage === 'care' || waterLover || heatLover);
+    const careDef = c.careId ? ITEM_BY_ID[c.careId] : undefined;
+    const guard = c.guardTimer > 0;
     if (spa) {
-      const gain = waterLover ? 0.7 : heatLover ? 0.55 : 1.1;
+      // успокаивающий бальзам/масло усиливают спа-эффект уходового средства
+      const gain = waterLover ? 0.7 : heatLover ? 0.55 : 1.1 + (careDef?.careCalm ?? 0);
       c.calm = Math.min(100, c.calm + gain * dt);
     } else if (working) {
       let decay = 1;
@@ -1756,11 +1853,13 @@ export class SalonScene extends Phaser.Scene {
         activeTrigger = true;
       }
       decay *= b.calmDecay;
+      // игрушка: питомец отвлечён и спокойнее переносит процедуры
+      if (guard) decay *= c.guardMult;
       if (c.calm <= 25) decay *= 1.25;
       c.calm = Math.max(0, c.calm - decay * dt);
     } else if (!c.panicked) {
       const idleDecay = c.stage === 'nails' ? 0.5 : 1;
-      c.calm = Math.max(0, c.calm - 0.3 * idleDecay * b.calmDecay * dt);
+      c.calm = Math.max(0, c.calm - 0.3 * idleDecay * b.calmDecay * (guard ? c.guardMult : 1) * dt);
     }
     c.calmSum += c.calm * dt;
     c.calmTime += dt;
@@ -1768,10 +1867,10 @@ export class SalonScene extends Phaser.Scene {
     // внезапные «капризы»: питомец нервничает (во время спа-ухода не капризничает)
     c.stressTimer -= dt;
     if (c.stressTimer <= 0 && !c.panicked && !spa) {
-      const interval = Phaser.Math.FloatBetween(3.8, 5.6) * (activeTrigger ? 0.62 : 1) * (c.calm < 35 ? 0.72 : 1);
+      const interval = Phaser.Math.FloatBetween(3.8, 5.6) * (activeTrigger ? 0.62 : 1) * (c.calm < 35 ? 0.72 : 1) * (guard ? 1.5 : 1);
       c.stressTimer = Phaser.Math.Clamp(interval, 1.5, 6.2);
       if (working) {
-        const drop = activeTrigger ? 9 : 4;
+        const drop = Math.round((activeTrigger ? 9 : 4) * (guard ? 0.5 : 1));
         c.calm = Math.max(0, c.calm - drop);
         this.fx.floatText(STAGE_X + 104, 276, `−${drop}`, '#E8688E', 28, '#FFFFFF');
         audio.voice(c.def.id, c.def.kind, 'upset');
@@ -1988,6 +2087,8 @@ export class SalonScene extends Phaser.Scene {
         this.pet.moveTo(STAGE_X, FLOOR_FEET_Y, 420, 'Back.easeOut');
         this.showTool('tool_care');
         this.fx.sparkles(STAGE_X, 380, 6);
+        // свобода выбора: перед нанесением игрок выбирает уходовое средство
+        this.openCareChoice(c);
         break;
       case 'towel':
         this.matImg.setVisible(true);
@@ -2235,6 +2336,80 @@ export class SalonScene extends Phaser.Scene {
   }
 
   /* ======================================================================
+   *  ЛАВКА МЕЛОЧЕЙ: ЛАКОМСТВА И ИГРУШКИ У ПУЗЫРЯ
+   * ==================================================================== */
+
+  /** Показывает/прячет кнопки лакомства и игрушки и обновляет счётчики запаса. */
+  private updateTray(c: ClientRuntime | null): void {
+    const show = !!c && c.stage !== 'finish';
+    this.trayTreat.setVisible(show);
+    this.trayToy.setVisible(show);
+    if (!c || !show) return;
+    let treats = 0;
+    for (const id of TREAT_ORDER) treats += this.store.itemCount(id);
+    let toys = 0;
+    for (const id of TOY_ORDER) toys += this.store.itemCount(id);
+    const tt = c.treatUsed ? '✓' : String(treats);
+    const tT = c.toyUsed ? '✓' : String(toys);
+    if (this.trayTreatCount.text !== tt) this.trayTreatCount.setText(tt);
+    if (this.trayToyCount.text !== tT) this.trayToyCount.setText(tT);
+    this.trayTreat.setAlpha(c.treatUsed ? 0.45 : treats > 0 ? 1 : 0.6);
+    this.trayToy.setAlpha(c.toyUsed ? 0.45 : toys > 0 ? 1 : 0.6);
+  }
+
+  /** Дать лакомство или игрушку (по одному разу каждого вида за визит): снижает стресс. */
+  private giveCalmItem(kind: 'treat' | 'toy'): void {
+    const c = this.current;
+    if (!c || this.modal.isOpen || c.stage === 'finish') return;
+    if (kind === 'treat' && c.treatUsed) {
+      showToast(this, `${c.def.name} уже получил лакомство`, { icon: 'icon_heart', y: this.toastY() });
+      return;
+    }
+    if (kind === 'toy' && c.toyUsed) {
+      showToast(this, `${c.def.name} уже наигрался`, { icon: 'icon_heart', y: this.toastY() });
+      return;
+    }
+    // из запаса берём самое «сильное» лакомство/игрушку
+    const order = kind === 'treat' ? TREAT_ORDER : TOY_ORDER;
+    let chosen: ItemDef | null = null;
+    for (let i = order.length - 1; i >= 0; i--) {
+      if (this.store.itemCount(order[i]) > 0) {
+        chosen = ITEM_BY_ID[order[i]];
+        break;
+      }
+    }
+    const tx = CALM_X + (kind === 'toy' ? TRAY_DX : -TRAY_DX);
+    if (!chosen) {
+      audio.play('error');
+      showToast(this, 'Нет в запасе: загляни в «Ремонт → Лавка» или возьми набор за рекламу', { icon: 'icon_shop', y: this.toastY(), duration: 2600 });
+      return;
+    }
+    this.store.useItem(chosen.id);
+    const gain = calmItemGain(chosen, c.def.kind);
+    const before = c.calm;
+    c.calm = Math.min(100, c.calm + gain);
+    const real = Math.round(c.calm - before);
+    // небольшой перерыв перед следующим «капризом»
+    c.stressTimer = Math.max(c.stressTimer, 3.2);
+    if (chosen.guardSec) {
+      c.guardTimer = Math.max(c.guardTimer, chosen.guardSec);
+      c.guardMult = chosen.guardMult ?? 0.7;
+    }
+    if (kind === 'treat') c.treatUsed = true;
+    else c.toyUsed = true;
+    this.pet.flashHappy(1.1);
+    audio.play('heart');
+    if (Math.random() < 0.5) audio.voice(c.def.id, c.def.kind, 'happy');
+    this.fx.hearts(tx - 18, TRAY_Y - 24, 4);
+    this.fx.sparkles(tx, TRAY_Y - 6, 5);
+    if (real > 0) this.fx.floatText(tx, TRAY_Y - 58, `+${real}`, '#FF7FA6', 28, '#FFFFFF');
+    const word = kind === 'treat' ? 'Вкусняшка!' : 'Играем!';
+    this.fx.floatText(STAGE_X + 110, 250, word, '#7E68C8', 26, '#FFFFFF');
+    this.store.requestSave();
+    this.updateTray(c);
+  }
+
+  /* ======================================================================
    *  ПОТОК КЛИЕНТОВ
    * ==================================================================== */
 
@@ -2251,7 +2426,9 @@ export class SalonScene extends Phaser.Scene {
     this.hintHand.setVisible(false);
     this.hidePawTargets();
     this.hideStations();
-    this.pet.setOverlays({ dirt: 0, wet: 0, foam: 0 });
+    this.pet.setOverlays({ dirt: 0, wet: 0, foam: 0 }, false);
+    this.pet.setAccessory(null);
+    this.updateTray(null);
     this.refreshClipboardEmpty();
     this.setPrompt('Салон открыт — ждём следующего гостя…', 0, 'icon_paw', 0x7fd3a8);
   }
@@ -2310,6 +2487,21 @@ export class SalonScene extends Phaser.Scene {
     this.tweens.add({ targets: this.idleRoot, alpha: 1, duration: 240 });
     this.refreshHudBadges();
     this.updateIdle(0);
+    // пока идёт «свободная минутка», заранее готовим текстуры следующего гостя —
+    // тогда его приход не вызывает подтормаживаний
+    void this.preloadUpcoming();
+  }
+
+  /** Фоновая подготовка текстур следующего клиента (шерсть «лохматая» и «подстриженная»). */
+  private async preloadUpcoming(): Promise<void> {
+    const slot = this.schedule[this.slotIndex];
+    if (!slot) return;
+    const def = getPetDef(slot.petId);
+    if (!def) return;
+    const wanted = (): boolean => this.scene.isActive() && (this.idleActive || this.current?.def.id === def.id);
+    await ensurePetTextures(this, def.id, 'shaggy');
+    if (!wanted()) return;
+    await ensurePetTextures(this, def.id, 'trimmed');
   }
 
   private updateIdle(dt: number): void {
@@ -2417,6 +2609,13 @@ export class SalonScene extends Phaser.Scene {
       dryMethod: null,
       panicDuringWash: false,
       adDoubled: false,
+      careId: null,
+      styleId: null,
+      styleChosen: false,
+      treatUsed: false,
+      toyUsed: false,
+      guardTimer: 0,
+      guardMult: 1,
     };
     this.drawCalm(78);
     this.setPromptFor(this.current);
@@ -2595,12 +2794,245 @@ export class SalonScene extends Phaser.Scene {
   }
 
   /* ======================================================================
+   *  СВОБОДА ВЫБОРА: СРЕДСТВО УХОДА И ФИНАЛЬНОЕ УКРАШЕНИЕ
+   * ==================================================================== */
+
+  /** Окно выбора уходового средства (открывается в начале этапа «Уход»). */
+  private openCareChoice(c: ClientRuntime): void {
+    this.stopWorkLoop();
+    const w = 880;
+    const h = 560;
+    const cardW = 156;
+    const gap = 10;
+    const startX = -410;
+    const top = -h / 2 + 104;
+    const cardH = 352;
+    this.modal.open({
+      name: 'careChoice',
+      w,
+      h,
+      build: (content) => {
+        content.add(addText(this, 0, -h / 2 + 40, 'Чем ухаживаем?', 34, COLORS.pinkDeep).setOrigin(0.5));
+        content.add(
+          addText(this, 0, -h / 2 + 76, `Для ${c.def.nameGen}: выбери средство — у каждого свой бонус`, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+        );
+        CARE_ORDER.forEach((id, i) => {
+          const def = ITEM_BY_ID[id];
+          if (!def) return;
+          const x = startX + i * (cardW + gap);
+          const cx = x + cardW / 2;
+          const count = id === 'care_base' ? Infinity : this.store.itemCount(id);
+          const chk = this.store.canBuyItem(id);
+          addCard(content, this, x, top, cardW, cardH, {
+            fill: count > 0 ? 0xfbfffd : 0xffffff,
+            fillAlpha: 0.9,
+            border: count > 0 ? 0xa7e0cb : 0xf0d5c6,
+            radius: 22,
+          });
+          content.add(this.add.image(cx, top + 48, def.icon).setDisplaySize(66, 66));
+          content.add(
+            addText(this, cx, top + 92, def.name, 15, COLORS.brown, { align: 'center', wordWrap: { width: cardW - 16 }, lineSpacing: 0 }).setOrigin(0.5, 0),
+          );
+          content.add(
+            addText(this, cx, top + 142, def.desc, 12.5, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 18 }, lineSpacing: 1 }).setOrigin(0.5, 0),
+          );
+          const eff = itemEffectText(def) || 'Без бонусов';
+          content.add(
+            addText(this, cx, top + 216, eff, 12.5, '#3E9F7C', { align: 'center', wordWrap: { width: cardW - 18 }, lineSpacing: 1 }).setOrigin(0.5, 0),
+          );
+          const stockStr = id === 'care_base' ? 'Всегда в наличии' : count > 0 ? `В запасе: ${count}` : 'Нет в наличии';
+          content.add(addText(this, cx, top + 274, stockStr, 13, count > 0 ? '#3E9F7C' : '#B0791E', { fontStyle: 'normal' }).setOrigin(0.5));
+          let label = 'Нанести';
+          let color: 'mint' | 'gold' | 'cream' = 'mint';
+          let enabled = true;
+          if (id !== 'care_base' && count <= 0) {
+            if (chk.ok) {
+              label = `Купить · ${def.price}`;
+              color = 'gold';
+            } else if (chk.reason === 'level') {
+              label = `С ${chk.reqLevel} ур.`;
+              color = 'cream';
+              enabled = false;
+            } else {
+              label = `Нужно ${def.price}`;
+              color = 'cream';
+              enabled = false;
+            }
+          }
+          const btn = new UIButton(this, {
+            x: cx,
+            y: top + 318,
+            w: 136,
+            h: 40,
+            label,
+            color,
+            fontSize: 15,
+            radius: 20,
+            onClick: () => this.pickCare(id),
+          });
+          if (!enabled) btn.setEnabled(false);
+          content.add(btn);
+        });
+        content.add(
+          addText(this, 0, h / 2 - 24, 'Средство расходуется. Пополнить запас — «Ремонт → Лавка» или подарочный набор за рекламу', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+        );
+        this.modal.primaryAction = () => this.pickCare('care_base');
+      },
+    });
+  }
+
+  /** Применить выбранное средство (при необходимости — купить в один клик) и начать этап ухода. */
+  private pickCare(id: string): void {
+    const c = this.current;
+    if (!c || this.modal.name !== 'careChoice') return;
+    const def = ITEM_BY_ID[id];
+    if (!def) return;
+    if (id !== 'care_base') {
+      if (this.store.itemCount(id) <= 0) {
+        if (!this.store.buyItem(id)) {
+          audio.play('error');
+          return;
+        }
+        audio.play('coin');
+      }
+      if (!this.store.useItem(id)) return;
+    }
+    c.careId = id;
+    this.modal.closeSilent();
+    audio.play('click');
+    this.fx.sparkles(STAGE_X, 360, 8);
+    this.fx.floatText(STAGE_X, 268, id === 'care_base' ? 'Уход начат!' : `${def.name}!`, '#FFFFFF', 28);
+    this.setPromptFor(c);
+  }
+
+  /** Финальное окно: надеть украшение (влияет на опыт/репутацию/чаевые) или оставить как есть. */
+  private openStyleChoice(c: ClientRuntime): void {
+    this.stopWorkLoop();
+    audio.stopAllLoops();
+    const w = 920;
+    const h = 580;
+    const gap = 10;
+    const cardW = 134;
+    const startX = -427;
+    const top = -h / 2 + 104;
+    const cardH = 358;
+    const ids = ['style_none', ...STYLE_ORDER];
+    this.modal.open({
+      name: 'styleChoice',
+      w,
+      h,
+      build: (content) => {
+        content.add(addText(this, 0, -h / 2 + 40, 'Финальный штрих!', 34, COLORS.pinkDeep).setOrigin(0.5));
+        content.add(
+          addText(this, 0, -h / 2 + 76, `Образ для ${c.def.name}: украшение добавит опыта, чаевых или репутации`, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+        );
+        ids.forEach((id, i) => {
+          const none = id === 'style_none';
+          const def = none ? null : ITEM_BY_ID[id];
+          if (!none && !def) return;
+          const x = startX + i * (cardW + gap);
+          const cx = x + cardW / 2;
+          const count = none ? Infinity : this.store.itemCount(id);
+          const chk = none ? null : this.store.canBuyItem(id);
+          addCard(content, this, x, top, cardW, cardH, {
+            fill: count > 0 ? 0xfffbfd : 0xffffff,
+            fillAlpha: 0.9,
+            border: count > 0 ? 0xf2b6cc : 0xf0d5c6,
+            radius: 22,
+          });
+          content.add(this.add.image(cx, top + 46, none ? 'icon_heart' : def!.icon).setDisplaySize(60, 60));
+          content.add(
+            addText(this, cx, top + 86, none ? 'Без украшения' : def!.name, 14, COLORS.brown, { align: 'center', wordWrap: { width: cardW - 14 }, lineSpacing: 0 }).setOrigin(0.5, 0),
+          );
+          const eff = none ? 'Чистый и ухоженный — без бонусов' : itemEffectText(def!);
+          content.add(
+            addText(this, cx, top + 134, eff, 12, '#3E9F7C', { align: 'center', wordWrap: { width: cardW - 16 }, lineSpacing: 1 }).setOrigin(0.5, 0),
+          );
+          const stockStr = none ? '' : count > 0 ? `В запасе: ${count}` : 'Нет в наличии';
+          if (stockStr) content.add(addText(this, cx, top + 254, stockStr, 12.5, count > 0 ? '#3E9F7C' : '#B0791E', { fontStyle: 'normal' }).setOrigin(0.5));
+          let label = none ? 'Готово' : 'Надеть';
+          let color: 'mint' | 'pink' | 'gold' | 'cream' = none ? 'mint' : 'pink';
+          let enabled = true;
+          if (!none && count <= 0) {
+            if (chk && chk.ok) {
+              label = `Купить · ${def!.price}`;
+              color = 'gold';
+            } else if (chk && chk.reason === 'level') {
+              label = `С ${chk.reqLevel} ур.`;
+              color = 'cream';
+              enabled = false;
+            } else {
+              label = `Нужно ${def!.price}`;
+              color = 'cream';
+              enabled = false;
+            }
+          }
+          const btn = new UIButton(this, {
+            x: cx,
+            y: top + 318,
+            w: 118,
+            h: 40,
+            label,
+            color,
+            fontSize: 15,
+            radius: 20,
+            onClick: () => this.pickStyle(id),
+          });
+          if (!enabled) btn.setEnabled(false);
+          content.add(btn);
+        });
+        content.add(
+          addText(this, 0, h / 2 - 26, 'Украшение расходуется. Купить ещё — «Ремонт → Лавка» или набор за рекламу', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+        );
+        this.modal.primaryAction = () => this.pickStyle('style_none');
+      },
+    });
+  }
+
+  /** Надеть украшение (при необходимости — купить) и перейти к завершению визита. */
+  private pickStyle(id: string): void {
+    const c = this.current;
+    if (!c || c.styleChosen || this.modal.name !== 'styleChoice') return;
+    let styleId: string | null = null;
+    if (id !== 'style_none') {
+      const def = ITEM_BY_ID[id];
+      if (!def) return;
+      if (this.store.itemCount(id) <= 0) {
+        if (!this.store.buyItem(id)) {
+          audio.play('error');
+          return;
+        }
+        audio.play('coin');
+      }
+      if (!this.store.useItem(id)) return;
+      styleId = id;
+    }
+    c.styleId = styleId;
+    c.styleChosen = true;
+    this.modal.closeSilent();
+    audio.play('click');
+    this.pet.setAccessory(styleId);
+    if (styleId) {
+      this.fx.sparkles(STAGE_X, 250, 10);
+      this.fx.floatText(STAGE_X, 260, `${ITEM_BY_ID[styleId].name}!`, '#FF7FA6', 28, '#FFFFFF');
+    }
+    this.finishClient(c);
+  }
+
+  /* ======================================================================
    *  ЗАВЕРШЕНИЕ ВИЗИТА И НАГРАДЫ
    * ==================================================================== */
 
   private finishClient(c: ClientRuntime): void {
+    // финальный штрих: сначала выбираем украшение (или отказываемся), затем — награда
+    if (!c.styleChosen) {
+      this.transitioning = false;
+      this.openStyleChoice(c);
+      return;
+    }
     c.stage = 'finish';
     c.stageTime = 0;
+    this.transitioning = true;
     this.toolBox.setVisible(false);
     this.hidePawTargets();
     this.hideStations();
@@ -2647,11 +3079,22 @@ export class SalonScene extends Phaser.Scene {
     else if (score >= 46 && c.panics <= 1) stars = 2;
     else stars = 1;
 
+    // «Лавка мелочей»: выбранные средство ухода и украшение дают бонусы к награде
+    const careDef = c.careId ? ITEM_BY_ID[c.careId] : undefined;
+    const styleDef = c.styleId ? ITEM_BY_ID[c.styleId] : undefined;
+    const bonusXpPct = (careDef?.xpPct ?? 0) + (styleDef?.xpPct ?? 0);
+    const repExtra = (careDef?.rep ?? 0) + (styleDef?.rep ?? 0);
+
     const starMult = stars === 3 ? 1.35 : stars === 2 ? 1.0 : 0.7;
     const base = c.def.reward;
     let coins = base * starMult * b.rewardMult;
     const tipRate =
-      (avgCalm >= 85 ? 0.15 : 0) + b.staffTip + (c.totalTime <= c.def.parTime ? 0.05 : 0) + reputationTip(this.store.data.reputation);
+      (avgCalm >= 85 ? 0.15 : 0) +
+      b.staffTip +
+      (c.totalTime <= c.def.parTime ? 0.05 : 0) +
+      reputationTip(this.store.data.reputation) +
+      (careDef?.tipPct ?? 0) +
+      (styleDef?.tipPct ?? 0);
     const nightMult = c.slot.night ? 1.25 : 1;
     // эксклюзивный клиент: если всё прошло хорошо (2–3★ без паник) — +25% монет и множитель опыта
     const exotic = !!c.def.exotic;
@@ -2662,7 +3105,7 @@ export class SalonScene extends Phaser.Scene {
     const tip = Math.round(total - Math.round(coins * nightMult));
     // опыт намеренно неспешный: уровни приходят медленнее, чтобы было время обустраивать салон
     const xpBase = total * 0.45 + stars * 7 + c.def.triggers.length * 2;
-    const xp = Math.round(xpBase * (exoticBonus ? (c.def.xpMult ?? 1.8) : 1));
+    const xp = Math.round(xpBase * (exoticBonus ? (c.def.xpMult ?? 1.8) : 1) * (1 + bonusXpPct));
     return {
       stars,
       coins: total,
@@ -2683,6 +3126,10 @@ export class SalonScene extends Phaser.Scene {
       repWeight: c.def.repWeight ?? 1,
       firstMeet: !this.store.hasMetClient(c.petId),
       clientId: c.petId,
+      careId: c.careId ?? undefined,
+      styleId: c.styleId ?? undefined,
+      bonusXpPct,
+      repExtra,
     };
   }
 
@@ -2714,6 +3161,7 @@ export class SalonScene extends Phaser.Scene {
     // репутация салона тянется к свежей оценке клиента (эксклюзивы влияют сильнее)
     s.updateReputation(r.stars, r.repWeight ?? 1);
     if (r.exoticBonus) s.updateReputation(5, 0.16); // довольный эксклюзивный гость — сарафанное радио
+    if (r.repExtra && r.repExtra > 0) s.updateReputation(5, r.repExtra); // блеск и украшения работают на репутацию
     const xpInfo = s.addXp(r.xp);
     if (!d.tutorialSeen && d.servedToday >= 1) d.tutorialSeen = true;
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
@@ -2864,9 +3312,17 @@ export class SalonScene extends Phaser.Scene {
         if (r.exoticBonus) bonusBits.push(`эксклюзив: +25% монет, ×${c.def.xpMult ?? 1.8} опыта`);
         else if (r.exotic) bonusBits.push('эксклюзив: без бонуса — нужно 2★+ без паник');
         if (r.night) bonusBits.push('ночная смена ×1.25');
+        if (r.careId && r.careId !== 'care_base') bonusBits.push(`уход: ${ITEM_BY_ID[r.careId]?.short ?? r.careId}`);
+        if (r.styleId) bonusBits.push(`украшение: ${ITEM_BY_ID[r.styleId]?.short ?? r.styleId}`);
+        if ((r.bonusXpPct ?? 0) > 0) bonusBits.push(`+${Math.round((r.bonusXpPct ?? 0) * 100)}% опыта`);
         if (bonusBits.length > 0) {
           content.add(
-            addText(this, 0, rewY + 40, bonusBits.join(' · '), 15, '#3E9F7C', { fontStyle: 'normal', align: 'center' }).setOrigin(0.5),
+            addText(this, 0, rewY + 34, bonusBits.join(' · '), 14.5, '#3E9F7C', {
+              fontStyle: 'normal',
+              align: 'center',
+              wordWrap: { width: w - 100 },
+              lineSpacing: 1,
+            }).setOrigin(0.5, 0),
           );
         }
 
@@ -2874,9 +3330,9 @@ export class SalonScene extends Phaser.Scene {
         if (!c.adDoubled) {
           const adBtn = new UIButton(this, {
             x: 0,
-            y: 232,
+            y: 238,
             w: 360,
-            h: 48,
+            h: 46,
             icon: 'icon_ad',
             label: `×2 монеты: +${r.coins} за рекламу`,
             color: 'gold',
@@ -2896,7 +3352,7 @@ export class SalonScene extends Phaser.Scene {
           content.add(adBtn);
         } else {
           content.add(
-            addText(this, 0, 232, `Бонус за рекламу получен: +${r.coins} монет`, 16, '#3E9F7C', { fontStyle: 'normal' }).setOrigin(0.5),
+            addText(this, 0, 238, `Бонус за рекламу получен: +${r.coins} монет`, 16, '#3E9F7C', { fontStyle: 'normal' }).setOrigin(0.5),
           );
         }
 
@@ -3224,12 +3680,13 @@ export class SalonScene extends Phaser.Scene {
           ['styles', 'Стили'],
           ['collection', 'Коллекция'],
           ['social', 'Гости и рейтинг'],
+          ['items', 'Лавка'],
         ];
         tabs.forEach(([id, label], i) => {
           const btn = new UIButton(this, {
-            x: -372 + i * 250,
+            x: -436 + i * 218,
             y: -h / 2 + 104,
-            w: 232,
+            w: 206,
             h: 42,
             label,
             color: 'cream',
@@ -3280,6 +3737,7 @@ export class SalonScene extends Phaser.Scene {
       }
       this.renoNote.setText(msg);
     }
+    this.renoFresh = [];
     switch (this.renoTab) {
       case 'zones':
         this.buildRenoZonesTab(c);
@@ -3292,6 +3750,9 @@ export class SalonScene extends Phaser.Scene {
         break;
       case 'social':
         this.buildRenoSocialTab(c);
+        break;
+      case 'items':
+        this.buildRenoItemsTab(c);
         break;
     }
   }
@@ -3539,6 +4000,94 @@ export class SalonScene extends Phaser.Scene {
       c.add(addText(this, rx + 82, y + 29, r.salon, 12, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
       c.add(this.add.image(rx + rw - 74, y + 20, 'icon_coin').setDisplaySize(20, 20));
       c.add(addText(this, rx + rw - 18, y + 20, String(r.score), 18, r.me ? '#B0791E' : '#7A5220').setOrigin(1, 0.5));
+    });
+  }
+
+  /**
+   * Вкладка «Лавка»: витрина расходуемых товаров (средства ухода, лакомства, игрушки, украшения),
+   * покупка за монеты и подарочный набор за просмотр рекламы (1 раз в день).
+   */
+  private buildRenoItemsTab(c: Phaser.GameObjects.Container): void {
+    const d = this.store.data;
+    // шапка: кошелёк слева, подарочный набор за рекламу справа
+    c.add(this.add.image(-508, -190, 'icon_coin').setDisplaySize(28, 28));
+    c.add(addText(this, -486, -190, `${d.coins}`, 22, '#7A5220').setOrigin(0, 0.5));
+    c.add(addText(this, -416, -190, '· Лавка мелочей: выбери уход, угости питомца и укрась его в финале', 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+
+    const bundleAvail = this.store.adBundleAvailable();
+    const adBtn = new UIButton(this, {
+      x: 360,
+      y: -190,
+      w: 360,
+      h: 44,
+      icon: 'icon_ad',
+      label: bundleAvail ? 'Подарочный набор за рекламу (1/день)' : 'Набор на сегодня получен',
+      color: bundleAvail ? 'gold' : 'cream',
+      fontSize: 15,
+      radius: 22,
+      onClick: () => {
+        if (!this.store.adBundleAvailable()) return;
+        void this.watchRewarded(AD_PLACEMENTS.itemBundle, () => {
+          const got = this.store.grantAdBundle();
+          if (got) {
+            audio.play('quest');
+            this.renoMsg = `Набор получен: ${got.map((id) => ITEM_BY_ID[id].name).join(', ')}`;
+            this.refreshTopBar();
+            this.buildRenoTab();
+          }
+        });
+      },
+    });
+    if (!bundleAvail) adBtn.setEnabled(false);
+    c.add(adBtn);
+
+    // витрина: 5 колонок × 3 ряда
+    const cols = 5;
+    const cardW = 200;
+    const cardH = 140;
+    SHOP_ORDER.forEach((id, i) => {
+      const def = ITEM_BY_ID[id];
+      if (!def) return;
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = -514 + col * 206;
+      const y = -148 + row * 146;
+      const cx = x + cardW / 2;
+      const have = this.store.itemCount(id);
+      const chk = this.store.canBuyItem(id);
+      addCard(c, this, x, y, cardW, cardH, { fill: have > 0 ? 0xfffdf9 : 0xffffff, fillAlpha: 0.86, border: chk.ok ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
+      c.add(this.add.image(cx, y + 26, def.icon).setDisplaySize(34, 34));
+      c.add(addText(this, cx, y + 44, def.name, 13.5, COLORS.brown, { align: 'center', wordWrap: { width: cardW - 18 }, lineSpacing: 0 }).setOrigin(0.5, 0));
+      c.add(
+        addText(this, cx, y + 64, itemEffectText(def), 11, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 18 }, lineSpacing: 0 }).setOrigin(0.5, 0),
+      );
+      c.add(addText(this, cx, y + 98, have > 0 ? `В запасе: ${have}` : 'Нет в наличии', 12, have > 0 ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+      let label = `Купить · ${def.price}`;
+      let enabled = chk.ok;
+      if (chk.reason === 'level') label = `С ${chk.reqLevel} ур.`;
+      else if (chk.reason === 'coins') label = `Нужно ${def.price}`;
+      const btn = new UIButton(this, {
+        x: cx,
+        y: y + 120,
+        w: 164,
+        h: 30,
+        label,
+        color: chk.ok ? 'mint' : 'cream',
+        fontSize: 14,
+        radius: 15,
+        onClick: () => {
+          if (!this.store.buyItem(id)) {
+            audio.play('error');
+            return;
+          }
+          audio.play('upgrade');
+          this.renoMsg = `Куплено: ${def.name} — в запасе ${this.store.itemCount(id)}`;
+          this.refreshTopBar();
+          this.buildRenoTab();
+        },
+      });
+      if (!enabled) btn.setEnabled(false);
+      c.add(btn);
     });
   }
 
@@ -4186,6 +4735,10 @@ export class SalonScene extends Phaser.Scene {
       paws,
       exotic: c ? !!c.def.exotic : false,
       triggers: c ? [...c.def.triggers] : [],
+      careId: c ? c.careId : null,
+      styleId: c ? c.styleId : null,
+      treatUsed: c ? c.treatUsed : false,
+      toyUsed: c ? c.toyUsed : false,
       lastReward: this.lastReward,
       lastError: errors.length > 0 ? errors[errors.length - 1] : null,
     };

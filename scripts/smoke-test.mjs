@@ -272,6 +272,40 @@ async function main() {
   const sa2 = await audioState();
   check('Музыка салона адаптировалась (день, утро) и продолжает звучать', sa1.mood === 'day' && sa1.ambience === 'morning' && sa1.pads === 6 && sa2.scheduledNotes > notes1, `mood=${sa1.mood}, amb=${sa1.ambience}, pads=${sa1.pads}, notes ${notes1}→${sa2.scheduledNotes}`);
 
+  // v1.5: «зажать и держать» больше не продвигает процедуру — инструментом нужно водить
+  const hold0 = await snap();
+  await page.mouse.move(await gx(640), await gy(350));
+  await page.mouse.down();
+  await sleep(800);
+  const hold1 = await snap();
+  await page.mouse.up();
+  await sleep(150);
+  check(
+    'Удержание инструмента без движения не продвигает процедуру (нужно водить)',
+    hold1?.stage === 'ears' && Math.abs((hold1?.stepProgress ?? 0) - (hold0?.stepProgress ?? 0)) < 0.02,
+    `прогресс ${hold0?.stepProgress?.toFixed(3)}→${hold1?.stepProgress?.toFixed(3)}`,
+  );
+
+  // v1.5: лакомство из «Лавки мелочей» — кнопка под сердечком (мир: 805, 444)
+  const invBefore = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  const calmBeforeTreat = (await snap())?.calm ?? 0;
+  await clickW(805, 444);
+  await sleep(350);
+  const afterTreat = await snap();
+  const invAfterTreat = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  check(
+    'Лакомство в процессе визита: «Печенье-лапка» снижает стресс и расходуется из запаса',
+    afterTreat?.treatUsed === true && invAfterTreat.treat_biscuit === (invBefore.treat_biscuit ?? 0) - 1 && (afterTreat?.calm ?? 0) > calmBeforeTreat + 8 && afterTreat?.modalOpen === false,
+    JSON.stringify({ before: invBefore.treat_biscuit, after: invAfterTreat.treat_biscuit, calm: `${calmBeforeTreat.toFixed(1)}→${afterTreat?.calm?.toFixed(1)}` }),
+  );
+  await sleep(200);
+  await shot('03b-treat.png');
+  // повторно то же лакомство этому гостю не даётся
+  await clickW(805, 444);
+  await sleep(300);
+  const invAfterTreat2 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  check('Второе лакомство тому же гостю не тратится', invAfterTreat2.treat_biscuit === invAfterTreat.treat_biscuit, `запас=${invAfterTreat2.treat_biscuit}`);
+
   /** Водим инструментом по питомцу, на коготках жмём лапки, и периодически гладим (сердечко). */
   async function workUntil(pred, timeoutMs = 60000) {
     const until = Date.now() + timeoutMs;
@@ -282,7 +316,7 @@ async function main() {
       last = await snap();
       if (!last || pred(last)) return last;
       if (last.modalOpen) {
-        // модалка (например, выбор сушки или результат) — выходим, её обработает тест
+        // модалка (например, выбор средства/сушки/украшения или результат) — выходим, её обработает тест
         return last;
       }
       if (last.stage === 'nails') {
@@ -343,6 +377,17 @@ async function main() {
   check('Коготки подстрижены (4/4), началась стрижка машинкой', s?.stage === 'cut', `stage=${s?.stage}, nails=${s?.nailsDone}`);
   await sleep(450);
   await shot('05-cut.png');
+  // v1.5: игрушка из «Лавки мелочей» (мир: 879, 444) — антистресс на 8 секунд
+  const invBeforeToy = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  await clickW(879, 444);
+  await sleep(350);
+  const afterToy = await snap();
+  const invAfterToy = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory, guard: window.__GS_DEBUG__.salon.current?.guardTimer ?? 0 }));
+  check(
+    'Игрушка в процессе визита: «Мячик с бубенчиком» даёт антистресс и расходуется из запаса',
+    afterToy?.toyUsed === true && invAfterToy.toy_ball === (invBeforeToy.toy_ball ?? 0) - 1 && invAfterToy.guard > 5 && afterToy?.modalOpen === false,
+    JSON.stringify({ ball: `${invBeforeToy.toy_ball}→${invAfterToy.toy_ball}`, guard: invAfterToy.guard.toFixed(1) }),
+  );
 
   // --- стрижка → ножницы (длинная шерсть)
   s = await workUntil((x) => x.stage === 'scissors', 45000);
@@ -356,10 +401,36 @@ async function main() {
   await sleep(600);
   await shot('07-wash.png');
 
-  // --- мытьё → уходовое средство
+  // --- мытьё → выбор уходового средства (свобода выбора из «Лавки мелочей»)
   s = await workUntil((x) => x.stage === 'care', 50000);
-  check('Мытьё → нанесение уходового средства (кондиционер)', s?.stage === 'care', `stage=${s?.stage}, dirt=${s?.dirt?.toFixed(2)}`);
+  check('Мытьё → окно выбора уходового средства «Чем ухаживаем?»', s?.stage === 'care' && s?.modal === 'careChoice', `stage=${s?.stage}, modal=${s?.modal}, dirt=${s?.dirt?.toFixed(2)}`);
   await sleep(450);
+  await shot('08-care-choice.png');
+  const careText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(window.__GS_DEBUG__.salon.modal.root);
+    return out.join(' | ');
+  });
+  check(
+    'В окне выбора — все средства: стандартный уход, ромашковый бальзам, кокосовое масло, спрей-блеск, маска с арганой',
+    careText.includes('Стандартный уход') && careText.includes('Ромашковый бальзам') && careText.includes('Кокосовое масло') && careText.includes('Спрей-блеск') && careText.includes('Маска с арганой'),
+    '',
+  );
+  // выбираем «Ромашковый бальзам» (вторая карточка; центр кнопки — мир 474, 502)
+  await clickW(474, 502);
+  s = await waitFor((x) => x.modal === null && x.stage === 'care' && x.careId === 'care_balm', 4000);
+  const invAfterCare = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  check(
+    'Выбран «Ромашковый бальзам»: этап ухода начался, средство списано из запаса',
+    s?.careId === 'care_balm' && !s?.modalOpen && invAfterCare.care_balm === 0,
+    JSON.stringify({ care: s?.careId, modal: s?.modal, balm: invAfterCare.care_balm }),
+  );
+  await sleep(350);
   await shot('08-care.png');
 
   // --- уход → вытирание
@@ -381,12 +452,45 @@ async function main() {
   await sleep(700);
   await shot('11-cabinet.png');
 
+  // v1.5: после сушки — финальный штрих: выбор украшения
+  s = await waitFor((x) => x.modal === 'styleChoice', 30000);
+  check('После процедур открывается окно финального украшения', s?.modal === 'styleChoice' && s?.styleId === null, `modal=${s?.modal}`);
+  await sleep(400);
+  await shot('11a-style-choice.png');
+  const styleText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(window.__GS_DEBUG__.salon.modal.root);
+    return out.join(' | ');
+  });
+  check(
+    'В окне украшений: «Без украшения», бантик-роза, ленточка-сирень, ромашка, бандана, коронка',
+    styleText.includes('Без украшения') && styleText.includes('Бантик-роза') && styleText.includes('Ленточка-сирень') && styleText.includes('Ромашка за ушком') && styleText.includes('Мятная бандана') && styleText.includes('Золотая коронка'),
+    '',
+  );
+  // надеваем «Бантик-розу» (вторая карточка; кнопка — мир 424, 492)
+  await clickW(424, 492);
+  s = await waitFor((x) => x.styleId === 'bow_pink' && !x.modalOpen, 4000);
+  const invAfterBow = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  check('Украшение «Бантик-роза» надето на питомца и списано из запаса', s?.styleId === 'bow_pink' && invAfterBow.bow_pink === 0, JSON.stringify({ style: s?.styleId, bow: invAfterBow.bow_pink }));
+  await sleep(500);
+  await shot('11b-finish-bow.png');
+
   // ждём результат
   s = await waitFor((x) => x.modal === 'result', 30000);
   check('Клиент обслужен, показан экран награды', s?.modal === 'result', `stars=${s?.lastReward?.stars}, coins=${s?.lastReward?.coins}`);
   const reward = s?.lastReward;
   check('Награда начислена (монеты/звёзды выросли)', (s?.coins ?? 0) > 60 && (s?.stars ?? 0) >= 1, `coins=${s?.coins}, stars=${s?.stars}`);
   check('Учтён характер (боится фена → шкаф)', reward?.dryMethod === 'cabinet' && reward?.triggerBonus >= 10, `bonus=${reward?.triggerBonus}`);
+  check(
+    'Свобода выбора учтена в награде: в отчёте бальзам и бантик, бантик даёт +5% опыта',
+    reward?.careId === 'care_balm' && reward?.styleId === 'bow_pink' && Math.abs((reward?.bonusXpPct ?? 0) - 0.05) < 1e-6 && (reward?.repExtra ?? 0) === 0,
+    JSON.stringify({ care: reward?.careId, style: reward?.styleId, xpPct: reward?.bonusXpPct, rep: reward?.repExtra }),
+  );
   const careStats = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.stats }));
   check('Статистика ухода учтена (глазки, коготки, ножницы, средство)', careStats.earsCleaned === 1 && careStats.nailsClipped === 1 && careStats.scissorsUsed === 1 && careStats.careApplied === 1 && careStats.careSteps === 4, JSON.stringify({ ears: careStats.earsCleaned, nails: careStats.nailsClipped, sc: careStats.scissorsUsed, care: careStats.careApplied, steps: careStats.careSteps }));
   const meet1 = await page.evaluate(() => ({ met: [...window.__GS_DEBUG__.store.data.metClients], first: window.__GS_DEBUG__.salon.getSnapshot().lastReward?.firstMeet, coins: window.__GS_DEBUG__.store.data.coins }));
@@ -404,7 +508,7 @@ async function main() {
     h.showRewarded = () => Promise.resolve(true);
   });
   const coinsBeforeAd = (await snap())?.coins ?? 0;
-  await clickW(640, 360 + 232); // кнопка «×2 монеты за рекламу»
+  await clickW(640, 360 + 238); // кнопка «×2 монеты за рекламу»
   await sleep(650);
   s = await snap();
   const adStats = await page.evaluate(() => ({ views: window.__GS_DEBUG__.store.data.stats.adViews }));
@@ -460,6 +564,12 @@ async function main() {
   for (let guard = 0; guard < 12; guard++) {
     const cur = await snap();
     if (!cur || cur.modal === 'dryChoice' || cur.modal === 'result') break;
+    if (cur.modal === 'careChoice') {
+      // стандартный уход без бонусов (основное действие по Enter)
+      await page.keyboard.press('Enter');
+      await sleep(450);
+      continue;
+    }
     const idx = cur.routeIdx;
     const nextStage = cur.route[idx + 1];
     s = await workUntil((x) => x.routeIdx > idx || x.modalOpen || x.stage === 'finish', 60000);
@@ -483,8 +593,15 @@ async function main() {
   check('Выбран обычный фен', s?.stage === 'dry' && s?.drying === 'dryer', `stage=${s?.stage}, drying=${s?.drying}`);
   await sleep(450);
   await shot('09b-dryer.png');
-  s = await workUntil((x) => x.modal === 'result', 45000);
+  s = await workUntil((x) => x.modal === 'result' || x.modal === 'styleChoice', 45000);
+  if (s?.modal === 'styleChoice') {
+    // без украшения — основной вариант по Enter
+    await sleep(300);
+    await page.keyboard.press('Enter');
+    s = await waitFor((x) => x.modal === 'result', 8000);
+  }
   check('Барсик обслужен феном, показана награда', s?.modal === 'result' && s?.lastReward?.dryMethod === 'dryer', `stars=${s?.lastReward?.stars}, panics=${s?.lastReward?.panics}`);
+  check('Визит без украшения: средство — стандартный уход, бонусов от выбора нет', s?.lastReward?.careId === 'care_base' && s?.lastReward?.styleId === undefined && (s?.lastReward?.bonusXpPct ?? 0) === 0, JSON.stringify({ care: s?.lastReward?.careId, style: s?.lastReward?.styleId, xp: s?.lastReward?.bonusXpPct }));
   const meet2 = await page.evaluate(() => ({ met: [...window.__GS_DEBUG__.store.data.metClients], first: window.__GS_DEBUG__.salon.getSnapshot().lastReward?.firstMeet }));
   check('Новый знакомый Барсик добавлен в книгу знакомств', meet2.met.includes('barsik') && meet2.met.length === 2 && meet2.first === true, JSON.stringify(meet2));
   await sleep(900);
@@ -633,8 +750,20 @@ async function main() {
     return { hi, lo, repNow: oldRep };
   });
   check('Высокая репутация увеличивает поток клиентов', flow.hi === flow.lo + 1, JSON.stringify(flow));
-  // EMA звёзд зависит от числа обслуженных заказов в прогоне — проверяем, что репутация ушла с 3.0 вниз к ~2.5-2.9
-  check('Репутация салона обновляется по звёздам за заказы', flow.repNow > 2.3 && flow.repNow < 2.95, `rep=${flow.repNow.toFixed(2)}`);
+  // репутация — скользящее среднее звёзд: за отличные визиты держится у 3.0, а плохая оценка её снижает
+  const repMech = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const r0 = st.data.reputation;
+    st.updateReputation(1, 1);
+    const r1 = st.data.reputation;
+    st.data.reputation = r0;
+    return { r0, r1 };
+  });
+  check(
+    'Репутация салона обновляется по звёздам за заказы',
+    flow.repNow > 2.3 && flow.repNow <= 3.05 && repMech.r1 < repMech.r0 - 0.1,
+    `rep=${flow.repNow.toFixed(2)}, механика ${repMech.r0.toFixed(2)}→${repMech.r1.toFixed(2)}`,
+  );
   const renoState = () => page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
     return { reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], coins: d.coins, collection: [...d.collection], visited: [...(d.social.visitDay === d.day ? d.social.visited : [])], bg: window.__GS_DEBUG__.salon.bgKey };
@@ -656,7 +785,7 @@ async function main() {
   check('Фон салона перестроился под ремонт', r3.bg !== bgBefore && r3.bg.includes("11000_classic"), `bg=${r3.bg}`);
 
   // вкладка «Стили» и покупка «Мятного бриза» (220)
-  await clickW(518, 124);
+  await clickW(422, 124);
   await sleep(400);
   await shot('31-reno-styles.png');
   await clickW(640, 344);
@@ -668,7 +797,7 @@ async function main() {
   check('Фон салона сменил стиль на мятный', r4.bg.includes('_mint_'), `bg=${r4.bg}`);
 
   // вкладка «Коллекция»
-  await clickW(768, 124);
+  await clickW(640, 124);
   await sleep(400);
   await shot('32-reno-collection.png');
   const collText = await page.evaluate(() => {
@@ -686,8 +815,61 @@ async function main() {
   check('Коллекция трофеев и «Книга знакомств» отрисованы', collText.includes('Первая звёздочка') && collText.includes('Дизайнер салона') && collText.includes('Книга знакомств') && collText.includes('Новые знакомые'), '');
   check('Трофей «Первая звёздочка» получен автоматически', Array.isArray(r4.collection) && r4.collection.includes('first_star'), `collection=${JSON.stringify(r4.collection)}`);
 
+  // v1.5: вкладка «Лавка» — покупка товаров за монеты и подарочный набор за рекламу
+  await clickW(1076, 124);
+  await sleep(450);
+  await shot('33a-reno-items.png');
+  const itemsText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(window.__GS_DEBUG__.salon.modal.root);
+    walk(window.__GS_DEBUG__.salon.modal.panel);
+    return out.join(' | ');
+  });
+  check(
+    'Вкладка «Лавка»: средства ухода, лакомства, игрушки и украшения на витрине',
+    itemsText.includes('Лавка мелочей') && itemsText.includes('Ромашковый бальзам') && itemsText.includes('Печенье-лапка') && itemsText.includes('Мячик с бубенчиком') && itemsText.includes('Бантик-роза') && itemsText.includes('Золотая коронка') && itemsText.includes('Подарочный набор за рекламу'),
+    '',
+  );
+  const invShop0 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  const coinsShop0 = (await snap())?.coins ?? 0;
+  // «Печенье-лапка» — 5-я карточка в верхнем ряду (кнопка покупки — мир 1050, 332), цена 25
+  await clickW(1050, 332);
+  await sleep(500);
+  const invShop1 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  const coinsShop1 = (await snap())?.coins ?? 0;
+  check(
+    'Покупка в лавке: «Печенье-лапка» за 25 монет появилось в запасе',
+    invShop1.treat_biscuit === (invShop0.treat_biscuit ?? 0) + 1 && coinsShop1 === coinsShop0 - 25,
+    JSON.stringify({ biscuits: `${invShop0.treat_biscuit}→${invShop1.treat_biscuit}`, coins: `${coinsShop0}→${coinsShop1}` }),
+  );
+  await shot('33b-reno-items-bought.png');
+  // подарочный набор за рекламу (кнопка в шапке вкладки — мир 1000, 170); hooks.showRewarded уже подменён на успех
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    h.showRewarded = () => Promise.resolve(true);
+  });
+  await clickW(1000, 170);
+  await sleep(700);
+  const invShop2 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory, avail: window.__GS_DEBUG__.store.adBundleAvailable() }));
+  check(
+    'Подарочный набор за рекламу (1/день): бальзам, маска, снеки, игрушка и украшения в запасе',
+    invShop2.avail === false && invShop2.care_mask === (invShop1.care_mask ?? 0) + 1 && invShop2.treat_fish === (invShop1.treat_fish ?? 0) + 1 && invShop2.ribbon_lilac === (invShop1.ribbon_lilac ?? 0) + 1 && invShop2.toy_ball === (invShop1.toy_ball ?? 0) + 1,
+    JSON.stringify({ avail: invShop2.avail, mask: invShop2.care_mask, fish: invShop2.treat_fish, ribbon: invShop2.ribbon_lilac, ball: invShop2.toy_ball }),
+  );
+  // повторный просмотр в тот же день набор не выдаёт
+  await clickW(1000, 170);
+  await sleep(450);
+  const invShop3 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
+  check('Повторный набор за рекламу в тот же день не выдаётся', invShop3.care_mask === invShop2.care_mask && invShop3.ribbon_lilac === invShop2.ribbon_lilac, `mask=${invShop3.care_mask}, ribbon=${invShop3.ribbon_lilac}`);
+  await shot('33c-reno-items-bundle.png');
+
   // вкладка «Гости и рейтинг»
-  await clickW(1018, 124);
+  await clickW(858, 124);
   await sleep(400);
   await shot('33-reno-social.png');
   const socialText = await page.evaluate(() => {
@@ -758,13 +940,51 @@ async function main() {
   await sleep(800);
   const afterReload = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
-    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume, reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], collection: [...d.collection] };
+    return { coins: d.coins, clipper: d.upgrades.clipper, stars: d.stars, xp: d.xp, level: d.level, served: d.servedToday, day: d.day, musicVolume: d.musicVolume, sfxVolume: d.sfxVolume, reno: { ...d.reno }, style: d.style, owned: [...d.stylesOwned], collection: [...d.collection], inventory: { ...d.inventory }, bundleDay: d.ads.bundleDay };
   });
+  check(
+    'Запас «Лавки мелочей» и лимит набора за рекламу сохраняются между запусками',
+    afterReload.inventory.treat_biscuit === 4 && afterReload.inventory.care_mask === 1 && afterReload.inventory.ribbon_lilac === 1 && afterReload.inventory.care_balm === 1 && afterReload.inventory.toy_ball === 1 && afterReload.inventory.bow_pink === 1 && afterReload.bundleDay === 1,
+    JSON.stringify({ inv: afterReload.inventory, bundleDay: afterReload.bundleDay }),
+  );
   check('Прогресс восстановлен после перезагрузки', afterReload.coins === expectedCoins && afterReload.clipper === 1 && afterReload.stars >= 1 && afterReload.xp > 0, JSON.stringify({ coins: afterReload.coins, expect: expectedCoins, clipper: afterReload.clipper }));
   check('Ремонт, стиль и трофеи сохраняются', afterReload.reno.walls === 1 && afterReload.reno.floor === 1 && afterReload.style === 'mint' && afterReload.owned.includes('mint') && afterReload.collection.includes('first_star'), JSON.stringify({ reno: afterReload.reno, style: afterReload.style, coll: afterReload.collection }));
   check('Громкость звука сохраняется между запусками', Math.abs(afterReload.musicVolume - 0.7) < 0.06 && Math.abs(afterReload.sfxVolume - 0.5) < 0.06, `music=${afterReload.musicVolume.toFixed(2)}, sfx=${afterReload.sfxVolume.toFixed(2)}`);
   await refreshBox();
   await shot('14-menu-after-reload.png');
+
+  // ================= 6u. Обновление Android-сборки поверх текущей версии =================
+  console.log('\n[6u] Автообновление APK (Android-оболочка)');
+  // в браузере нативного моста нет — проверка ничего не делает
+  const noNativeUpdate = await page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0].checkForUpdate());
+  check('В браузере обновление не предлагается (веб-версия всегда свежая)', noNativeUpdate === null);
+  await page.route('**/update.json*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ versionCode: 99, versionName: '9.9.9', apkUrl: 'https://example.test/app-debug.apk', notes: 'Тестовое обновление' }),
+    }),
+  );
+  await page.evaluate(() => {
+    window.__updateUrl = null;
+    window.GSUpdater = { versionCode: () => 1, downloadAndInstall: (u) => { window.__updateUrl = u; }, openUrl: (u) => { window.__updateUrl = u; } };
+    return window.__GS_DEBUG__.game.scene.getScenes(true)[0].checkForUpdate();
+  });
+  await page.waitForFunction(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name === 'update', null, { timeout: 5000 }).catch(() => undefined);
+  const updModal = await page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
+  check('Android-оболочка: новая версия найдена — показано окно «Доступно обновление»', updModal === 'update', String(updModal));
+  await sleep(350);
+  await shot('14d-update-modal.png');
+  await page.keyboard.press('Enter');
+  await sleep(400);
+  const updUrl = await page.evaluate(() => window.__updateUrl);
+  check('Кнопка «Обновить сейчас» запускает установку нового APK поверх текущей версии', updUrl === 'https://example.test/app-debug.apk', String(updUrl));
+  await page.keyboard.press('Escape');
+  await sleep(450);
+  await page.unroute('**/update.json*');
+  await page.evaluate(() => {
+    delete window.GSUpdater;
+  });
 
   // ================= 6a. Возвращение в игру: пассивный доход помощницы (24/7) =================
   console.log('\n[6a] Пассивный доход помощницы, пока игрока не было');
@@ -1040,6 +1260,11 @@ async function main() {
   for (let guard = 0; guard < 12; guard++) {
     const cur = await snap();
     if (!cur || cur.modal === 'dryChoice' || cur.modal === 'result') break;
+    if (cur.modal === 'careChoice') {
+      await page.keyboard.press('Enter');
+      await sleep(450);
+      continue;
+    }
     const idx = cur.routeIdx;
     s = await workUntil((x) => x.routeIdx > idx || x.modalOpen || x.stage === 'finish', 60000);
     if (s?.modal === 'dryChoice' || s?.modal === 'result') break;
@@ -1053,7 +1278,12 @@ async function main() {
   check('Теплолюбивый Гоша сушится феном (тихий шкаф ему холодный)', s?.stage === 'dry' && s?.drying === 'dryer', `stage=${s?.stage}, drying=${s?.drying}`);
   await sleep(400);
   await shot('40c-exotic-dryer.png');
-  s = await workUntil((x) => x.modal === 'result', 45000);
+  s = await workUntil((x) => x.modal === 'result' || x.modal === 'styleChoice', 45000);
+  if (s?.modal === 'styleChoice') {
+    await sleep(300);
+    await page.keyboard.press('Enter');
+    s = await waitFor((x) => x.modal === 'result', 8000);
+  }
   const exReward = s?.lastReward;
   check(
     'Эксклюзивный клиент: повышенные монеты, опыт и репутация при отличном визите',

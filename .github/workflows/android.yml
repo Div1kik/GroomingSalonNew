@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -31,9 +34,47 @@ jobs:
           chmod +x android/gradlew
           cd android
           ./gradlew assembleDebug --no-daemon
+      - name: Read app version
+        id: ver
+        run: |
+          VC=$(grep -oP 'versionCode\s+\K[0-9]+' android/app/build.gradle | head -1)
+          VN=$(grep -oP 'versionName\s+"\K[^"]+' android/app/build.gradle | head -1)
+          echo "versionCode=$VC" >> "$GITHUB_OUTPUT"
+          echo "versionName=$VN" >> "$GITHUB_OUTPUT"
+          echo "Сборка v$VN (versionCode $VC)"
+      - name: Write update manifest
+        run: |
+          cat > update.json <<EOF
+          {
+            "versionCode": ${{ steps.ver.outputs.versionCode }},
+            "versionName": "${{ steps.ver.outputs.versionName }}",
+            "apkUrl": "https://github.com/Div1kik/GroomingSalonNew/releases/latest/download/app-debug.apk",
+            "notes": "Свежая сборка: исправления и новые возможности.",
+            "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+          cat update.json
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: grooming-salon-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      # Автообновление: APK и манифест версии публикуются в релиз `apk-latest`.
+      # Приложение само находит новую версию и ставит её ПОВЕРХ старой (ключ подписи один и тот же).
+      - name: Publish APK release (auto-update)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: APK — последняя сборка (v${{ steps.ver.outputs.versionName }})
+          body: |
+            Автоматическая сборка из ветки main (versionCode ${{ steps.ver.outputs.versionCode }}).
+            Приложение само предложит обновление и установит APK поверх предыдущей версии — прогресс сохранится.
+          files: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            update.json
+          make_latest: true
+          prerelease: false
+          draft: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

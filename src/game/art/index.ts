@@ -23,6 +23,7 @@ import {
   HAND_HINT,
 } from './objects';
 import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from './pets';
+import { ITEM_ICONS, WEAR_TEXTURES } from './items';
 
 export { salonBackgroundView, type BgView, type SalonBgOptions } from './salon';
 export { addSvgTexture } from './svg';
@@ -86,6 +87,9 @@ export function buildBaseTextureDefs(): SvgDef[] {
   for (const id of PET_IDS) {
     defs.push(hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25));
   }
+  // «Лавка мелочей»: иконки товаров и «надеваемые» украшения (в координатах питомца)
+  for (const d of ITEM_ICONS) defs.push(hires(d, 2));
+  for (const d of WEAR_TEXTURES) defs.push(hires(d, 1.25));
   defs.push(
     hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, 1.25),
     hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, 1.25),
@@ -104,29 +108,35 @@ export function petKeysFor(id: PetId): string[] {
   return keys;
 }
 
-/** Лениво генерирует текстуры питомца: для одного состояния шерсти (5 шт.) или для обоих (10 шт.). */
+/** Уступает очередь браузеру, чтобы между тяжёлыми растеризациями успели пройти кадр и ввод. */
+const yieldToMain = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Лениво генерирует текстуры питомца: для одного состояния шерсти (5 шт.) или для обоих (10 шт.).
+ * Текстуры создаются по одной с уступом кадру — без «залипания» на несколько кадров подряд.
+ */
 export async function ensurePetTextures(scene: Phaser.Scene, id: PetId, onlyFur?: FurState): Promise<void> {
-  const jobs: Array<Promise<void>> = [];
+  const jobs: Array<{ key: string; svg: string }> = [];
+  const add = (key: string, svg: string): void => {
+    if (scene.textures.exists(key) || jobs.some((j) => j.key === key)) return;
+    jobs.push({ key, svg });
+  };
   // аватар для карточек и окон (для базовых уже создан на старте)
   if (!scene.textures.exists(avatarKey(id))) {
-    const av = hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25);
-    jobs.push(addSvgTexture(scene, avatarKey(id), av.svg));
+    add(avatarKey(id), hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25).svg);
   }
   const furs = onlyFur ? [onlyFur] : FUR_STATES;
   for (const fur of furs) {
     for (const expr of EXPRESSIONS) {
-      const key = petKey(id, fur, expr);
-      if (scene.textures.exists(key)) continue;
-      const def = hires({ key, svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25);
-      jobs.push(addSvgTexture(scene, key, def.svg));
+      add(petKey(id, fur, expr), hires({ key: petKey(id, fur, expr), svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25).svg);
     }
     const bKey = petBlinkKey(id, fur);
-    if (!scene.textures.exists(bKey)) {
-      const def = hires({ key: bKey, svg: petSVG(id, fur, 'normal', true), w: 520, h: 520 }, 1.25);
-      jobs.push(addSvgTexture(scene, bKey, def.svg));
-    }
+    add(bKey, hires({ key: bKey, svg: petSVG(id, fur, 'normal', true), w: 520, h: 520 }, 1.25).svg);
   }
-  await Promise.all(jobs);
+  for (const job of jobs) {
+    if (!scene.textures.exists(job.key)) await addSvgTexture(scene, job.key, job.svg);
+    await yieldToMain();
+  }
 }
 
 /** Одна текстура питомца (быстрый старт меню: нужен только happy-кадр). */

@@ -13,7 +13,13 @@ const ROWS: HowToRow[] = [
     icon: 'icon_clipper',
     color: 0xffdfe8,
     title: 'Разные процедуры ухода',
-    text: 'У каждого гостя свой маршрут: глазки и ушки, коготки (жми на лапки), стрижка, ножницы, мытьё, уход, вытирание и сушка. Води инструментом — двигайся!',
+    text: 'У каждого гостя свой маршрут: глазки и ушки, коготки (жми на лапки), стрижка, ножницы, мытьё, уход, вытирание и сушка. Води инструментом — просто зажать и держать недостаточно!',
+  },
+  {
+    icon: 'icon_gift',
+    color: 0xe4f6ee,
+    title: 'Свобода выбора: лавка мелочей',
+    text: 'В «Ремонт → Лавка» покупай средства ухода, лакомства, игрушки и украшения или бери набор за рекламу. Угощай и играй в процессе, выбирай средство и финальный бантик — это бонусы к опыту, репутации и чаевым!',
   },
   {
     icon: 'icon_heart',
@@ -48,8 +54,8 @@ export function buildHowTo(content: Phaser.GameObjects.Container, w: number, h: 
   title.setOrigin(0.5);
   content.add(title);
 
-  const startY = -h / 2 + 112;
-  const step = 84;
+  const startY = -h / 2 + 106;
+  const step = 77;
   ROWS.forEach((row, i) => {
     const y = startY + i * step;
     const g = scene.add.graphics();

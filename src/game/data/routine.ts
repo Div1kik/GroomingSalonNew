@@ -39,7 +39,7 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     station: 'table',
     baseSec: 4.8,
     color: 0x8fd0f0,
-    prompt: () => 'Протри глазки и ушки ватным диском',
+    prompt: () => 'Води ватным диском по шёрстке',
   },
   nails: {
     short: 'Коготки',
@@ -57,7 +57,7 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     station: 'table',
     baseSec: 9.5,
     color: 0xf59bb0,
-    prompt: (d) => `Води машинкой по шерсти ${d.nameGen}`,
+    prompt: () => 'Води машинкой по шёрстке',
   },
   scissors: {
     short: 'Ножницы',
@@ -73,18 +73,20 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     icon: 'icon_sponge',
     tool: 'tool_sponge',
     station: 'tub',
-    baseSec: 10.5,
+    // чуть быстрее, чем в v1.4 (было 10.5 с): мытьё не должно утомлять
+    baseSec: 8.6,
     color: 0x7fc7f0,
-    prompt: () => 'Намыль и смой грязь губкой',
+    prompt: () => 'Води губкой — смывай пену',
   },
   care: {
     short: 'Уход',
     icon: 'icon_care',
     tool: 'tool_care',
     station: 'mat',
-    baseSec: 6,
+    // короче (было 6 с): нанесение средства — приятный финал, а не рутина
+    baseSec: 4.5,
     color: 0xa9d99a,
-    prompt: (d) => `Нанеси уход: ${d.careProduct}`,
+    prompt: () => 'Води флаконом — наноси уход',
   },
   towel: {
     short: 'Вытирание',
@@ -93,7 +95,7 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     station: 'mat',
     baseSec: 7,
     color: 0x7fd3a8,
-    prompt: () => 'Вытри питомца пушистым полотенцем',
+    prompt: () => 'Води полотенцем по шёрстке',
   },
   dry: {
     short: 'Сушка',
@@ -102,7 +104,7 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     station: 'mat',
     baseSec: 9.5,
     color: 0xb7a3ef,
-    prompt: () => 'Суши феном — следи за спокойствием!',
+    prompt: () => 'Води феном по шёрстке',
   },
 };
 
