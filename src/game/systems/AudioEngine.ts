@@ -80,7 +80,18 @@ interface MoodDef {
 const THEMES: ThemeName[] = ['morning', 'day', 'evening', 'night'];
 const LOOP_NAMES: LoopName[] = ['clipper', 'water', 'dryer', 'cabinet'];
 
-const PET_PITCH: Record<PetId, number> = { luna: 1.12, barsik: 0.9, mia: 1.0, archi: 0.92 };
+const PET_PITCH: Record<PetId, number> = {
+  luna: 1.12,
+  barsik: 0.9,
+  mia: 1.0,
+  archi: 0.92,
+  iriska: 1.22,
+  bublik: 0.8,
+  grom: 1.16,
+  raccoon: 1.05,
+  lizard: 0.76,
+  guinea: 1.32,
+};
 
 /** Громкость воспроизведения по имени эффекта (сэмплы нормализованы). */
 const PLAY_GAIN: Record<string, number> = {

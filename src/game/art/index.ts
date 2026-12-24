@@ -27,7 +27,7 @@ import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from
 export { salonBackgroundView, type BgView, type SalonBgOptions } from './salon';
 export { addSvgTexture } from './svg';
 
-export const PET_IDS: PetId[] = ['luna', 'barsik', 'mia', 'archi'];
+export const PET_IDS: PetId[] = ['luna', 'barsik', 'mia', 'archi', 'iriska', 'bublik', 'grom', 'raccoon', 'lizard', 'guinea'];
 export const EXPRESSIONS: Expression[] = ['happy', 'normal', 'worried', 'scared'];
 export const FUR_STATES: FurState[] = ['shaggy', 'trimmed'];
 

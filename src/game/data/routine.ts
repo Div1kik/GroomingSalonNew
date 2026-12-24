@@ -117,7 +117,18 @@ export function needsScissors(def: PetDef): boolean {
   return def.longHair;
 }
 
-export const PET_INDEX: Record<PetId, number> = { luna: 0, barsik: 1, mia: 2, archi: 3 };
+export const PET_INDEX: Record<PetId, number> = {
+  luna: 0,
+  barsik: 1,
+  mia: 2,
+  archi: 3,
+  iriska: 4,
+  bublik: 5,
+  grom: 6,
+  raccoon: 7,
+  lizard: 8,
+  guinea: 9,
+};
 
 /**
  * Маршрут визита. Три варианта порядка:

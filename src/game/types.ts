@@ -1,11 +1,21 @@
 /** Общие типы игры «Груминг-салон «Лапки и бантики»». */
 
-export type PetId = 'luna' | 'barsik' | 'mia' | 'archi';
+export type PetId =
+  | 'luna'
+  | 'barsik'
+  | 'mia'
+  | 'archi'
+  | 'iriska'
+  | 'bublik'
+  | 'grom'
+  | 'raccoon'
+  | 'lizard'
+  | 'guinea';
 
 export type PetKind = 'cat' | 'dog';
 
 /** Особенности характера питомца, влияющие на геймплей. */
-export type TriggerId = 'dryer_fear' | 'water_dislike' | 'impatient' | 'love_petting';
+export type TriggerId = 'dryer_fear' | 'water_dislike' | 'impatient' | 'love_petting' | 'water_lover' | 'heat_lover';
 
 /**
  * Этапы обслуживания одного клиента.
@@ -58,6 +68,12 @@ export interface PetDef {
   longHair: boolean;
   /** Уходовое средство, которое наносим после мытья. */
   careProduct: string;
+  /** Эксклюзивный клиент (экзотический питомец): приходит в мид/лейтгейме и даёт больше наград. */
+  exotic?: boolean;
+  /** Множитель опыта за отличный визит эксклюзивного клиента. */
+  xpMult?: number;
+  /** Вес обновления репутации (эксклюзивы влияют сильнее). */
+  repWeight?: number;
   /** Базовая награда монетами за визит. */
   reward: number;
   /** Эталонное время обслуживания (сек) для бонуса за скорость. */
@@ -81,6 +97,11 @@ export interface RewardResult {
   night: boolean;
   /** Маршрут процедур этого визита (для истории/тестов). */
   route?: StageId[];
+  /** Эксклюзивный клиент и получен ли эксклюзивный бонус (всё прошло хорошо). */
+  exotic?: boolean;
+  exoticBonus?: boolean;
+  /** Вес обновления репутации за этот визит. */
+  repWeight?: number;
 }
 
 export interface QuestState {
@@ -133,6 +154,9 @@ export interface Snapshot {
   /** Коготки: сколько подстрижено из 4 и координаты целей. */
   nailsDone: number;
   paws: PawSnapshot[];
+  /** Эксклюзивный ли клиент и его особенности характера. */
+  exotic: boolean;
+  triggers: TriggerId[];
   lastReward: RewardResult | null;
   lastError: string | null;
 }

@@ -490,7 +490,7 @@ export class MenuScene extends Phaser.Scene {
     this.fsBtn = iconButton(this, 1172, 44, 'icon_fullscreen', () => toggleFullscreen(), { size: 54, silent: true });
     this.fsBtn.setDepth(40);
 
-    this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.2 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
+    this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.3 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
     this.footer.setOrigin(0.5).setAlpha(0.78).setDepth(30);
 
     this.relayout();

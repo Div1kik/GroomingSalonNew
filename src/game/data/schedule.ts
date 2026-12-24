@@ -1,5 +1,5 @@
 import type { PetId, ThemeId } from '../types';
-import { PET_ORDER } from './pets';
+import { EXOTIC_ORDER, PET_ORDER } from './pets';
 import { seededRandom } from './quests';
 
 export interface Slot {
@@ -62,12 +62,41 @@ export function buildDaySchedule(day: number, level: number, mode247: boolean, r
     slots.push({ minute, petId: pet, night: false });
   }
 
+  // эксклюзивные экзотические клиенты — с 3 уровня, не в первый день
+  slots.push(...exoticSlotsForDay(day, level));
+
   if (mode247) {
     const nightPets = nightShiftPets(day);
     slots.push({ minute: 22 * 60 + 5, petId: nightPets[0], night: true });
     slots.push({ minute: 23 * 60 + 20, petId: nightPets[1], night: true });
   }
+  slots.sort((a, b) => a.minute - b.minute);
   return slots;
+}
+
+/** Минимальный уровень салона для эксклюзивных клиентов. */
+export const EXOTIC_MIN_LEVEL = 3;
+
+/**
+ * Эксклюзивные клиенты дня (экзотика: енот, агама, морская свинка).
+ * Появляются с 3 уровня: шанс растёт с уровнем (45% → 80%), с 6 уровня может прийти второй.
+ * Детерминированы днём и уровнем.
+ */
+export function exoticSlotsForDay(day: number, level: number): Slot[] {
+  if (day < 2 || level < EXOTIC_MIN_LEVEL) return [];
+  const rnd = seededRandom(day * 4099 + 31);
+  const chance = Math.min(0.8, 0.45 + 0.1 * (level - EXOTIC_MIN_LEVEL));
+  if (rnd() > chance) return [];
+  const out: Slot[] = [];
+  const first = EXOTIC_ORDER[Math.floor(rnd() * EXOTIC_ORDER.length) % EXOTIC_ORDER.length];
+  // второй элитный "слот" — вечером, до закрытия (21:15 и 21:45)
+  const minutes = [21 * 60 + 15, 21 * 60 + 45];
+  out.push({ minute: minutes[0], petId: first, night: false });
+  if (level >= 6 && rnd() < 0.35) {
+    const pool = EXOTIC_ORDER.filter((p) => p !== first);
+    out.push({ minute: minutes[1], petId: pool[Math.floor(rnd() * pool.length) % pool.length], night: false });
+  }
+  return out;
 }
 
 function pickPet(rnd: () => number, prev: PetId | null): PetId {

@@ -54,6 +54,27 @@ const collarBand = (fill: string, edge: string): string =>
   pth('M 174 274 Q 260 310 346 274 L 349 296 Q 260 334 171 296 Z', fill, `stroke="${edge}" stroke-width="3.5" stroke-linejoin="round"`) +
   strk('M 182 285 Q 260 317 338 285', '#FFFFFF', 3, 'opacity="0.35"');
 
+/**
+ * Объём: мягкая светотень для всех питомцев — свет сверху-слева, тень снизу и на дальнем боку,
+ * тень под подбородком и контровой блик вдоль левого контура. Кладётся в начало слоя top.
+ */
+function volumeTop(): string {
+  return (
+    // тень в нижней части туловища и у лап
+    ell(260, 452, 106, 56, 'url(#shade)', 'opacity="0.62"') +
+    // дальний (правый) бок в тени
+    ell(352, 372, 36, 94, 'url(#shade)', 'opacity="0.5" transform="rotate(6 352 372)"') +
+    // свет сверху-слева на голове и плече
+    ell(222, 140, 58, 42, 'url(#lit)', 'opacity="0.9" transform="rotate(-18 222 140)"') +
+    ell(196, 340, 40, 60, 'url(#lit)', 'opacity="0.6" transform="rotate(14 196 340)"') +
+    // тень от головы на груди
+    ell(260, 294, 58, 15, '#5B3D36', 'opacity="0.16" filter="url(#soft)"') +
+    // контровой блик вдоль левого контура и по макушке
+    strk('M 166 322 C 150 360 150 408 168 446', '#FFFFFF', 9, 'opacity="0.3" filter="url(#soft)"') +
+    strk('M 200 118 C 216 100 240 92 262 94', '#FFFFFF', 7, 'opacity="0.34" filter="url(#soft)"')
+  );
+}
+
 /* ============================ Лицо и эмоции ============================ */
 
 interface FaceOpts {
@@ -224,8 +245,8 @@ function lunaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
     (sh ? catCheekFluff(F) : '') +
     circ(260, 186, 92, F);
 
-  let top = '';
-  // объём: блик на макушке
+  let top = volumeTop();
+  // блик на макушке
   top += ell(224, 128, 42, 21, '#FFFFFF', 'opacity="0.65" transform="rotate(-20 224 128)"');
   // хвост: мягкий блик вдоль шерсти (кончик акцентируем только полосой-прядью)
   top += strk('M 346 448 C 408 454 448 410 452 350', '#FFFFFF', sh ? 7 : 5, 'opacity="0.45"');
@@ -267,7 +288,7 @@ function barsikLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
     (sh ? catCheekFluff(F) : '') +
     circ(260, 186, 92, F);
 
-  let top = '';
+  let top = volumeTop();
   // хвост в полоску
   top += `<path d="${tailPath}" fill="none" stroke="${S}" stroke-width="${tailW - 12}" stroke-dasharray="14 28" stroke-dashoffset="6" opacity="0.9"/>`;
   top += circ(386, 322, tailW / 2 - 9, S);
@@ -332,7 +353,7 @@ function miaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   }
   base += circ(260, 186, 92, F);
 
-  let top = '';
+  let top = volumeTop();
   // блик
   top += ell(224, 128, 40, 20, '#FFFFFF', 'opacity="0.35" transform="rotate(-20 224 128)"');
   // внутренние уши
@@ -394,7 +415,7 @@ function archiLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   // голова
   base += circ(260, 190, 86, F);
 
-  let top = '';
+  let top = volumeTop();
   // завитки на туловище
   top += `<g fill="none" stroke="#E9BF9B" stroke-width="5" stroke-linecap="round" opacity="0.85">
     <path d="M 172 350 q 10 -13 20 -1 M 198 382 q 10 -13 20 -1 M 164 400 q 10 -13 20 -1"/>
@@ -422,6 +443,337 @@ function archiLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   top += `<g transform="rotate(-10 260 316)"><rect x="243" y="308" width="34" height="17" rx="8.5" fill="#FFD35C" stroke="#D9982E" stroke-width="3.5"/></g>`;
   // мордочка
   top += faceSVG({ kind: 'dog', muzzle: '#F8E0C8', rx: 46, ry: 34 }, expr, blink);
+  return { base, top };
+}
+
+/* ============================ Ириска — сиамская кошка ============================ */
+
+function iriskaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const A = 'url(#accent)';
+  const earRot = expr === 'scared' ? 18 : 0;
+  const tailW = sh ? 46 : 34;
+  const tailPath = 'M 340 448 C 424 462 474 410 466 340 C 460 292 434 264 406 270 C 386 274 374 292 384 310';
+
+  const base =
+    `<path d="${tailPath}" fill="none" stroke="${F}" stroke-width="${tailW}" stroke-linecap="round"/>` +
+    catBodyBase(F, sh) +
+    catEars(A, earRot) +
+    (sh ? catCheekFluff(F) : '') +
+    circ(260, 186, 92, F);
+
+  let top = volumeTop();
+  // шоколадный кончик хвоста
+  top += `<path d="M 414 266 C 388 276 376 296 386 314" fill="none" stroke="${A}" stroke-width="${tailW}" stroke-linecap="round"/>`;
+  top += strk('M 352 448 C 412 452 450 406 450 346', '#FFFFFF', sh ? 6 : 4, 'opacity="0.42"');
+  // кремовое брюшко
+  top += ell(260, 404, sh ? 72 : 64, 82, 'url(#bellyG)', 'opacity="0.92"');
+  // шоколадные «носочки» и «перчатки»
+  top += `<rect x="214" y="450" width="42" height="44" rx="21" fill="${A}"/><rect x="264" y="450" width="42" height="44" rx="21" fill="${A}"/>`;
+  top += ell(154, 489, 32, 16, A) + ell(366, 489, 32, 16, A) + ell(234, 491, 30, 16, A) + ell(286, 491, 30, 16, A);
+  top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  // внутренние ушки
+  top += catEarInner(earRot);
+  // шоколадная «маска» на мордочке (светлая мордочка рисуется поверх в faceSVG)
+  top += ell(260, 216, 66, 50, A, 'opacity="0.95"');
+  top += ell(260, 158, 22, 10, A, 'opacity="0.55"');
+  // блик
+  top += ell(220, 122, 38, 18, '#FFFFFF', 'opacity="0.5" transform="rotate(-20 220 122)"');
+  // ошейник с бубенчиком
+  top += collarBand('url(#collar)', '#D9982E');
+  top += circ(260, 314, 16, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + strk('M 252 316 H 268 M 260 308 V 320', '#B87C1C', 3.2);
+  // мордочка
+  top += faceSVG({ kind: 'cat', muzzle: 'url(#bellyG)', rx: 46, ry: 31, lashes: true }, expr, blink);
+  // бантик на ушке
+  top += `<g transform="translate(300 112) rotate(10)"><path d="M 0 0 L -24 -12 V 12 Z" fill="#FFB0C8" stroke="${OUT}" stroke-width="4" stroke-linejoin="round"/><path d="M 0 0 L 24 -12 V 12 Z" fill="#FFB0C8" stroke="${OUT}" stroke-width="4" stroke-linejoin="round"/><circle cx="0" cy="0" r="7" fill="#FFD35C" stroke="${OUT}" stroke-width="3.5"/></g>`;
+  return { base, top };
+}
+
+/* ============================ Бублик — французский бульдог ============================ */
+
+function bublikLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const M = 'url(#accent)';
+  const earRot = expr === 'scared' ? 12 : 0;
+  const earL = 'M 198 140 C 146 118 128 66 150 38 C 174 16 226 44 252 92 Z';
+  const earR = 'M 322 140 C 374 118 392 66 370 38 C 346 16 294 44 268 92 Z';
+
+  let base = '';
+  // куцый хвостик-«пимпочка»
+  base += circ(384, 436, 16, F);
+  base += catBodyBase(F, false);
+  if (sh) base += circ(228, 312, 20, F) + circ(292, 312, 20, F) + circ(260, 324, 22, F);
+  base += `<g transform="rotate(${-earRot} 208 128)">${pth(earL, F)}</g><g transform="rotate(${earRot} 312 128)">${pth(earR, F)}</g>`;
+  base += circ(260, 188, 92, F);
+
+  let top = volumeTop();
+  // внутренние ушки
+  top += `<g transform="rotate(${-earRot} 208 128)">${pth('M 190 112 C 160 94 148 64 160 50 C 178 44 208 64 228 92 Z', '#FFC9C0')}${strk('M 166 68 C 176 60 192 68 204 82', '#FFFFFF', 4, 'opacity="0.55"')}</g>`;
+  top += `<g transform="rotate(${earRot} 312 128)">${pth('M 330 112 C 360 94 372 64 360 50 C 342 44 312 64 292 92 Z', '#FFC9C0')}${strk('M 354 68 C 344 60 328 68 316 82', '#FFFFFF', 4, 'opacity="0.55"')}</g>`;
+  // белая грудка и белая проточина на лбу
+  top += ell(260, 396, 74, 78, 'url(#bellyG)', 'opacity="0.95"');
+  top += pth('M 246 102 Q 260 94 274 102 Q 276 150 288 192 Q 260 208 232 192 Q 244 150 246 102 Z', '#FFFBF4');
+  // складочки на лбу
+  top += strk('M 232 138 Q 260 128 288 138 M 238 152 Q 260 144 282 152', '#D9A878', 4, 'opacity="0.7"');
+  // щёчки-брыли и тёмная «маска» бульдога
+  top += ell(218, 242, 28, 20, F) + ell(302, 242, 28, 20, F);
+  top += ell(260, 230, 68, 50, M, 'opacity="0.96"');
+  // блик
+  top += ell(222, 126, 36, 17, '#FFFFFF', 'opacity="0.45" transform="rotate(-20 222 126)"');
+  // белые «носочки»
+  top += `<rect x="218" y="454" width="36" height="40" rx="18" fill="#FFFBF4"/><rect x="266" y="454" width="36" height="40" rx="18" fill="#FFFBF4"/>`;
+  top += ell(154, 489, 30, 14, '#FFFBF4') + ell(366, 489, 30, 14, '#FFFBF4') + ell(234, 491, 28, 15, '#FFFBF4') + ell(286, 491, 28, 15, '#FFFBF4');
+  top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  // ошейник с сердечком
+  top += collarBand('url(#collar)', '#4F7FC4');
+  top += circ(260, 314, 16, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + heart(260, 314, 15, '#F0628C');
+  // мордочка
+  top += faceSVG({ kind: 'dog', muzzle: 'url(#bellyG)', rx: 54, ry: 38 }, expr, blink);
+  return { base, top };
+}
+
+/* ============================ Гром — померанский шпиц ============================ */
+
+function gromLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const P = 'url(#pom)';
+  const earRot = expr === 'scared' ? 16 : 0;
+  const earL = 'M 198 136 Q 166 96 170 56 Q 198 58 238 94 Z';
+  const earR = 'M 322 136 Q 354 96 350 56 Q 322 58 282 94 Z';
+
+  let base = '';
+  // пушистый хвост-бублик на спине
+  base += circ(388, 404, sh ? 36 : 28, P) + circ(416, 366, sh ? 32 : 25, P) + circ(404, 322, sh ? 26 : 20, P);
+  if (sh) {
+    base += circ(152, 374, 28, F) + circ(148, 416, 26, F) + circ(368, 374, 28, F) + circ(372, 416, 26, F) + circ(186, 318, 26, F) + circ(334, 318, 26, F);
+  }
+  base += ell(260, 372, sh ? 114 : 104, 118, F);
+  base += ell(260, 452, sh ? 112 : 104, 42, F);
+  base += ell(154, 488, 36, 18, P) + ell(366, 488, 36, 18, P);
+  base += `<rect x="214" y="412" width="42" height="80" rx="21" fill="${F}"/><rect x="264" y="412" width="42" height="80" rx="21" fill="${F}"/>`;
+  base += ell(234, 490, 33, 19, P) + ell(286, 490, 33, 19, P);
+  // пышное жабо
+  if (sh) base += circ(190, 304, 34, F) + circ(330, 304, 34, F) + circ(208, 330, 30, F) + circ(312, 330, 30, F) + circ(260, 338, 34, F);
+  // ушки-торчочки
+  base += `<g transform="rotate(${-earRot} 212 128)">${pth(earL, F)}</g><g transform="rotate(${earRot} 308 128)">${pth(earR, F)}</g>`;
+  if (sh) base += circ(182, 214, 22, F) + circ(338, 214, 22, F) + circ(190, 240, 18, F) + circ(330, 240, 18, F) + circ(242, 100, 14, F) + circ(260, 94, 15, F) + circ(278, 100, 14, F);
+  base += circ(260, 186, 90, F);
+
+  let top = volumeTop();
+  // внутренние ушки
+  top += `<g transform="rotate(${-earRot} 212 128)">${pth('M 200 114 Q 182 84 184 66 Q 204 70 224 94 Z', '#FFD0C4')}</g>`;
+  top += `<g transform="rotate(${earRot} 308 128)">${pth('M 320 114 Q 338 84 336 66 Q 316 70 296 94 Z', '#FFD0C4')}</g>`;
+  // светлое жабо и грудка
+  top += ell(260, 396, sh ? 78 : 68, 84, 'url(#bellyG)', 'opacity="0.95"');
+  if (sh) top += circ(204, 316, 24, 'url(#bellyG)') + circ(316, 316, 24, 'url(#bellyG)') + circ(260, 330, 26, 'url(#bellyG)');
+  // завитки пушистой шерсти
+  top += `<g fill="none" stroke="#FFE9C8" stroke-width="5" stroke-linecap="round" opacity="0.75">
+    <path d="M 164 356 q 10 -12 20 -1 M 158 400 q 10 -12 20 -1 M 172 436 q 10 -12 20 -1"/>
+    <path d="M 356 356 q 10 -12 20 -1 M 362 400 q 10 -12 20 -1 M 348 436 q 10 -12 20 -1"/>
+    <path d="M 224 356 q 10 -12 20 -1 M 286 358 q 10 -12 20 -1 M 254 376 q 10 -12 20 -1"/>
+  </g>`;
+  // блики на «помпонах» хвоста и макушке
+  top += `<g fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.7">
+    <path d="M 374 396 q 8 -10 18 -3 M 402 358 q 8 -10 18 -3 M 392 316 q 8 -8 16 -2"/>
+    <path d="M 240 90 q 10 -10 22 -1 M 268 92 q 10 -10 20 -1"/>
+  </g>`;
+  top += ell(222, 124, 38, 18, '#FFFFFF', 'opacity="0.45" transform="rotate(-20 222 124)"');
+  top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  // ошейник со звёздочкой
+  top += collarBand('url(#collar)', '#4BAF8A');
+  top += circ(260, 314, 16, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + `<path d="M 260 304 l 3.2 6.6 7.2 1 -5.2 5 1.2 7.2 -6.4 -3.4 -6.4 3.4 1.2 -7.2 -5.2 -5 7.2 -1 z" fill="#FFFFFF"/>`;
+  // мордочка
+  top += faceSVG({ kind: 'dog', muzzle: '#FFF6E8', rx: 46, ry: 34 }, expr, blink);
+  return { base, top };
+}
+
+/* ============================ Тимоша — енот-полоскун (экзотика) ============================ */
+
+function raccoonLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const A = 'url(#accent)';
+  const earRot = expr === 'scared' ? 16 : 0;
+  const tailW = sh ? 56 : 46;
+  const tailPath = 'M 338 444 C 424 456 482 406 472 336 C 464 288 432 264 404 278';
+  const roundEarL = 'M 194 134 Q 166 102 172 70 Q 180 50 204 60 Q 230 72 246 98 Z';
+  const roundEarR = 'M 326 134 Q 354 102 348 70 Q 340 50 316 60 Q 290 72 274 98 Z';
+
+  let base =
+    `<path d="${tailPath}" fill="none" stroke="${F}" stroke-width="${tailW}" stroke-linecap="round"/>` +
+    catBodyBase(F, sh) +
+    `<g transform="rotate(${-earRot} 206 128)">${pth(roundEarL, F)}</g><g transform="rotate(${earRot} 314 128)">${pth(roundEarR, F)}</g>` +
+    (sh ? catCheekFluff(F) : '') +
+    circ(260, 186, 92, F);
+
+  let top = volumeTop();
+  // кольца на хвосте
+  top += `<path d="${tailPath}" fill="none" stroke="${A}" stroke-width="${tailW - 8}" stroke-dasharray="20 26" stroke-dashoffset="10" opacity="0.9"/>`;
+  top += circ(404, 278, tailW / 2 - 6, A);
+  top += strk('M 348 444 C 410 448 448 402 450 344', '#FFFFFF', 5, 'opacity="0.3"');
+  // светлая грудка и щёчки
+  top += ell(260, 404, sh ? 74 : 66, 84, 'url(#bellyG)', 'opacity="0.95"');
+  top += circ(194, 236, 22, 'url(#bellyG)') + circ(326, 236, 22, 'url(#bellyG)') + circ(180, 214, 18, 'url(#bellyG)') + circ(340, 214, 18, 'url(#bellyG)');
+  // тёмные «перчатки» и «ботинки» енота
+  top += `<rect x="214" y="446" width="42" height="48" rx="21" fill="${A}"/><rect x="264" y="446" width="42" height="48" rx="21" fill="${A}"/>`;
+  top += ell(154, 489, 32, 16, A) + ell(366, 489, 32, 16, A) + ell(234, 491, 30, 16, A) + ell(286, 491, 30, 16, A);
+  top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  // внутренние ушки
+  top += `<g transform="rotate(${-earRot} 206 128)">${pth('M 194 116 Q 176 94 180 74 Q 198 74 224 96 Z', '#FFC9D6')}</g>`;
+  top += `<g transform="rotate(${earRot} 314 128)">${pth('M 326 116 Q 344 94 340 74 Q 322 74 296 96 Z', '#FFC9D6')}</g>`;
+  // белые «бровки» над маской
+  top += ell(222, 150, 22, 10, 'url(#bellyG)', 'transform="rotate(-10 222 150)"') + ell(298, 150, 22, 10, 'url(#bellyG)', 'transform="rotate(10 298 150)"');
+  // «бандитская» маска
+  top += pth(
+    'M 184 180 C 204 158 236 164 260 180 C 284 164 316 158 336 180 C 346 208 322 234 294 228 C 280 226 270 218 260 210 C 250 218 240 226 226 228 C 198 234 174 208 184 180 Z',
+    A,
+    'opacity="0.93"',
+  );
+  top += ell(222, 126, 38, 18, '#FFFFFF', 'opacity="0.4" transform="rotate(-20 222 126)"');
+  // ошейник с пуговкой-бубенчиком
+  top += collarBand('url(#collar)', '#3F96C8');
+  top += circ(260, 314, 16, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + circ(260, 314, 6, '#B87C1C', 'opacity="0.7"');
+  // мордочка
+  top += faceSVG({ kind: 'cat', muzzle: 'url(#bellyG)', rx: 50, ry: 34 }, expr, blink);
+  return { base, top };
+}
+
+/* ============================ Гоша — бородатая агама (рептилия, экзотика) ============================ */
+
+/** Мордочка рептилии: золотые глаза со щелевидными зрачками, улыбка, ноздри. */
+function lizardFace(expr: Expression, blink: boolean): string {
+  const L = 220;
+  const R = 300;
+  const EY = 184;
+  let s = '';
+  s += ell(260, 234, 56, 36, 'url(#bellyG)');
+  s += circ(246, 212, 3.2, OUT, 'opacity="0.6"') + circ(274, 212, 3.2, OUT, 'opacity="0.6"');
+  const blush = expr === 'happy' ? 0.65 : expr === 'scared' ? 0.15 : 0.4;
+  s += ell(184, 224, 16, 9, '#FF9BB5', `opacity="${blush}"`) + ell(336, 224, 16, 9, '#FF9BB5', `opacity="${blush}"`);
+  if (expr === 'happy') {
+    s += eyeHappy(L, EY) + eyeHappy(R, EY);
+  } else if (blink) {
+    s += eyeBlink(L, EY) + eyeBlink(R, EY);
+  } else if (expr === 'scared') {
+    s += eyeScared(L, EY, 22, 24) + eyeScared(R, EY, 22, 24);
+    s += strk('M 198 146 Q 216 134 238 148', OUT, 5) + strk('M 322 146 Q 304 134 282 148', OUT, 5);
+  } else if (expr === 'worried') {
+    s += eyeOpen(L, EY, 18, 20, 0.55) + eyeOpen(R, EY, 18, 20, 0.55);
+    s += strk('M 200 158 Q 217 147 238 159', OUT, 5) + strk('M 320 158 Q 303 147 282 159', OUT, 5);
+  } else {
+    s += eyeOpen(L, EY, 19, 21, 0.55) + eyeOpen(R, EY, 19, 21, 0.55);
+  }
+  if (expr === 'happy') {
+    s += pth('M 230 244 Q 260 274 290 244 Z', '#D9646F', `stroke="${OUT}" stroke-width="4" stroke-linejoin="round"`);
+    s += pth('M 240 258 Q 260 248 280 258 Q 272 268 260 264 Q 248 268 240 258 Z', '#FF9EA8');
+  } else if (expr === 'scared') {
+    s += ell(260, 250, 9, 11, '#B85A66', `stroke="${OUT}" stroke-width="4"`);
+  } else if (expr === 'worried') {
+    s += strk('M 236 248 Q 248 241 260 247 Q 272 253 284 246', OUT, 4.5);
+  } else {
+    s += strk('M 230 242 Q 245 254 260 246 Q 275 254 290 242', OUT, 4.5);
+  }
+  return s;
+}
+
+function lizardLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const A = 'url(#accent)';
+  const ACC = '#E0863C';
+  const spike = (x: number, y: number, rot: number, sc = 1): string =>
+    `<path d="M 0 0 L -11 -20 L 11 -17 Z" fill="${ACC}" stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round" transform="translate(${x} ${y}) rotate(${rot}) scale(${sc})"/>`;
+
+  let base = '';
+  // толстый хвост
+  base += `<path d="M 342 430 C 432 450 488 402 476 336 C 470 298 442 280 420 294" fill="none" stroke="${F}" stroke-width="${sh ? 54 : 44}" stroke-linecap="round"/>`;
+  // спинные шипы вдоль бока и хвоста
+  base += spike(172, 322, -34, sh ? 1.15 : 0.85) + spike(164, 366, -24, sh ? 1.15 : 0.85) + spike(168, 412, -12, sh ? 1.15 : 0.85);
+  base += spike(404, 280, -34, sh ? 1.1 : 0.85) + spike(448, 310, 22, sh ? 1.1 : 0.85);
+  // туловище
+  base += ell(260, 376, sh ? 108 : 104, 116, F);
+  base += ell(260, 452, 104, 40, F);
+  // лапки
+  base += ell(154, 488, 38, 18, F) + ell(366, 488, 38, 18, F);
+  base += `<rect x="216" y="416" width="40" height="74" rx="20" fill="${F}"/><rect x="264" y="416" width="40" height="74" rx="20" fill="${F}"/>`;
+  base += ell(236, 490, 32, 17, F) + ell(284, 490, 32, 17, F);
+  // голова
+  base += circ(260, 190, 88, F);
+
+  let top = volumeTop();
+  // брюшко-чешуя
+  top += ell(260, 402, 70, 84, 'url(#bellyG)', 'opacity="0.95"');
+  top += strk('M 206 384 H 314 M 202 412 H 318 M 208 440 H 312 M 218 466 H 302', '#E9C27A', 4, 'opacity="0.7"');
+  // чешуйки на боках
+  top += `<g fill="none" stroke="#D98A3C" stroke-width="4" opacity="0.45" stroke-linecap="round"><path d="M 176 350 q 12 -12 24 0 M 172 392 q 12 -12 24 0 M 180 430 q 12 -12 24 0 M 344 350 q -12 -12 -24 0 M 348 392 q -12 -12 -24 0 M 340 430 q -12 -12 -24 0"/></g>`;
+  // коготки
+  top += strk('M 224 500 l -4 8 M 237 502 v 8 M 250 500 l 4 8 M 270 500 l -4 8 M 283 502 v 8 M 296 500 l 4 8', '#B87C3C', 3.5, 'opacity="0.8"');
+  // «бородка» — мягкие шипы по бокам мордочки и под подбородком
+  top += pth('M 214 262 L 196 294 L 224 282 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  top += pth('M 232 274 L 224 310 L 250 288 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  top += pth('M 260 282 L 260 318 L 282 286 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  top += pth('M 288 274 L 304 304 L 310 270 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  top += pth('M 306 262 L 324 294 L 296 282 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  // гребень на голове
+  top += pth('M 236 112 L 226 80 L 252 100 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  top += pth('M 260 102 L 260 68 L 280 100 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  top += pth('M 284 112 L 296 82 L 306 108 Z', A, 'stroke="#A85A22" stroke-width="2.5" stroke-linejoin="round"');
+  // светлые чешуйки на лбу
+  top += `<g fill="#FFF3C8" opacity="0.8"><circle cx="228" cy="122" r="4"/><circle cx="244" cy="106" r="3.4"/><circle cx="276" cy="106" r="3.4"/><circle cx="292" cy="122" r="4"/><circle cx="260" cy="118" r="3.6"/></g>`;
+  top += ell(222, 128, 36, 18, '#FFFFFF', 'opacity="0.4" transform="rotate(-20 222 128)"');
+  // мордочка
+  top += lizardFace(expr, blink);
+  return { base, top };
+}
+
+/* ============================ Буся — морская свинка (грызун, экзотика) ============================ */
+
+function guineaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
+  const sh = fur === 'shaggy';
+  const F = 'url(#fur)';
+  const B = 'url(#bellyG)';
+  const earRot = expr === 'scared' ? 16 : 0;
+
+  let base = '';
+  if (sh) {
+    base += circ(142, 408, 26, F) + circ(378, 408, 26, F) + circ(158, 442, 24, F) + circ(362, 442, 24, F);
+  }
+  // пухлое тельце без хвоста
+  base += ell(260, 398, sh ? 130 : 122, 100, F);
+  base += ell(260, 454, 122, 42, F);
+  // маленькие лапки
+  base += ell(154, 489, 34, 17, F) + ell(366, 489, 34, 17, F) + ell(234, 491, 31, 16, F) + ell(286, 491, 31, 16, F);
+  // висячие ушки по бокам головы
+  base += `<g transform="rotate(${-24 - earRot} 178 170)">${ell(178, 176, 25, 17, F)}</g>`;
+  base += `<g transform="rotate(${24 + earRot} 342 170)">${ell(342, 176, 25, 17, F)}</g>`;
+  base += circ(260, 188, 92, F);
+
+  let top = volumeTop();
+  // белая грудка, белый бочок и проточина на лбу (трёхцветная карамелька)
+  top += ell(260, 404, 76, 82, B, 'opacity="0.95"');
+  top += ell(326, 378, 36, 48, B, 'opacity="0.85" transform="rotate(18 326 378)"');
+  top += pth('M 246 102 Q 260 92 274 102 Q 276 152 290 196 Q 260 214 230 196 Q 244 152 246 102 Z', '#FFFBF4');
+  // розетки-завитки шерсти
+  top += `<g fill="none" stroke="#D99A58" stroke-width="5" stroke-linecap="round" opacity="0.65">
+    <path d="M 168 348 q 12 -12 24 0 M 158 392 q 12 -12 24 0 M 174 432 q 12 -12 24 0"/>
+    <path d="M 352 348 q 12 -12 24 0 M 362 392 q 12 -12 24 0 M 346 432 q 12 -12 24 0"/>
+  </g>`;
+  top += `<g fill="none" stroke="#FFF3E0" stroke-width="4.5" stroke-linecap="round" opacity="0.7">
+    <path d="M 200 356 q 10 -12 20 -1 M 208 398 q 10 -12 20 -1 M 300 356 q 10 -12 20 -1 M 292 398 q 10 -12 20 -1"/>
+  </g>`;
+  // внутренние ушки
+  top += `<g transform="rotate(${-24 - earRot} 178 170)">${ell(178, 176, 14, 9, '#FFC4D8')}</g>`;
+  top += `<g transform="rotate(${24 + earRot} 342 170)">${ell(342, 176, 14, 9, '#FFC4D8')}</g>`;
+  top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  top += ell(222, 128, 38, 18, '#FFFFFF', 'opacity="0.42" transform="rotate(-20 222 128)"');
+  // ошейник с морковкой-подвеской
+  top += collarBand('url(#collar)', '#4BAF8A');
+  top += circ(260, 314, 15, '#FFD35C', 'stroke="#D9982E" stroke-width="3.5"') + `<path d="M 255 308 h 10 l -1 14 -4 5 -4 -5 z" fill="#FF9E6B" stroke="#D9743C" stroke-width="1.8"/>`;
+  // мордочка (кошачьего типа: носик-кнопка и усики)
+  top += faceSVG({ kind: 'cat', muzzle: B, rx: 46, ry: 31 }, expr, blink);
   return { base, top };
 }
 
@@ -468,6 +820,52 @@ const PET_STYLE: Record<
     iris: ['#C08A58', '#523322'],
     collar: ['#BFE3FB', '#84C1EF'],
   },
+  iriska: {
+    fur: ['#FFF7EC', '#F6E5CE', '#E7CEB0'],
+    belly: ['#FFFCF6', '#FFF1DF'],
+    pom: ['#FFF7EC', '#F3E2CC'],
+    iris: ['#A9E4FF', '#3F8FE0'],
+    collar: ['#FFE09A', '#F5B84E'],
+    accent: ['#9A7965', '#5B4036'],
+  },
+  bublik: {
+    fur: ['#FFF2DF', '#F8D9B3', '#E7BC8E'],
+    belly: ['#FFFCF6', '#FFF0DC'],
+    pom: ['#FFF6EA', '#FFE4C4'],
+    iris: ['#F2D49A', '#8A5A2E'],
+    collar: ['#BBD8FB', '#7FA8E8'],
+    accent: ['#8A7064', '#5E4A42'],
+  },
+  grom: {
+    fur: ['#FFF0D8', '#FFC98C', '#F19A4C'],
+    belly: ['#FFFBF2', '#FFE7C4'],
+    pom: ['#FFF8EC', '#FFDCAE'],
+    iris: ['#F2D49A', '#6A4222'],
+    collar: ['#B4EED9', '#6FC9A8'],
+  },
+  raccoon: {
+    fur: ['#F1ECE6', '#C6BEB6', '#938A82'],
+    belly: ['#FFFDF8', '#EFE8DC'],
+    pom: ['#EDE8E2', '#C6BEB6'],
+    iris: ['#F2C46A', '#9A5E28'],
+    collar: ['#BFE9F8', '#6EC6E8'],
+    accent: ['#57504E', '#2F2A29'],
+  },
+  lizard: {
+    fur: ['#FFE7A8', '#F7C26A', '#DF9448'],
+    belly: ['#FFF6D8', '#F4D79B'],
+    pom: ['#FFE7A8', '#F7C26A'],
+    iris: ['#FFE08A', '#C77A1A'],
+    collar: ['#FFB35C', '#F08A3C'],
+    accent: ['#F08A3C', '#C4611F'],
+  },
+  guinea: {
+    fur: ['#FFE9C8', '#F0B878', '#CE8A4A'],
+    belly: ['#FFFFFF', '#FFF3E2'],
+    pom: ['#FFF3E2', '#F0B878'],
+    iris: ['#A8743E', '#3A2416'],
+    collar: ['#C4F0DA', '#8FD9B8'],
+  },
 };
 
 function petDefs(id: PetId): string {
@@ -494,6 +892,17 @@ function petDefs(id: PetId): string {
   d += blurFilter('soft', 6);
   d += OUTLINE_FILTER;
   d += OUTLINE_SOFT;
+  // объём: мягкий свет и тень (радиальные градиенты, гаснут к краям)
+  d += rad('lit', [
+    [0, '#FFFFFF', 0.8],
+    [0.55, '#FFFFFF', 0.3],
+    [1, '#FFFFFF', 0],
+  ], 0.42, 0.4, 0.62);
+  d += rad('shade', [
+    [0, '#4A2C3A', 0.55],
+    [0.55, '#4A2C3A', 0.24],
+    [1, '#4A2C3A', 0],
+  ], 0.55, 0.55, 0.62);
   return d;
 }
 
@@ -507,6 +916,18 @@ function petLayers(id: PetId, fur: FurState, expr: Expression, blink: boolean): 
       return miaLayers(fur, expr, blink);
     case 'archi':
       return archiLayers(fur, expr, blink);
+    case 'iriska':
+      return iriskaLayers(fur, expr, blink);
+    case 'bublik':
+      return bublikLayers(fur, expr, blink);
+    case 'grom':
+      return gromLayers(fur, expr, blink);
+    case 'raccoon':
+      return raccoonLayers(fur, expr, blink);
+    case 'lizard':
+      return lizardLayers(fur, expr, blink);
+    case 'guinea':
+      return guineaLayers(fur, expr, blink);
   }
 }
 
@@ -536,27 +957,43 @@ export function avatarSVG(id: PetId, expr: Expression = 'happy'): string {
 
 /* ============================ Наложения состояний ============================ */
 
-/** Пятна грязи (одинаково ложатся на всех питомцев). */
+/**
+ * «Освежить»: лёгкая пыль, взъерошенные пряди, пылинки и пара сухих листочков.
+ * Без больших коричневых пятен — питомец выглядит неухоженным, а не перепачканным в грязи.
+ */
 export function dirtOverlaySVG(): string {
-  const blob = (cx: number, cy: number, rx: number, ry: number, rot: number, op: number) =>
-    `<g transform="translate(${cx} ${cy}) rotate(${rot})"><ellipse rx="${rx}" ry="${ry}" fill="url(#mud)" opacity="${op}"/><ellipse cx="${-rx * 0.3}" cy="${-ry * 0.35}" rx="${rx * 0.34}" ry="${ry * 0.22}" fill="#FFFFFF" opacity="0.18"/></g>`;
+  const dust = (cx: number, cy: number, rx: number, ry: number, rot: number, op: number) =>
+    `<g transform="translate(${cx} ${cy}) rotate(${rot})"><ellipse rx="${rx}" ry="${ry}" fill="url(#dust)" opacity="${op}"/></g>`;
+  const wisp = (d: string): string => strk(d, '#8E7E70', 4.5, 'opacity="0.6"');
+  const speck = (cx: number, cy: number, r: number, op = 0.7): string => circ(cx, cy, r, '#A39383', `opacity="${op}"`);
+  const leaf = (cx: number, cy: number, rot: number, s = 1): string =>
+    `<g transform="translate(${cx} ${cy}) rotate(${rot}) scale(${s})"><path d="M 0 0 C 10 -11 26 -9 32 2 C 21 11 6 10 0 0 Z" fill="#BFAE72" stroke="#8E7A48" stroke-width="2.2" stroke-linejoin="round"/><path d="M 5 1 C 13 -1 21 0 27 2" stroke="#8E7A48" stroke-width="1.8" fill="none"/></g>`;
   const body = `
-    ${blob(204, 376, 34, 26, -22, 0.85)}
-    ${blob(322, 408, 28, 21, 18, 0.8)}
-    ${blob(286, 326, 22, 16, -12, 0.75)}
-    ${blob(170, 436, 18, 13, 24, 0.75)}
-    ${blob(340, 348, 14, 11, 10, 0.65)}
-    ${blob(240, 492, 26, 13, -6, 0.8)}
-    ${blob(210, 166, 18, 12, 18, 0.75)}
-    ${blob(318, 162, 12, 9, -14, 0.6)}
-    <g fill="#8B5E3C" opacity="0.7"><circle cx="362" cy="452" r="6"/><circle cx="158" cy="332" r="5"/><circle cx="318" cy="264" r="4.5"/><circle cx="214" cy="280" r="4"/><circle cx="372" cy="396" r="4.5"/></g>
-    <g fill="#C99A6B" opacity="0.55"><circle cx="180" cy="388" r="4"/><circle cx="308" cy="440" r="5"/><circle cx="250" cy="344" r="3.5"/><circle cx="352" cy="184" r="4"/></g>
+    <!-- мягкая пыль: лапки, живот, бочки, щёчки, хвост -->
+    ${dust(232, 486, 48, 17, 0, 0.6)}${dust(288, 486, 46, 16, 0, 0.55)}
+    ${dust(160, 474, 32, 22, -15, 0.5)}${dust(360, 472, 30, 20, 12, 0.5)}
+    ${dust(260, 424, 74, 36, 0, 0.34)}
+    ${dust(198, 364, 36, 28, -18, 0.32)}${dust(324, 374, 34, 26, 14, 0.32)}
+    ${dust(190, 238, 26, 20, -12, 0.3)}${dust(332, 234, 24, 18, 10, 0.3)}
+    ${dust(388, 438, 28, 22, 8, 0.36)}
+    <!-- лёгкая «взъерошенность»: непослушные пряди -->
+    ${wisp('M 236 104 q -6 -16 4 -22 q 8 8 4 20')}${wisp('M 262 96 q 0 -18 10 -22 q 6 10 -2 22')}${wisp('M 290 104 q 8 -14 18 -12 q -2 10 -12 16')}
+    ${wisp('M 166 332 q -12 8 -10 22')}${wisp('M 354 332 q 12 8 10 22')}${wisp('M 176 430 q -10 8 -6 18')}${wisp('M 344 430 q 10 8 6 18')}
+    <!-- пылинки, соринки и пара сухих листочков -->
+    ${speck(212, 404, 4)}${speck(304, 444, 5)}${speck(250, 350, 3.4)}${speck(346, 190, 4)}${speck(176, 310, 3.6)}${speck(292, 258, 3)}${speck(370, 410, 4.2)}${speck(150, 408, 3.2)}
+    ${leaf(328, 128, 28, 0.72)}${leaf(182, 398, -36, 0.62)}
   `;
-  const defs = rad('mud', [
-    [0, '#C08C5C'],
-    [0.6, '#A06E44'],
-    [1, '#7E5232'],
-  ]);
+  const defs = rad(
+    'dust',
+    [
+      [0, '#D8CCBC', 0.85],
+      [0.6, '#C2B3A0', 0.6],
+      [1, '#B3A390', 0],
+    ],
+    0.5,
+    0.5,
+    0.55,
+  );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520"><defs>${defs}</defs>${body}</svg>`;
 }
 
@@ -586,37 +1023,56 @@ export function foamOverlaySVG(): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520"><defs>${defs}</defs>${body}</svg>`;
 }
 
-/** Мокрый блеск и капли (накладывается с прозрачностью = wetness). */
+/**
+ * Мокрая шёрстка после купания: потемневшие влажные участки по силуэту (макушка, бока,
+ * грудь, лапы, хвост), глянцевые блики, капли на шерсти и срывающиеся вниз, лужица под лапками.
+ * Накладывается с прозрачностью = wetness.
+ */
 export function wetOverlaySVG(): string {
   const drop = (cx: number, cy: number, s: number) =>
     `<path d="M${cx} ${cy - 12 * s} c${5 * s} ${8 * s} ${8 * s} ${13 * s} ${8 * s} ${18 * s} a${8 * s} ${8 * s} 0 0 1 ${-16 * s} 0 c0 ${-5 * s} ${3 * s} ${-10 * s} ${8 * s} ${-18 * s}z" fill="url(#dropG)" stroke="#FFFFFF" stroke-width="${2.4 * s}" opacity="0.92"/>`;
+  const patch = (cx: number, cy: number, rx: number, ry: number, rot: number, op: number) =>
+    `<g transform="translate(${cx} ${cy}) rotate(${rot})"><ellipse rx="${rx}" ry="${ry}" fill="url(#wetG)" opacity="${op}"/></g>`;
+  const shine = (d: string, w = 6, op = 0.55): string => strk(d, '#FFFFFF', w, `opacity="${op}"`);
   const body = `
-    <ellipse cx="260" cy="372" rx="114" ry="118" fill="#4A7AA8" opacity="0.2"/>
-    <circle cx="260" cy="188" r="90" fill="#4A7AA8" opacity="0.16"/>
-    <g fill="none" stroke="#FFFFFF" stroke-linecap="round" opacity="0.5">
-      <path d="M188 340 Q260 310 334 342" stroke-width="7"/>
-      <path d="M200 396 Q262 372 322 398" stroke-width="6"/>
-      <path d="M204 152 Q260 130 316 154" stroke-width="6"/>
-      <path d="M268 246 Q290 258 306 252" stroke-width="5"/>
-    </g>
-    <g fill="none" stroke="#CFEBFF" stroke-linecap="round" opacity="0.6">
-      <path d="M182 360 Q260 336 336 362" stroke-width="3"/>
-      <path d="M200 418 Q262 400 324 420" stroke-width="3"/>
-    </g>
-    ${drop(140, 356, 1)}${drop(390, 318, 1.1)}${drop(152, 446, 0.9)}${drop(392, 448, 1)}${drop(330, 262, 0.85)}${drop(184, 256, 0.8)}
-    ${drop(366, 206, 0.75)}${drop(214, 466, 0.7)}${drop(310, 472, 0.7)}
-    <g fill="#FFFFFF" opacity="0.7"><circle cx="362" cy="380" r="4"/><circle cx="150" cy="404" r="3.4"/><circle cx="204" cy="308" r="3"/><circle cx="336" cy="162" r="3.2"/></g>
+    <!-- влажные участки по силуэту (без сплошного овала) -->
+    ${patch(238, 132, 62, 36, -10, 0.8)}${patch(190, 342, 34, 54, -12, 0.72)}${patch(332, 342, 34, 54, 12, 0.72)}
+    ${patch(260, 404, 66, 62, 0, 0.64)}${patch(166, 470, 36, 24, 0, 0.72)}${patch(354, 470, 36, 24, 0, 0.72)}
+    ${patch(236, 474, 30, 22, 0, 0.66)}${patch(286, 474, 30, 22, 0, 0.66)}${patch(398, 398, 32, 46, 18, 0.66)}
+    <!-- мокрые блики и потёки -->
+    ${shine('M 196 148 Q 236 112 292 118', 8, 0.6)}${shine('M 176 338 Q 160 386 176 432', 7, 0.45)}
+    ${shine('M 202 372 Q 236 352 272 366', 6, 0.5)}${shine('M 206 418 Q 260 398 316 420', 6, 0.45)}
+    ${shine('M 336 350 Q 352 392 340 432', 6, 0.4)}
+    ${strk('M 184 356 Q 258 330 336 360', '#CFEBFF', 3.5, 'opacity="0.7"')}${strk('M 196 440 Q 260 420 326 442', '#CFEBFF', 3.5, 'opacity="0.6"')}
+    <!-- капли: висят на шерсти и срываются вниз -->
+    ${drop(144, 342, 1)}${drop(392, 310, 1.12)}${drop(150, 448, 0.92)}${drop(390, 452, 1.02)}${drop(330, 264, 0.86)}${drop(186, 258, 0.8)}
+    ${drop(364, 204, 0.78)}${drop(214, 464, 0.72)}${drop(308, 470, 0.72)}${drop(258, 282, 0.66)}
+    ${drop(118, 476, 0.62)}${drop(414, 420, 0.66)}${drop(176, 506, 0.55)}${drop(346, 510, 0.6)}${drop(258, 504, 0.5)}
+    <ellipse cx="260" cy="507" rx="118" ry="10" fill="#6FA8D6" opacity="0.22"/>
+    <g fill="#FFFFFF" opacity="0.75"><circle cx="360" cy="378" r="4"/><circle cx="152" cy="404" r="3.4"/><circle cx="204" cy="308" r="3"/><circle cx="336" cy="162" r="3.2"/><circle cx="286" cy="440" r="2.8"/><circle cx="228" cy="436" r="2.6"/></g>
   `;
-  const defs = rad(
-    'dropG',
-    [
-      [0, '#E6F7FF'],
-      [0.5, '#8CD6F7'],
-      [1, '#4AA8E0'],
-    ],
-    0.4,
-    0.4,
-    0.7,
-  );
+  const defs =
+    rad(
+      'wetG',
+      [
+        [0, '#4C7FB2', 0.46],
+        [0.55, '#5C90C2', 0.24],
+        [1, '#5C90C2', 0],
+      ],
+      0.5,
+      0.5,
+      0.55,
+    ) +
+    rad(
+      'dropG',
+      [
+        [0, '#E6F7FF'],
+        [0.5, '#8CD6F7'],
+        [1, '#4AA8E0'],
+      ],
+      0.4,
+      0.4,
+      0.7,
+    );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520"><defs>${defs}</defs>${body}</svg>`;
 }

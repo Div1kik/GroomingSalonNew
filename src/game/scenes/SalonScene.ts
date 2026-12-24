@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { addSvgTexture, avatarKey, ensurePetTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
-import { PETS, PET_ORDER, TRIGGERS } from '../data/pets';
+import { ALL_PET_ORDER, PETS, TRIGGERS } from '../data/pets';
 import {
+  PET_INDEX,
   STAGE_INFO,
   isWorkStage,
   routineFor,
@@ -1052,7 +1053,8 @@ export class SalonScene extends Phaser.Scene {
   private refreshClipboardFor(def: PetDef, route: StageId[]): void {
     this.clipAvatar.setTexture(avatarKey(def.id)).setDisplaySize(90, 90).setVisible(true);
     this.clipName.setText(def.name);
-    this.clipBreed.setText(def.breed);
+    this.clipBreed.setText(def.exotic ? `★ Эксклюзив · ${def.breed}` : def.breed);
+    this.clipBreed.setColor(def.exotic ? '#B0791E' : COLORS.brownSoft);
     this.clipTriggers.removeAll(true);
     let cx = -145;
     for (const t of def.triggers) {
@@ -1309,6 +1311,11 @@ export class SalonScene extends Phaser.Scene {
     card.add(g);
 
     card.add(addText(this, 0, top + 42, 'Заказ клиента', 31, COLORS.pinkDeep).setOrigin(0.5));
+    if (def.exotic) {
+      card.add(
+        addText(this, 0, top + 74, '★ Эксклюзивный клиент · повышенные опыт, монеты и репутация', 15, '#B0791E', { fontStyle: 'bold' }).setOrigin(0.5),
+      );
+    }
     card.add(
       new UIButton(this, {
         x: w / 2 - 42,
@@ -1708,10 +1715,13 @@ export class SalonScene extends Phaser.Scene {
     const b = this.store.bonuses;
     const d = c.def;
     let activeTrigger = false;
-    const spa = working && c.stage === 'care';
+    // приятные процедуры: уходовое средство, купание для водолюбов, тёплый фен для теплолюбов
+    const waterLover = d.triggers.includes('water_lover') && c.stage === 'wash';
+    const heatLover = d.triggers.includes('heat_lover') && c.stage === 'dry' && c.dryMethod === 'dryer';
+    const spa = working && (c.stage === 'care' || waterLover || heatLover);
     if (spa) {
-      // уходовое средство — приятная спа-процедура: спокойствие не тает, а растёт
-      c.calm = Math.min(100, c.calm + 1.1 * dt);
+      const gain = waterLover ? 0.7 : heatLover ? 0.55 : 1.1;
+      c.calm = Math.min(100, c.calm + gain * dt);
     } else if (working) {
       let decay = 1;
       if (c.stage === 'ears') decay = 0.7;
@@ -1980,6 +1990,11 @@ export class SalonScene extends Phaser.Scene {
         this.cabinetSteamTimer = 0;
         this.cabinetLoopOn = true;
         audio.startLoop('cabinet');
+        if (c.def.triggers.includes('heat_lover')) {
+          this.time.delayedCall(650, () => {
+            if (this.current === c && c.stage === 'cabinet') this.fx.floatText(STAGE_X - 96, 306, 'Холодно…', '#3F96CC', 26, '#FFFFFF');
+          });
+        }
         break;
       default:
         break;
@@ -2045,7 +2060,9 @@ export class SalonScene extends Phaser.Scene {
     }
     const rate = (1 / 11) * b.cabinetSpeed;
     c.dry = Math.max(0, c.dry - rate * dt);
-    c.calm = Math.min(100, c.calm + (1.2 + b.cabinetCalm) * dt);
+    // теплолюбивым (рептилиям) тихий шкаф кажется холодным — почти не успокаивает
+    const cold = c.def.triggers.includes('heat_lover');
+    c.calm = Math.min(100, c.calm + (cold ? 0.15 : 1.2 + b.cabinetCalm) * dt);
     c.calmSum += c.calm * dt;
     c.calmTime += dt;
     this.cabinetSteamTimer -= dt;
@@ -2338,7 +2355,7 @@ export class SalonScene extends Phaser.Scene {
     this.loadedPetId = def.id;
 
     // индивидуальный маршрут ухода для этого визита
-    const route = routineFor(def, this.store.data.day, this.slotIndex - 1, PET_ORDER.indexOf(def.id));
+    const route = routineFor(def, this.store.data.day, this.slotIndex - 1, PET_INDEX[def.id] ?? 0);
 
     // готовим питомца у входа
     this.hideClientCardNow();
@@ -2418,6 +2435,7 @@ export class SalonScene extends Phaser.Scene {
     if (!c) return;
     this.stopWorkLoop();
     const afraid = c.def.triggers.includes('dryer_fear');
+    const heat = c.def.triggers.includes('heat_lover');
     const impatient = c.def.triggers.includes('impatient');
     const w = 780;
     const h = 480;
@@ -2432,16 +2450,19 @@ export class SalonScene extends Phaser.Scene {
         const sub = addText(this, 0, -h / 2 + 82, `Осталось высушить ${c.def.name}. Выбери способ:`, 17, COLORS.brownSoft, { fontStyle: 'normal' });
         sub.setOrigin(0.5);
         content.add(sub);
-        if (afraid) {
-          const wt = this.add.text(0, 0, 'Боится фена!', { fontFamily: 'Nunito, Segoe UI, Arial Rounded MT Bold, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#C06A26' });
+        if (afraid || heat) {
+          const chip = afraid
+            ? { text: 'Боится фена!', fg: '#C06A26', bg: '#FFF0DF', border: '#F6A96B', icon: 'icon_warning' }
+            : { text: 'Любит тепло — выбирай фен!', fg: '#B06A1E', bg: '#FFF2DC', border: '#F6B04A', icon: 'icon_sun' };
+          const wt = this.add.text(0, 0, chip.text, { fontFamily: 'Nunito, Segoe UI, Arial Rounded MT Bold, sans-serif', fontSize: '15px', fontStyle: 'bold', color: chip.fg });
           const cw = 40 + wt.width + 14;
           const g = this.add.graphics();
-          g.fillStyle(hex('#FFF0DF'), 1);
+          g.fillStyle(hex(chip.bg), 1);
           g.fillRoundedRect(-cw / 2, -h / 2 + 98, cw, 30, 15);
-          g.lineStyle(2, hex('#F6A96B'), 0.7);
+          g.lineStyle(2, hex(chip.border), 0.7);
           g.strokeRoundedRect(-cw / 2, -h / 2 + 98, cw, 30, 15);
           content.add(g);
-          content.add(this.add.image(-cw / 2 + 20, -h / 2 + 113, 'icon_warning').setDisplaySize(18, 18));
+          content.add(this.add.image(-cw / 2 + 20, -h / 2 + 113, chip.icon).setDisplaySize(18, 18));
           wt.setPosition(-cw / 2 + 34, -h / 2 + 113).setOrigin(0, 0.5);
           content.add(wt);
         }
@@ -2593,6 +2614,11 @@ export class SalonScene extends Phaser.Scene {
     if (c.def.triggers.includes('dryer_fear') && c.dryMethod === 'cabinet') triggerBonus += 10;
     else if (c.def.triggers.includes('dryer_fear') && c.dryMethod === 'dryer' && c.panics === 0) triggerBonus += 4;
     if (c.def.triggers.includes('water_dislike') && !c.panicDuringWash) triggerBonus += 5;
+    if (c.def.triggers.includes('water_lover') && !c.panicDuringWash) triggerBonus += 8;
+    if (c.def.triggers.includes('heat_lover')) {
+      if (c.dryMethod === 'dryer' && c.panics === 0) triggerBonus += 10;
+      else if (c.dryMethod === 'cabinet') triggerBonus -= 6; // холодный шкаф — не для теплолюбивых
+    }
     if (c.def.triggers.includes('impatient') && c.totalTime <= c.def.parTime) triggerBonus += 5;
 
     const score = avgCalm - c.panics * 14 + triggerBonus;
@@ -2607,10 +2633,16 @@ export class SalonScene extends Phaser.Scene {
     const tipRate =
       (avgCalm >= 85 ? 0.15 : 0) + b.staffTip + (c.totalTime <= c.def.parTime ? 0.05 : 0) + reputationTip(this.store.data.reputation);
     const nightMult = c.slot.night ? 1.25 : 1;
-    const total = Math.max(1, Math.round((coins + coins * tipRate) * nightMult));
+    // эксклюзивный клиент: если всё прошло хорошо (2–3★ без паник) — +25% монет и множитель опыта
+    const exotic = !!c.def.exotic;
+    const good = stars >= 2 && c.panics === 0;
+    const exoticBonus = exotic && good;
+    const exoticCoinMult = exoticBonus ? 1.25 : 1;
+    const total = Math.max(1, Math.round((coins + coins * tipRate) * nightMult * exoticCoinMult));
     const tip = Math.round(total - Math.round(coins * nightMult));
     // опыт намеренно неспешный: уровни приходят медленнее, чтобы было время обустраивать салон
-    const xp = Math.round(total * 0.45 + stars * 7 + c.def.triggers.length * 2);
+    const xpBase = total * 0.45 + stars * 7 + c.def.triggers.length * 2;
+    const xp = Math.round(xpBase * (exoticBonus ? (c.def.xpMult ?? 1.8) : 1));
     return {
       stars,
       coins: total,
@@ -2626,6 +2658,9 @@ export class SalonScene extends Phaser.Scene {
       triggerBonus,
       night: c.slot.night,
       route: [...c.route],
+      exotic,
+      exoticBonus,
+      repWeight: c.def.repWeight ?? 1,
     };
   }
 
@@ -2645,8 +2680,13 @@ export class SalonScene extends Phaser.Scene {
     if (r.stars === 3) s.questProgress('threeStarClients', 1);
     if (r.dryMethod === 'cabinet') s.questProgress('cabinetUses', 1);
     if (r.panics === 0) s.questProgress('noPanicClients', 1);
-    // репутация салона тянется к свежей оценке клиента
-    s.updateReputation(r.stars);
+    if (r.exotic) {
+      d.stats.exoticServed += 1;
+      if (r.exoticBonus && r.stars === 3) d.stats.exoticPerfect += 1;
+    }
+    // репутация салона тянется к свежей оценке клиента (эксклюзивы влияют сильнее)
+    s.updateReputation(r.stars, r.repWeight ?? 1);
+    if (r.exoticBonus) s.updateReputation(5, 0.16); // довольный эксклюзивный гость — сарафанное радио
     const xpInfo = s.addXp(r.xp);
     if (!d.tutorialSeen && d.servedToday >= 1) d.tutorialSeen = true;
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
@@ -2694,6 +2734,18 @@ export class SalonScene extends Phaser.Scene {
         const title = addText(this, 0, -h / 2 + 48, head, 36, COLORS.pinkDeep);
         title.setOrigin(0.5);
         content.add(title);
+        if (r.exotic) {
+          const badge = addText(
+            this,
+            0,
+            -h / 2 + 82,
+            r.exoticBonus ? '★ Эксклюзивный клиент в восторге! ★' : 'Эксклюзивный клиент',
+            15.5,
+            r.exoticBonus ? '#B0791E' : '#8A6A58',
+            { fontStyle: 'bold' },
+          ).setOrigin(0.5);
+          content.add(badge);
+        }
 
         // звёзды
         const starY = -h / 2 + 136;
@@ -2781,6 +2833,8 @@ export class SalonScene extends Phaser.Scene {
         const bonusBits: string[] = [];
         if (r.tip > 0) bonusBits.push(`чаевые +${r.tip}`);
         if (r.triggerBonus > 0) bonusBits.push(`учёт характера +${r.triggerBonus}`);
+        if (r.exoticBonus) bonusBits.push(`эксклюзив: +25% монет, ×${c.def.xpMult ?? 1.8} опыта`);
+        else if (r.exotic) bonusBits.push('эксклюзив: без бонуса — нужно 2★+ без паник');
         if (r.night) bonusBits.push('ночная смена ×1.25');
         if (bonusBits.length > 0) {
           content.add(
@@ -3513,7 +3567,7 @@ export class SalonScene extends Phaser.Scene {
         lounge: Math.floor(hs(seed + 5) * 3) % 3,
       },
       decor: 1 + (Math.floor(hs(seed + 6) * 3) % 3),
-      pet: PET_ORDER[Math.floor(hs(seed + 7) * PET_ORDER.length) % PET_ORDER.length],
+      pet: ALL_PET_ORDER[Math.floor(hs(seed + 7) * ALL_PET_ORDER.length) % ALL_PET_ORDER.length],
       level: 2 + (Math.floor(hs(seed + 8) * 6) % 6),
     };
   }
@@ -4093,6 +4147,8 @@ export class SalonScene extends Phaser.Scene {
       idleLeft: this.idleActive ? this.idleLeft : 0,
       nailsDone: c ? c.nailsDone : 0,
       paws,
+      exotic: c ? !!c.def.exotic : false,
+      triggers: c ? [...c.def.triggers] : [],
       lastReward: this.lastReward,
       lastError: errors.length > 0 ? errors[errors.length - 1] : null,
     };

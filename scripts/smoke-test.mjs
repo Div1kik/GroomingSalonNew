@@ -872,6 +872,123 @@ async function main() {
   li = await layoutInfo();
   check('Возврат к 1280×720: прежняя раскладка', li.bufW === 1280 && li.bufH === 720 && li.worldW === 1280 && li.worldH === 720, JSON.stringify(li));
 
+  // ================= 9. Эксклюзивные клиенты и разнообразие питомцев =================
+  console.log('\n[9] Эксклюзивные клиенты (экзотика) и разнообразие питомцев');
+  const EXOTIC_IDS = ['raccoon', 'lizard', 'guinea'];
+  const variety = await page.evaluate((exoticIds) => {
+    const st = window.__GS_DEBUG__.store;
+    const backup = { day: st.data.day, level: st.data.level, reputation: st.data.reputation };
+    const regular = new Set();
+    const lowExotic = new Set();
+    for (let d = 2; d <= 30; d++) {
+      st.data.day = d;
+      st.data.level = 1;
+      st.data.reputation = 3;
+      for (const sl of st.currentSchedule()) {
+        if (exoticIds.includes(sl.petId)) lowExotic.add(sl.petId);
+        else regular.add(sl.petId);
+      }
+    }
+    const highExotic = new Set();
+    let exoticSlots = 0;
+    let badMinute = 0;
+    for (let d = 2; d <= 30; d++) {
+      st.data.day = d;
+      st.data.level = 5;
+      st.data.reputation = 3.8;
+      for (const sl of st.currentSchedule()) {
+        if (exoticIds.includes(sl.petId)) {
+          highExotic.add(sl.petId);
+          exoticSlots++;
+          if (sl.minute < 21 * 60 || sl.minute >= 22 * 60) badMinute++;
+        }
+      }
+    }
+    st.data.day = 1;
+    st.data.level = 5;
+    const day1 = st.currentSchedule().map((s) => s.petId);
+    st.data.day = backup.day;
+    st.data.level = backup.level;
+    st.data.reputation = backup.reputation;
+    return { regular: [...regular], lowExotic: [...lowExotic], highExotic: [...highExotic], exoticSlots, badMinute, day1 };
+  }, EXOTIC_IDS);
+  check(
+    'В ротации 7 обычных клиентов (новые: Ириска, Бублик, Гром)',
+    variety.regular.length === 7 && variety.regular.includes('iriska') && variety.regular.includes('bublik') && variety.regular.includes('grom'),
+    JSON.stringify(variety.regular),
+  );
+  check(
+    'На 1 уровне экзотики нет, а первый день — знакомство с четырьмя питомцами',
+    variety.lowExotic.length === 0 && JSON.stringify(variety.day1) === JSON.stringify(['luna', 'barsik', 'mia', 'archi']),
+    JSON.stringify({ low: variety.lowExotic, day1: variety.day1 }),
+  );
+  check(
+    'С 3+ уровня приходят эксклюзивные клиенты (енот, агама, морская свинка) вечером',
+    variety.highExotic.length === 3 && variety.exoticSlots >= 5 && variety.badMinute === 0,
+    JSON.stringify({ ex: variety.highExotic, slots: variety.exoticSlots, badMinute: variety.badMinute }),
+  );
+
+  // эксклюзивный визит: подставляем Гошу (бородатая агама, любит тепло, не любит воду)
+  const exBefore = await page.evaluate(() => ({
+    rep: window.__GS_DEBUG__.store.data.reputation,
+    xp: window.__GS_DEBUG__.store.data.xp,
+    served: window.__GS_DEBUG__.store.data.stats.exoticServed,
+  }));
+  await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    sc.setTimeScale(2.2);
+    sc.schedule = [{ minute: sc.clock, petId: 'lizard', night: false }];
+    sc.slotIndex = 0;
+    sc.closing = false;
+    sc.clearClient();
+    void sc.startNextClient(++sc.flowToken);
+  });
+  s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'lizard', 15000);
+  check(
+    'Эксклюзивный клиент Гоша (агама) с особыми особенностями: любит тепло, не любит воду',
+    s?.clientCardOpen === true && s?.exotic === true && s?.triggers?.includes('heat_lover') && s?.triggers?.includes('water_dislike'),
+    JSON.stringify({ pet: s?.petId, exotic: s?.exotic, triggers: s?.triggers }),
+  );
+  await sleep(350);
+  await shot('40-exotic-card.png');
+  await page.keyboard.press('Enter');
+  s = await waitFor((x) => x.stage === x.route[0] && x.stage !== 'intro' && !x.modalOpen && !x.clientCardOpen, 6000);
+  for (let guard = 0; guard < 12; guard++) {
+    const cur = await snap();
+    if (!cur || cur.modal === 'dryChoice' || cur.modal === 'result') break;
+    const idx = cur.routeIdx;
+    s = await workUntil((x) => x.routeIdx > idx || x.modalOpen || x.stage === 'finish', 60000);
+    if (s?.modal === 'dryChoice' || s?.modal === 'result') break;
+  }
+  s = await waitFor((x) => x.modal === 'dryChoice' || x.modal === 'result', 6000, 150);
+  check('Гоша прошёл свой маршрут до выбора сушки', s?.modal === 'dryChoice', `modal=${s?.modal}, panics=${s?.panics}`);
+  await sleep(300);
+  await shot('40b-exotic-dry-choice.png');
+  await page.keyboard.press('Enter'); // теплолюбивому основной вариант — фен
+  s = await waitFor((x) => x.stage === 'dry' && x.drying === 'dryer' && !x.modalOpen, 6000);
+  check('Теплолюбивый Гоша сушится феном (тихий шкаф ему холодный)', s?.stage === 'dry' && s?.drying === 'dryer', `stage=${s?.stage}, drying=${s?.drying}`);
+  await sleep(400);
+  await shot('40c-exotic-dryer.png');
+  s = await workUntil((x) => x.modal === 'result', 45000);
+  const exReward = s?.lastReward;
+  check(
+    'Эксклюзивный клиент: повышенные монеты, опыт и репутация при отличном визите',
+    s?.modal === 'result' && exReward?.exotic === true && exReward?.exoticBonus === true && (exReward?.triggerBonus ?? 0) >= 15 && (exReward?.coins ?? 0) >= 130 && (exReward?.xp ?? 0) >= 150,
+    JSON.stringify({ stars: exReward?.stars, coins: exReward?.coins, xp: exReward?.xp, bonus: exReward?.triggerBonus, ex: exReward?.exotic, exB: exReward?.exoticBonus }),
+  );
+  await sleep(1100);
+  await shot('41-exotic-result.png');
+  const exAfter = await page.evaluate(() => {
+    const d = window.__GS_DEBUG__.store.data;
+    return { served: d.stats.exoticServed, perfect: d.stats.exoticPerfect, rep: d.reputation, xp: d.xp };
+  });
+  const repGrew = (exReward?.stars ?? 0) < 3 || exAfter.rep > exBefore.rep + 0.07;
+  check(
+    'Эксклюзивный визит засчитан: статистика, опыт и репутация выросли',
+    exAfter.served === exBefore.served + 1 && repGrew && exAfter.xp > exBefore.xp + 150,
+    JSON.stringify({ ...exAfter, repBefore: +exBefore.rep.toFixed(2), xpBefore: exBefore.xp }),
+  );
+
   // ================= 7. Мобильный ландшафт (touch) =================
   console.log('\n[7] Мобильный вид (844×390, touch)');
   const gameErrors = await page.evaluate(() => window.__GS_DEBUG__.errors);

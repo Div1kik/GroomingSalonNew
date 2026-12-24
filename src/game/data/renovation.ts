@@ -169,6 +169,7 @@ export const TROPHIES: TrophyDef[] = [
   { id: 'rich_day', name: 'Золотой день', desc: 'Заработать 150 монет за один день', reward: 60, progress: (d) => ({ value: d.stats.bestDayCoins, target: 150 }) },
   { id: 'level5', name: 'Звезда района', desc: 'Достичь 5 уровня салона', reward: 80, progress: (d) => ({ value: d.level, target: 5 }) },
   { id: 'care_master', name: 'Мастер ухода', desc: 'Выполнить 15 процедур ухода (глазки, коготки, ножницы, средства)', reward: 50, progress: (d) => ({ value: d.stats.careSteps, target: 15 }) },
+  { id: 'exotic_master', name: 'Эксклюзивный мастер', desc: 'Обслужить 3 эксклюзивных клиентов на 3★ без паник', reward: 120, progress: (d) => ({ value: d.stats.exoticPerfect, target: 3 }) },
 ];
 
 export const TROPHY_BY_ID: Record<string, TrophyDef> = Object.fromEntries(TROPHIES.map((t) => [t.id, t]));

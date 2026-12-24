@@ -93,6 +93,9 @@ export interface SaveData {
     careSteps: number;
     /** Просмотры Rewarded-рекламы. */
     adViews: number;
+    /** Эксклюзивные клиенты: обслужено всего и на 3★ без паник. */
+    exoticServed: number;
+    exoticPerfect: number;
   };
 }
 
@@ -147,6 +150,8 @@ export function createDefaultSave(muted = false): SaveData {
       careApplied: 0,
       careSteps: 0,
       adViews: 0,
+      exoticServed: 0,
+      exoticPerfect: 0,
     },
   };
 }
@@ -641,10 +646,11 @@ export class GameStore {
     return buildDaySchedule(this.data.day, this.data.level, this.data.upgrades.mode247 > 0, this.data.reputation);
   }
 
-  /** Обновляет репутацию салона по звёздам за заказ (скользящее среднее). */
-  updateReputation(stars: number): number {
+  /** Обновляет репутацию салона по звёздам за заказ (скользящее среднее; weight — вес визита). */
+  updateReputation(stars: number, weight = 1): number {
     const r = this.data.reputation;
-    this.data.reputation = Math.min(5, Math.max(0, r + (stars - r) * 0.22));
+    const k = Math.min(0.9, 0.22 * Math.max(0.1, weight));
+    this.data.reputation = Math.min(5, Math.max(0, r + (stars - r) * k));
     this.requestSave();
     return this.data.reputation;
   }
