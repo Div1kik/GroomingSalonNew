@@ -2022,13 +2022,25 @@ export class SalonScene extends Phaser.Scene {
       }
       // мебель в зале (гирлянды, лежанки, фикус) дополнительно снижает спад спокойствия
       decay *= b.calmDecay * (1 - this.store.decorBonuses.calmDecay);
+      // ромашковый бальзам: после нанесения спад спокойствия замедляется до конца визита
+      decay *= 1 - (careDef?.calmDecayCut ?? 0);
       // игрушка: питомец отвлечён и спокойнее переносит процедуры
       if (guard) decay *= c.guardMult;
       if (c.calm <= 25) decay *= 1.25;
       c.calm = Math.max(0, c.calm - decay * dt);
     } else if (!c.panicked) {
       const idleDecay = c.stage === 'nails' ? 0.5 : 1;
-      c.calm = Math.max(0, c.calm - 0.3 * idleDecay * b.calmDecay * (1 - this.store.decorBonuses.calmDecay) * (guard ? c.guardMult : 1) * dt);
+      c.calm = Math.max(
+        0,
+        c.calm -
+          0.3 *
+            idleDecay *
+            b.calmDecay *
+            (1 - this.store.decorBonuses.calmDecay) *
+            (1 - (careDef?.calmDecayCut ?? 0)) *
+            (guard ? c.guardMult : 1) *
+            dt,
+      );
     }
     c.calmSum += c.calm * dt;
     c.calmTime += dt;

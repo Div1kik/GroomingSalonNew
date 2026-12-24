@@ -516,8 +516,8 @@ async function main() {
   check('Награда начислена (монеты/звёзды выросли)', (s?.coins ?? 0) > 60 && (s?.stars ?? 0) >= 1, `coins=${s?.coins}, stars=${s?.stars}`);
   check('Учтён характер (боится фена → шкаф)', reward?.dryMethod === 'cabinet' && reward?.triggerBonus >= 10, `bonus=${reward?.triggerBonus}`);
   check(
-    'Свобода выбора учтена в награде: в отчёте бальзам и бантик, бантик даёт +5% опыта',
-    reward?.careId === 'care_balm' && reward?.styleId === 'bow_pink' && Math.abs((reward?.bonusXpPct ?? 0) - 0.05) < 1e-6 && (reward?.repExtra ?? 0) === 0,
+    'Свобода выбора учтена в награде: в отчёте бальзам и бантик, бантик даёт +20% опыта',
+    reward?.careId === 'care_balm' && reward?.styleId === 'bow_pink' && Math.abs((reward?.bonusXpPct ?? 0) - 0.2) < 1e-6 && (reward?.repExtra ?? 0) === 0,
     JSON.stringify({ care: reward?.careId, style: reward?.styleId, xpPct: reward?.bonusXpPct, rep: reward?.repExtra }),
   );
   const careStats = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.stats }));
@@ -866,14 +866,14 @@ async function main() {
   );
   const invShop0 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
   const coinsShop0 = (await snap())?.coins ?? 0;
-  // «Печенье-лапка» — 5-я карточка в верхнем ряду (кнопка покупки — мир 1050, 332), цена 18
+  // «Печенье-лапка» — 5-я карточка в верхнем ряду (кнопка покупки — мир 1050, 332), цена 16
   await clickW(1050, 332);
   await sleep(500);
   const invShop1 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
   const coinsShop1 = (await snap())?.coins ?? 0;
   check(
-    'Покупка в лавке: «Печенье-лапка» за 18 монет появилось в запасе',
-    invShop1.treat_biscuit === (invShop0.treat_biscuit ?? 0) + 1 && coinsShop1 === coinsShop0 - 18,
+    'Покупка в лавке: «Печенье-лапка» за 16 монет появилось в запасе',
+    invShop1.treat_biscuit === (invShop0.treat_biscuit ?? 0) + 1 && coinsShop1 === coinsShop0 - 16,
     JSON.stringify({ biscuits: `${invShop0.treat_biscuit}→${invShop1.treat_biscuit}`, coins: `${coinsShop0}→${coinsShop1}` }),
   );
   await shot('33b-reno-items-bought.png');

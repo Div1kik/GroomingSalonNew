@@ -1,7 +1,7 @@
 {
   "name": "grooming-salon",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Груминг-салон «Лапки и бантики» — уютная 2D-игра на Phaser 3 + TypeScript + Vite",
   "type": "module",
   "scripts": {

@@ -28,6 +28,8 @@ export interface ItemDef {
   reqLevel?: number;
   /** Уходовые средства: прибавка к росту спокойствия во время нанесения (в секунду). */
   careCalm?: number;
+  /** Уходовые средства: на сколько (0..1) замедляется спад спокойствия после нанесения. */
+  calmDecayCut?: number;
   /** Лакомства и игрушки: мгновенный прирост спокойствия. */
   calm?: number;
   /** Любимый вид питомца: дополнительный прирост спокойствия. */
@@ -42,6 +44,16 @@ export interface ItemDef {
   rep?: number;
 }
 
+/**
+ * Баланс v1.8: «поглаживание» даёт +10 спокойствия за тап (кулдаун 0,28 с), но требует
+ * оторваться от инструмента. Товары поэтому дают то, чего тап дать не может:
+ *  - лакомства — мгновенный запас спокойствия (≈3–4 поглаживания, не отрываясь от работы);
+ *  - игрушки — 12 с «дзена»: спад спокойствия ×0,5–0,55, «капризы» реже и вдвое слабее;
+ *  - средства ухода и украшения — процентные бонусы, которые окупаются на 3★-визите
+ *    (на обычном 3★ — примерно в ноль, на ночном и экзотическом — с прибылью):
+ *    +30% чаевых ≈ 20 монет на обычном 3★-визите (67,5 базы) и ≈ 46 на экзотическом.
+ *    Бальзам — «страховка спокойствия»: +25 спокойствия за уход и −30% спада после него.
+ */
 export const ITEMS: ItemDef[] = [
   // ---------------------------- Уходовые средства ----------------------------
   {
@@ -58,42 +70,43 @@ export const ITEMS: ItemDef[] = [
     category: 'care',
     name: 'Ромашковый бальзам',
     short: 'ромашковый бальзам',
-    desc: 'Успокаивает при нанесении: спокойствие растёт заметно быстрее.',
+    desc: 'Сильно успокаивает в уходе и потом замедляет спад спокойствия.',
     icon: 'item_care_balm',
-    price: 28,
-    careCalm: 0.9,
+    price: 16,
+    careCalm: 4.5,
+    calmDecayCut: 0.3,
   },
   {
     id: 'care_oil',
     category: 'care',
     name: 'Кокосовое масло',
     short: 'кокосовое масло',
-    desc: 'Мягко успокаивает и добавляет +15% к чаевым.',
+    desc: 'Мягко успокаивает и даёт +30% к чаевым.',
     icon: 'item_care_oil',
-    price: 38,
-    careCalm: 0.35,
-    tipPct: 0.15,
+    price: 20,
+    careCalm: 1.0,
+    tipPct: 0.3,
   },
   {
     id: 'care_spray',
     category: 'care',
     name: 'Спрей-блеск',
     short: 'спрей-блеск',
-    desc: '+10% к чаевым и +0.15 к репутации салона.',
+    desc: '+25% к чаевым и +0.20 к репутации салона.',
     icon: 'item_care_spray',
-    price: 42,
-    tipPct: 0.1,
-    rep: 0.15,
+    price: 16,
+    tipPct: 0.25,
+    rep: 0.2,
   },
   {
     id: 'care_mask',
     category: 'care',
     name: 'Маска с арганой',
     short: 'маска с арганой',
-    desc: '+15% опыта за визит: питомец выглядит как с обложки.',
+    desc: '+40% опыта за визит: питомец выглядит как с обложки.',
     icon: 'item_care_mask',
-    price: 48,
-    xpPct: 0.15,
+    price: 18,
+    xpPct: 0.4,
   },
 
   // ------------------------------- Лакомства -------------------------------
@@ -102,22 +115,22 @@ export const ITEMS: ItemDef[] = [
     category: 'treat',
     name: 'Печенье-лапка',
     short: 'печенье-лапка',
-    desc: '+18 спокойствия в любой момент визита.',
+    desc: '+32 спокойствия в любой момент визита — как три поглаживания, но не отрываясь от работы.',
     icon: 'item_treat_biscuit',
-    price: 18,
-    calm: 18,
+    price: 16,
+    calm: 32,
   },
   {
     id: 'treat_fish',
     category: 'treat',
     name: 'Рыбные снеки',
     short: 'рыбные снеки',
-    desc: '+24 спокойствия, а котикам особенно по душе (+8).',
+    desc: '+42 спокойствия, а котикам особенно по душе (+12).',
     icon: 'item_treat_fish',
-    price: 24,
-    calm: 24,
+    price: 22,
+    calm: 42,
     favKind: 'cat',
-    calmExtra: 8,
+    calmExtra: 12,
   },
 
   // -------------------------------- Игрушки --------------------------------
@@ -126,26 +139,26 @@ export const ITEMS: ItemDef[] = [
     category: 'toy',
     name: 'Мячик с бубенчиком',
     short: 'мячик',
-    desc: '+10 спокойствия и 8 секунд питомец меньше нервничает.',
+    desc: '+16 спокойствия и 12 секунд питомец почти не нервничает.',
     icon: 'item_toy_ball',
-    price: 24,
-    calm: 10,
-    guardSec: 8,
-    guardMult: 0.65,
+    price: 22,
+    calm: 16,
+    guardSec: 12,
+    guardMult: 0.55,
   },
   {
     id: 'toy_feather',
     category: 'toy',
     name: 'Пёрышко на палочке',
     short: 'пёрышко',
-    desc: '+14 спокойствия (котикам +8) и 8 секунд меньше стресса.',
+    desc: '+22 спокойствия (котикам +10) и 12 секунд заметно меньше стресса.',
     icon: 'item_toy_feather',
-    price: 32,
-    calm: 14,
+    price: 28,
+    calm: 22,
     favKind: 'cat',
-    calmExtra: 8,
-    guardSec: 8,
-    guardMult: 0.6,
+    calmExtra: 10,
+    guardSec: 12,
+    guardMult: 0.5,
   },
 
   // ------------------------------- Украшения -------------------------------
@@ -154,58 +167,60 @@ export const ITEMS: ItemDef[] = [
     category: 'style',
     name: 'Бантик-роза',
     short: 'бантик-роза',
-    desc: '+5% опыта за визит.',
+    desc: '+20% опыта за визит.',
     icon: 'item_bow_pink',
     wear: 'wear_bow_pink',
-    price: 20,
-    xpPct: 0.05,
+    price: 12,
+    xpPct: 0.2,
   },
   {
     id: 'ribbon_lilac',
     category: 'style',
     name: 'Ленточка-сирень',
     short: 'ленточка-сирень',
-    desc: '+0.08 к репутации салона.',
+    desc: '+0.25 к репутации салона и +10% к чаевым.',
     icon: 'item_ribbon_lilac',
     wear: 'wear_ribbon_lilac',
-    price: 24,
-    rep: 0.08,
+    price: 10,
+    rep: 0.25,
+    tipPct: 0.1,
   },
   {
     id: 'flower_daisy',
     category: 'style',
     name: 'Ромашка за ушком',
     short: 'ромашка',
-    desc: '+8% опыта и +0.05 к репутации.',
+    desc: '+15% опыта и +0.15 к репутации.',
     icon: 'item_flower_daisy',
     wear: 'wear_flower_daisy',
-    price: 34,
-    xpPct: 0.08,
-    rep: 0.05,
+    price: 16,
+    xpPct: 0.15,
+    rep: 0.15,
   },
   {
     id: 'bandana_mint',
     category: 'style',
     name: 'Мятная бандана',
     short: 'мятная бандана',
-    desc: '+10% к чаевым за визит.',
+    desc: '+30% к чаевым за визит.',
     icon: 'item_bandana_mint',
     wear: 'wear_bandana_mint',
-    price: 40,
-    tipPct: 0.1,
+    price: 20,
+    tipPct: 0.3,
   },
   {
     id: 'crown_gold',
     category: 'style',
     name: 'Золотая коронка',
     short: 'золотая коронка',
-    desc: '+12% опыта и +0.12 к репутации. Для звёздных салонов.',
+    desc: '+35% чаевых, +30% опыта и +0.30 репутации. Для звёздных салонов.',
     icon: 'item_crown_gold',
     wear: 'wear_crown_gold',
-    price: 78,
+    price: 36,
     reqLevel: 4,
-    xpPct: 0.12,
-    rep: 0.12,
+    xpPct: 0.3,
+    rep: 0.3,
+    tipPct: 0.35,
   },
 ];
 
@@ -251,9 +266,10 @@ export function adBundleText(): string {
 /** Строка эффектов для карточки товара. */
 export function itemEffectText(it: ItemDef): string {
   const parts: string[] = [];
-  if (it.careCalm) parts.push(`+${it.careCalm.toFixed(1)} спокойствия/с при уходе`);
+  if (it.careCalm) parts.push(`+${it.careCalm.toFixed(1)} спокойствия/с в уходе`);
+  if (it.calmDecayCut) parts.push(`−${Math.round(it.calmDecayCut * 100)}% спада спокойствия`);
   if (it.calm) parts.push(`+${it.calm} спокойствия${it.favKind === 'cat' && it.calmExtra ? ' (котикам +' + it.calmExtra + ')' : it.favKind === 'dog' && it.calmExtra ? ' (собакам +' + it.calmExtra + ')' : ''}`);
-  if (it.guardSec) parts.push(`${it.guardSec} с меньше стресса`);
+  if (it.guardSec) parts.push(`${it.guardSec} с антистресса`);
   if (it.xpPct) parts.push(`+${Math.round(it.xpPct * 100)}% опыта`);
   if (it.tipPct) parts.push(`+${Math.round(it.tipPct * 100)}% чаевых`);
   if (it.rep) parts.push(`+${it.rep.toFixed(2)} репутации`);
