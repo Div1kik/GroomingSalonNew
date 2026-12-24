@@ -479,6 +479,80 @@ export const UI_ICONS: SvgDef[] = [
     </g>
     <rect x="23" y="23" width="18" height="18" rx="5" fill="#FFB6CC"/>`,
   ),
+  // глазки и ушки: ватный диск с глазиком и ушком
+  I(
+    'icon_ears',
+    `${rad('w', [
+      [0, '#FFFFFF'],
+      [1, '#FFE1EC'],
+    ])}${lin('air', [
+      [0, '#D6F2FF'],
+      [1, '#8CD6F7'],
+    ])}${SH}`,
+    `<g filter="url(#sh)"><circle cx="31" cy="35" r="21" fill="url(#w)" stroke="#F0A8C2" stroke-width="3"/>
+     <circle cx="31" cy="35" r="14" fill="#FFEAF2" opacity="0.8"/>
+     <ellipse cx="27" cy="35" rx="5" ry="6.4" fill="#6B4A5A"/><circle cx="25.4" cy="32.6" r="2" fill="#FFFFFF"/>
+     <path d="M38 30 C40 21 47 19 49 25 C47 30 42 32 38 32 Z" fill="#FFD0E0" stroke="#E88AA6" stroke-width="2.2" stroke-linejoin="round"/>
+     <path d="M15 26 C18 15 28 10 39 11" stroke="#FFFFFF" stroke-width="3.4" fill="none" stroke-linecap="round" opacity="0.9"/></g>
+     <path d="M50 8 c2.6 4.2 4 6.6 4 9.2 a4.2 4.2 0 0 1 -8.4 0 c0 -2.6 1.6 -5 4.4 -9.2z" fill="url(#air)"/>`,
+  ),
+  // коготки: щипцы-кусачки
+  I(
+    'icon_nails',
+    `${lin('m', [
+      [0, '#FFFFFF'],
+      [1, '#AEBBCC'],
+    ])}${lin('b', [
+      [0, '#FFC2CE'],
+      [1, '#F0708F'],
+    ])}${SH}`,
+    `<g filter="url(#sh)"><g transform="rotate(-28 32 32)">
+     <rect x="26" y="5" width="12" height="30" rx="5" fill="url(#m)" stroke="#8FA0B4" stroke-width="2.4"/>
+     <path d="M24 33 L19 53 C18 58 24 60 27 56 L32 44 L37 56 C40 60 46 58 45 53 L40 33 Z" fill="url(#b)" stroke="#DC5E80" stroke-width="2.4" stroke-linejoin="round"/>
+     <circle cx="32" cy="29" r="3" fill="#DC5E80"/></g>
+     <path d="M51 10 l2 4.2 4.2 2 -4.2 2 -2 4.2 -2 -4.2 -4.2 -2 4.2 -2z" fill="#FFE28A"/></g>`,
+  ),
+  // уходовое средство: флакон с дозатором
+  I(
+    'icon_care',
+    `${lin('b', [
+      [0, '#D8F8EC'],
+      [1, '#7FD5B8'],
+    ])}${lin('l', [
+      [0, '#C9F5E4'],
+      [1, '#58B99A'],
+    ])}${SH}`,
+    `<g filter="url(#sh)"><rect x="22" y="22" width="22" height="35" rx="8" fill="url(#b)" stroke="#4BAF8A" stroke-width="2.6"/>
+     <rect x="27" y="12" width="12" height="11" rx="3" fill="#E6FAF3" stroke="#4BAF8A" stroke-width="2.4"/>
+     <path d="M33 12 V7 H46 V10.5" fill="none" stroke="#4BAF8A" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+     <ellipse cx="33" cy="41" rx="7" ry="9" fill="#FFFFFF" opacity="0.75"/>
+     <path d="M33 34 c3 4.2 4.6 6.8 4.6 9.4 a4.6 4.6 0 0 1 -9.2 0 c0 -2.6 1.6 -5.2 4.6 -9.4z" fill="#58B99A"/>
+     <g fill="#58B99A" opacity="0.75"><circle cx="53" cy="27" r="2.2"/><circle cx="15" cy="35" r="2"/><circle cx="56" cy="38" r="1.6"/></g></g>`,
+  ),
+  // реклама: экран с кнопкой воспроизведения
+  I(
+    'icon_ad',
+    `${lin('b', [
+      [0, '#FFD4E1'],
+      [1, '#F27FA2'],
+    ])}${SH}`,
+    `<g filter="url(#sh)"><rect x="8" y="14" width="48" height="36" rx="10" fill="url(#b)" stroke="#D45B84" stroke-width="2.8"/>
+     <rect x="13" y="18" width="38" height="8" rx="4" fill="#FFFFFF" opacity="0.35"/>
+     <path d="M27 23 L42 32 L27 41 Z" fill="#FFFFFF"/></g>
+     <g fill="#FFE28A"><path d="M52 8 l1.6 3.4 3.4 1.6 -3.4 1.6 -1.6 3.4 -1.6 -3.4 -3.4 -1.6 3.4 -1.6z"/></g>`,
+  ),
+  // подарок
+  I(
+    'icon_gift',
+    `${lin('b', [
+      [0, '#FFBED3'],
+      [1, '#EE6F96'],
+    ])}${GOLD_GRAD}${SH}`,
+    `<g filter="url(#sh)"><rect x="12" y="27" width="40" height="28" rx="7" fill="url(#b)" stroke="#D45B84" stroke-width="2.6"/>
+     <rect x="8" y="18" width="48" height="12" rx="5" fill="#FFD4E1" stroke="#D45B84" stroke-width="2.6"/>
+     <rect x="28" y="18" width="8" height="37" fill="url(#g)" stroke="#E0A02E" stroke-width="1.6"/>
+     <path d="M32 18 C26 8 14 10 16 16 C18 21 28 20 32 18 Z M32 18 C38 8 50 10 48 16 C46 21 36 20 32 18 Z" fill="url(#g)" stroke="#E0A02E" stroke-width="2" stroke-linejoin="round"/></g>`,
+  ),
 ];
 
 /* ============================ Частицы ============================ */

@@ -1,0 +1,152 @@
+/**
+ * Маршрут ухода за питомцем: набор процедур, их порядок и параметры этапов.
+ *
+ * Раньше все клиенты проходили один и тот же маршрут «стрижка → мытьё → вытирание → сушка».
+ * Теперь у каждого визита свой маршрут из 7–9 процедур:
+ *   - гигиена: протирание глазок и ушек ватным диском, стрижка когтей;
+ *   - стрижка: машинка + ровнение ножницами для длинношёрстных (Луна, Арчи);
+ *   - мытьё и уходовое средство (кондиционер / спрей / бальзам / масло);
+ *   - вытирание и сушка.
+ * Порядок гигиены и место ножниц зависят от питомца и дня — визиты не повторяются.
+ */
+import type { PetDef, PetId, StageId } from '../types';
+import { seededRandom } from './quests';
+
+export type WorkStageId = 'ears' | 'nails' | 'cut' | 'scissors' | 'wash' | 'care' | 'towel' | 'dry';
+
+export interface StageInfo {
+  /** Короткая подпись для карточки клиента. */
+  short: string;
+  /** Иконка для подсказки. */
+  icon: string;
+  /** Инструмент-курсор. */
+  tool: string;
+  /** Станция: стол / ванна / коврик. */
+  station: 'table' | 'tub' | 'mat';
+  /** Длительность этапа в секундах при активной работе без бонусов. */
+  baseSec: number;
+  /** Цвет полосы прогресса. */
+  color: number;
+  /** Подпись действия в нижней подсказке. */
+  prompt: (def: PetDef) => string;
+}
+
+export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
+  ears: {
+    short: 'Глазки и ушки',
+    icon: 'icon_ears',
+    tool: 'tool_cotton',
+    station: 'table',
+    baseSec: 4.8,
+    color: 0x8fd0f0,
+    prompt: () => 'Протри глазки и ушки ватным диском',
+  },
+  nails: {
+    short: 'Коготки',
+    icon: 'icon_nails',
+    tool: 'tool_nails',
+    station: 'table',
+    baseSec: 0,
+    color: 0xffc24a,
+    prompt: () => 'Коготки: нажми щипцами на лапки',
+  },
+  cut: {
+    short: 'Стрижка',
+    icon: 'icon_clipper',
+    tool: 'tool_clipper',
+    station: 'table',
+    baseSec: 9.5,
+    color: 0xf59bb0,
+    prompt: (d) => `Води машинкой по шерсти ${d.nameGen}`,
+  },
+  scissors: {
+    short: 'Ножницы',
+    icon: 'icon_scissors',
+    tool: 'tool_scissors',
+    station: 'table',
+    baseSec: 5.5,
+    color: 0xf59bb0,
+    prompt: () => 'Ровняй шёрстку ножницами',
+  },
+  wash: {
+    short: 'Мытьё',
+    icon: 'icon_sponge',
+    tool: 'tool_sponge',
+    station: 'tub',
+    baseSec: 10.5,
+    color: 0x7fc7f0,
+    prompt: () => 'Намыль и смой грязь губкой',
+  },
+  care: {
+    short: 'Уход',
+    icon: 'icon_care',
+    tool: 'tool_care',
+    station: 'mat',
+    baseSec: 6,
+    color: 0xa9d99a,
+    prompt: (d) => `Нанеси уход: ${d.careProduct}`,
+  },
+  towel: {
+    short: 'Вытирание',
+    icon: 'icon_towel',
+    tool: 'tool_towel',
+    station: 'mat',
+    baseSec: 7,
+    color: 0x7fd3a8,
+    prompt: () => 'Вытри питомца пушистым полотенцем',
+  },
+  dry: {
+    short: 'Сушка',
+    icon: 'icon_dryer',
+    tool: 'tool_dryer',
+    station: 'mat',
+    baseSec: 9.5,
+    color: 0xb7a3ef,
+    prompt: () => 'Суши феном — следи за спокойствием!',
+  },
+};
+
+export const WORK_STAGES: WorkStageId[] = ['ears', 'nails', 'cut', 'scissors', 'wash', 'care', 'towel', 'dry'];
+
+export function isWorkStage(stage: StageId | null | undefined): stage is WorkStageId {
+  return !!stage && (WORK_STAGES as string[]).includes(stage);
+}
+
+/** Длинношёрстным нужна ровность ножницами (после машинки или как финальный штрих). */
+export function needsScissors(def: PetDef): boolean {
+  return def.longHair;
+}
+
+export const PET_INDEX: Record<PetId, number> = { luna: 0, barsik: 1, mia: 2, archi: 3 };
+
+/**
+ * Маршрут визита. Три варианта порядка:
+ *   0 — гигиена → стрижка → [ножницы] → мытьё → уход → вытирание → сушка;
+ *   1 — коготки → стрижка → [ножницы] → глазки/ушки → мытьё → уход → вытирание → сушка;
+ *   2 — стрижка → глазки/ушки → коготки → мытьё → уход → вытирание → сушка → [ножницы].
+ * Для длинношёрстных в варианте 2 ножницы — финальный штрих после сушки.
+ */
+export function routineVariant(def: PetDef, day: number, slotIndex: number, petIndex: number): number {
+  // Первый день — знакомство: первым трём клиентам по одному варианту, дальше — детерминированно
+  if (day === 1 && slotIndex < 3) return slotIndex;
+  return Math.floor(seededRandom(day * 911 + slotIndex * 53 + petIndex * 17 + 5)() * 3);
+}
+
+export function routineFor(def: PetDef, day: number, slotIndex: number, petIndex: number): StageId[] {
+  const sc = needsScissors(def);
+  switch (routineVariant(def, day, slotIndex, petIndex)) {
+    case 0:
+      return ['ears', 'nails', 'cut', ...(sc ? (['scissors'] as StageId[]) : []), 'wash', 'care', 'towel', 'dry'];
+    case 1:
+      return ['nails', 'cut', ...(sc ? (['scissors'] as StageId[]) : []), 'ears', 'wash', 'care', 'towel', 'dry'];
+    default:
+      return ['cut', 'ears', 'nails', 'wash', 'care', 'towel', 'dry', ...(sc ? (['scissors'] as StageId[]) : [])];
+  }
+}
+
+/** Короткая строка маршрута для карточки заказа: «Глазки и ушки → Коготки → Стрижка…». */
+export function routineText(route: StageId[]): string {
+  return route
+    .map((s) => (s === 'dry' ? 'Сушка' : (STAGE_INFO[s as WorkStageId]?.short ?? s)))
+    .join(' → ');
+}

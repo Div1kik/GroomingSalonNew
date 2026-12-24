@@ -13,6 +13,7 @@ import {
   type ZoneId,
 } from '../data/renovation';
 import { GUESTS_PER_DAY } from '../data/social';
+import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
 import type { StorageAdapter } from './Storage';
 
 export const SAVE_VERSION = 1;
@@ -56,6 +57,12 @@ export interface SaveData {
   collection: string[];
   /** Гости: кого уже навестили сегодня. */
   social: SocialSave;
+  /** Время последней активности (мс) — от него считается пассивный доход помощников. */
+  lastSeen: number;
+  /** Ежедневный подарок: дата последнего получения (YYYY-MM-DD) и серия дней. */
+  dailyGift: { lastKey: string; streak: number };
+  /** Лимиты рекламных наград (сброс каждый игровой день) и межстраничной рекламы. */
+  ads: { day: number; extraCoinsUsed: number; dayBonusDay: number; lastInterstitialDay: number };
   /** Репутация салона 0..5: растёт от звёзд за заказы, влияет на поток клиентов и чаевые. */
   reputation: number;
   tutorialSeen: boolean;
@@ -78,6 +85,14 @@ export interface SaveData {
     daysPlayed: number;
     /** Лучшая выручка за день — основа будущей таблицы лидеров. */
     bestDayCoins: number;
+    /** Процедуры ухода: глазки/ушки, коготки, ножницы, уходовые средства. */
+    earsCleaned: number;
+    nailsClipped: number;
+    scissorsUsed: number;
+    careApplied: number;
+    careSteps: number;
+    /** Просмотры Rewarded-рекламы. */
+    adViews: number;
   };
 }
 
@@ -105,6 +120,9 @@ export function createDefaultSave(muted = false): SaveData {
     stylesOwned: ['classic'],
     collection: [],
     social: { visitDay: 0, visited: [] },
+    lastSeen: 0,
+    dailyGift: { lastKey: '', streak: 0 },
+    ads: { day: 0, extraCoinsUsed: 0, dayBonusDay: 0, lastInterstitialDay: 0 },
     reputation: 3,
     tutorialSeen: false,
     muted,
@@ -123,6 +141,12 @@ export function createDefaultSave(muted = false): SaveData {
       perfectDays: 0,
       daysPlayed: 0,
       bestDayCoins: 0,
+      earsCleaned: 0,
+      nailsClipped: 0,
+      scissorsUsed: 0,
+      careApplied: 0,
+      careSteps: 0,
+      adViews: 0,
     },
   };
 }
@@ -157,6 +181,17 @@ export function sanitizeSave(raw: unknown): SaveData {
     stylesOwned: ['classic'],
     collection: [],
     social: { visitDay: 0, visited: [] },
+    lastSeen: Math.max(0, num(r.lastSeen, 0)),
+    dailyGift: {
+      lastKey: typeof (r.dailyGift as SaveData['dailyGift'] | undefined)?.lastKey === 'string' ? String((r.dailyGift as SaveData['dailyGift']).lastKey) : '',
+      streak: Math.max(0, Math.round(num((r.dailyGift as SaveData['dailyGift'] | undefined)?.streak, 0))),
+    },
+    ads: {
+      day: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.day, 0))),
+      extraCoinsUsed: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.extraCoinsUsed, 0))),
+      dayBonusDay: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.dayBonusDay, 0))),
+      lastInterstitialDay: Math.max(0, Math.round(num((r.ads as SaveData['ads'] | undefined)?.lastInterstitialDay, 0))),
+    },
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
@@ -236,6 +271,8 @@ export class GameStore {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saving: Promise<void> = Promise.resolve();
   private dirty = false;
+  /** Пассивный доход, накопленный до этого запуска (считается один раз при загрузке). */
+  private offlineAtLoad: OfflineInfo | null = null;
 
   private constructor(
     data: SaveData,
@@ -263,6 +300,9 @@ export class GameStore {
     }
     const store = new GameStore(data, adapter);
     store.data.level = levelForXp(store.data.xp);
+    // пассивный доход считаем от lastSeen из сейва ДО того, как saveNow обновит его
+    const off = computeOfflineIncome(data, Date.now(), computeBonuses(data.upgrades, data.level).rewardMult);
+    store.offlineAtLoad = off.coins > 0 ? off : null;
     return store;
   }
 
@@ -285,6 +325,7 @@ export class GameStore {
       this.saveTimer = null;
     }
     this.data.updatedAt = Date.now();
+    this.data.lastSeen = this.data.updatedAt;
     this.data.level = levelForXp(this.data.xp);
     const payload = JSON.stringify(this.data);
     this.dirty = false;
@@ -513,6 +554,85 @@ export class GameStore {
     this.addCoins(gift);
     this.requestSave();
     return true;
+  }
+
+  /* ------------------------- Возвращение: подарок и пассивный доход ------------------------- */
+
+  dailyGift(): DailyGiftInfo {
+    return dailyGiftInfo(this.data, Date.now());
+  }
+
+  /** Забрать ежедневный подарок; возвращает начисленную сумму (0 — уже получен сегодня). */
+  claimDailyGift(): number {
+    const got = applyDailyGift(this.data, Date.now());
+    if (got > 0) this.requestSave();
+    return got;
+  }
+
+  /** Пассивный доход, накопленный, пока игрока не было (или null). */
+  pendingOffline(): OfflineInfo | null {
+    return this.offlineAtLoad;
+  }
+
+  /** Забрать пассивный доход; doubled=true — ×2 за просмотр рекламы. */
+  collectOffline(doubled = false): number {
+    const off = this.offlineAtLoad;
+    if (!off) return 0;
+    const amount = off.coins * (doubled ? 2 : 1);
+    this.offlineAtLoad = null;
+    this.data.coins += amount;
+    this.data.stats.totalCoins += amount;
+    this.data.lastSeen = Date.now();
+    this.requestSave();
+    return amount;
+  }
+
+  /* ------------------------- Реклама (Rewarded) ------------------------- */
+
+  private ensureAdsDay(): void {
+    if (this.data.ads.day !== this.data.day) {
+      this.data.ads.day = this.data.day;
+      this.data.ads.extraCoinsUsed = 0;
+    }
+  }
+
+  adExtraLeft(): number {
+    this.ensureAdsDay();
+    return Math.max(0, AD_EXTRA_COINS_PER_DAY - this.data.ads.extraCoinsUsed);
+  }
+
+  /** Начислить бесплатные монеты за рекламу (не больше 3 раз в день). */
+  grantAdExtraCoins(): number {
+    if (this.adExtraLeft() <= 0) return 0;
+    this.data.ads.extraCoinsUsed += 1;
+    this.addCoins(AD_EXTRA_COINS);
+    return AD_EXTRA_COINS;
+  }
+
+  dayBonusAvailable(): boolean {
+    return this.data.ads.dayBonusDay !== this.data.day;
+  }
+
+  grantDayBonus(amount: number): boolean {
+    if (!this.dayBonusAvailable()) return false;
+    this.data.ads.dayBonusDay = this.data.day;
+    this.addCoins(amount);
+    return true;
+  }
+
+  /** Межстраничная реклама — не чаще, чем раз в 2 дня, начиная с 3 дня. */
+  shouldShowInterstitial(): boolean {
+    return this.data.day >= 3 && this.data.day - this.data.ads.lastInterstitialDay >= 2;
+  }
+
+  markInterstitialShown(): void {
+    this.data.ads.lastInterstitialDay = this.data.day;
+    this.requestSave();
+  }
+
+  recordAdView(): void {
+    this.data.stats.adViews += 1;
+    this.requestSave();
   }
 
   /* ------------------------- Дни ------------------------- */

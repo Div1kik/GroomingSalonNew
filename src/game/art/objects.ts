@@ -367,6 +367,154 @@ export const TOOL_DRYER: SvgDef = {
   ),
 };
 
+/* --- Новые инструменты ухода: ватный диск, кусачки для когтей, ножницы, флакон --- */
+
+export const TOOL_COTTON: SvgDef = {
+  key: 'tool_cotton',
+  w: 160,
+  h: 160,
+  svg: svgDoc(
+    160,
+    160,
+    `
+    <ellipse cx="86" cy="140" rx="52" ry="10" fill="#5A3A4A" opacity="0.15" filter="url(#soft)"/>
+    <g filter="url(#sh)" transform="rotate(-12 80 80)">
+      <!-- палочка-зажим -->
+      <rect x="96" y="92" width="52" height="10" rx="5" fill="#F7B6CC" stroke="#E07FA0" stroke-width="3" transform="rotate(38 96 92)"/>
+      <!-- ватный диск -->
+      <circle cx="76" cy="76" r="42" fill="url(#cotton)" stroke="#F0B6CC" stroke-width="4"/>
+      <circle cx="76" cy="76" r="30" fill="#FFE9F1" opacity="0.85"/>
+      <g stroke="#F7C6D7" stroke-width="2.4" stroke-linecap="round" opacity="0.8">
+        <path d="M52 84 C58 92 68 96 78 96"/><path d="M86 58 C94 62 100 70 102 80"/>
+      </g>
+      <ellipse cx="62" cy="60" rx="14" ry="8" fill="#FFFFFF" opacity="0.9" transform="rotate(-35 62 60)"/>
+      <path d="M76 68 c3 4 4.4 6.6 4.4 9 a4.4 4.4 0 0 1 -8.8 0 c0 -2.4 1.4 -5 4.4 -9z" fill="#8FD0F0" opacity="0.85"/>
+    </g>
+    <path d="M28 34 C29.5 44 33 47.5 43 49 C33 50.5 29.5 54 28 64 C26.5 54 23 50.5 13 49 C23 47.5 26.5 44 28 34 Z" fill="#FFF3B0"/>
+    <circle cx="126" cy="34" r="5" fill="#FFFFFF" opacity="0.9"/>
+    <circle cx="140" cy="52" r="3.4" fill="#FFFFFF" opacity="0.75"/>
+    `,
+    `${rad('cotton', [
+      [0, '#FFFFFF'],
+      [0.7, '#FFF1F6'],
+      [1, '#FBD3E1'],
+    ])}${dropShadow('sh', 4, 5, '#7a4a4a', 0.22)}${blurFilter('soft', 6)}`,
+  ),
+};
+
+export const TOOL_NAILS: SvgDef = {
+  key: 'tool_nails',
+  w: 160,
+  h: 160,
+  svg: svgDoc(
+    160,
+    160,
+    `
+    <ellipse cx="84" cy="140" rx="50" ry="10" fill="#5A3A4A" opacity="0.15" filter="url(#soft)"/>
+    <g filter="url(#sh)" transform="rotate(-38 84 78)">
+      <!-- верхняя и нижняя губки кусачек -->
+      <path d="M56 74 L34 60 C30 57 32 52 37 53 L64 64 Z" fill="url(#metal)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M56 82 L34 96 C30 99 32 104 37 103 L64 92 Z" fill="url(#metal)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
+      <!-- корпус -->
+      <rect x="58" y="60" width="44" height="36" rx="14" fill="url(#coral)" stroke="#DC5E80" stroke-width="4"/>
+      <circle cx="72" cy="78" r="7" fill="#FFF3F6" stroke="#DC5E80" stroke-width="3"/>
+      <circle cx="72" cy="78" r="2.6" fill="#DC5E80"/>
+      <!-- пружина и ручки -->
+      <path d="M100 66 C116 60 124 52 136 46" fill="none" stroke="url(#coral)" stroke-width="11" stroke-linecap="round"/>
+      <path d="M100 90 C116 96 124 104 136 110" fill="none" stroke="url(#coral)" stroke-width="11" stroke-linecap="round"/>
+      <path d="M104 74 C118 74 124 72 132 66" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+      <path d="M104 82 C118 82 124 84 132 90" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+    </g>
+    <path d="M36 42 C37.5 51 41 54.5 50 56 C41 57.5 37.5 61 36 70 C34.5 61 31 57.5 22 56 C31 54.5 34.5 51 36 42 Z" fill="#FFF3B0"/>
+    <path d="M124 22 l3 6 6 3 -6 3 -3 6 -3 -6 -6 -3 6 -3z" fill="#FFFFFF" opacity="0.9"/>
+    `,
+    `${lin('coral', [
+      [0, '#FFC6D2'],
+      [0.55, '#F68FA9'],
+      [1, '#E8658A'],
+    ])}${lin('metal', [
+      [0, '#FFFFFF'],
+      [1, '#AEBBCC'],
+    ])}${dropShadow('sh', 4, 5, '#7a4a4a', 0.25)}${blurFilter('soft', 6)}`,
+  ),
+};
+
+export const TOOL_SCISSORS: SvgDef = {
+  key: 'tool_scissors',
+  w: 160,
+  h: 160,
+  svg: svgDoc(
+    160,
+    160,
+    `
+    <ellipse cx="88" cy="140" rx="50" ry="10" fill="#5A3A4A" opacity="0.15" filter="url(#soft)"/>
+    <g filter="url(#sh)" transform="rotate(-18 80 80)">
+      <!-- лезвия: острие у (70,74) -->
+      <path d="M74 72 L134 38 C140 35 144 42 139 46 L84 82 Z" fill="url(#blade)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
+      <path d="M74 82 L134 116 C140 119 144 112 139 108 L84 72 Z" fill="url(#blade)" stroke="#8FA0B4" stroke-width="3.5" stroke-linejoin="round"/>
+      <circle cx="92" cy="77" r="4.6" fill="#8E7A6A" stroke="#FFFFFF" stroke-width="1.6"/>
+      <!-- кольца-ручки -->
+      <path d="M118 52 C128 46 142 52 142 64 C142 74 130 78 122 72" fill="none" stroke="url(#coral)" stroke-width="9" stroke-linecap="round"/>
+      <path d="M118 102 C128 108 142 102 142 90 C142 80 130 76 122 82" fill="none" stroke="url(#coral)" stroke-width="9" stroke-linecap="round"/>
+    </g>
+    <path d="M34 36 C35.5 46 39 49.5 49 51 C39 52.5 35.5 56 34 66 C32.5 56 29 52.5 19 51 C29 49.5 32.5 46 34 36 Z" fill="#FFF3B0"/>
+    <path d="M52 98 C53 104 55.5 106.5 61.5 108 C55.5 109.5 53 112 52 118 C51 112 48.5 109.5 42.5 108 C48.5 106.5 51 104 52 98 Z" fill="#FFFFFF" opacity="0.85"/>
+    <g fill="#F7B6CC"><circle cx="44" cy="78" r="3.2"/><circle cx="58" cy="64" r="2.4"/><circle cx="40" cy="64" r="2"/></g>
+    `,
+    `${lin('coral', [
+      [0, '#FFC6D2'],
+      [0.55, '#F68FA9'],
+      [1, '#E8658A'],
+    ])}${lin('blade', [
+      [0, '#FFFFFF'],
+      [0.6, '#E6EEF6'],
+      [1, '#B9C7D8'],
+    ])}${dropShadow('sh', 4, 5, '#7a4a4a', 0.25)}${blurFilter('soft', 6)}`,
+  ),
+};
+
+export const TOOL_CARE: SvgDef = {
+  key: 'tool_care',
+  w: 160,
+  h: 160,
+  svg: svgDoc(
+    160,
+    160,
+    `
+    <ellipse cx="92" cy="144" rx="46" ry="9" fill="#5A3A4A" opacity="0.15" filter="url(#soft)"/>
+    <!-- облачко спрея у носика (рабочая точка — носик у (66,76)) -->
+    <g fill="none" stroke="#8FDCC4" stroke-width="5" stroke-linecap="round">
+      <path d="M40 66 C32 62 28 56 26 48" opacity="0.9"/>
+      <path d="M38 78 C28 78 22 76 14 70" opacity="0.75"/>
+      <path d="M42 90 C34 94 28 98 24 106" opacity="0.65"/>
+    </g>
+    <g fill="#B4EED9" opacity="0.9">
+      <circle cx="24" cy="40" r="4.4"/><circle cx="12" cy="62" r="3.4"/><circle cx="20" cy="112" r="4"/><circle cx="34" cy="122" r="2.6"/>
+    </g>
+    <g filter="url(#sh)" transform="rotate(8 96 96)">
+      <!-- дозатор -->
+      <path d="M68 70 H92 V84 H68 C62 84 58 80 58 76 C58 72 62 70 68 70 Z" fill="url(#cap)" stroke="#4BAF8A" stroke-width="3.5" stroke-linejoin="round"/>
+      <rect x="86" y="58" width="22" height="30" rx="7" fill="url(#cap)" stroke="#4BAF8A" stroke-width="3.5"/>
+      <!-- флакон -->
+      <rect x="82" y="84" width="62" height="58" rx="20" fill="url(#bottle)" stroke="#4BAF8A" stroke-width="4"/>
+      <rect x="92" y="94" width="12" height="32" rx="6" fill="#FFFFFF" opacity="0.5"/>
+      <ellipse cx="116" cy="112" rx="16" ry="18" fill="#FFFFFF" opacity="0.85"/>
+      <path d="M116 100 c6 8 9 13 9 18 a9 9 0 0 1 -18 0 c0 -5 3 -10 9 -18z" fill="#6FC9A8"/>
+      <path d="M116 112 c3 3 4 5 4 8" stroke="#FFFFFF" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.8"/>
+    </g>
+    <path d="M118 42 C119.5 51 123 54.5 132 56 C123 57.5 119.5 61 118 70 C116.5 61 113 57.5 104 56 C113 54.5 116.5 51 118 42 Z" fill="#FFF3B0"/>
+    `,
+    `${lin('bottle', [
+      [0, '#E6FAF3'],
+      [0.5, '#A9E8D2'],
+      [1, '#6FC9A8'],
+    ])}${lin('cap', [
+      [0, '#FFFFFF'],
+      [1, '#CDEBE1'],
+    ])}${dropShadow('sh', 4, 5, '#7a4a4a', 0.22)}${blurFilter('soft', 6)}`,
+  ),
+};
+
 /* ============================ Помощница-грумер Таня ============================ */
 
 export const STAFF: SvgDef = {

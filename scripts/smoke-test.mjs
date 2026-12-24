@@ -4,8 +4,10 @@
  * Поднимает локальный статический сервер над dist/ (по пути /GroomingSalonNew/,
  * как на GitHub Pages), открывает игру в headless-Chrome (playwright-core),
  * реальными кликами и перетаскиваниями проходит основной цикл:
- * меню → клиент → стрижка → мытьё → вытирание → сушка в шкафу → результат →
- * магазин → задания → пауза → перезагрузка (проверка сохранения) → мобильный вид.
+ * меню и ежедневный подарок → клиент → индивидуальный маршрут ухода (глазки/ушки,
+ * коготки, стрижка, ножницы, мытьё, уходовое средство, вытирание, сушка) → награда
+ * и реклама ×2 → «свободная минутка» → магазин → задания → пауза → ремонт →
+ * перезагрузка (сохранение и пассивный доход) → итоги дня → мобильный вид.
  * Скриншоты складываются в test-output/.
  *
  * Запуск:  npm run build && npm run test:smoke
@@ -137,26 +139,34 @@ async function main() {
     await page.screenshot({ path: path.join(OUT, name) });
     console.log(`    📸 ${name}`);
   };
+  const menuModalName = () => page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
+  const audioState = () => page.evaluate(() => ({ ...window.__GS_DEBUG__.audio.debugState(), modal: window.__GS_DEBUG__.salon?.getSnapshot?.().modal ?? null }));
+  const menuCoins = () => page.evaluate(() => window.__GS_DEBUG__.store.data.coins);
 
   // ================= 1. Загрузка и меню =================
-  console.log('\n[1] Загрузка и главное меню');
+  console.log('\n[1] Загрузка и главное меню: ежедневный подарок');
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
-  await sleep(900);
+  await sleep(1200);
   await refreshBox();
-  const muted = await page.evaluate(() => window.__GS_DEBUG__.store.data.muted);
-  if (muted) await page.evaluate(() => window.__GS_DEBUG__.store.data.muted && null);
+  const a0 = await audioState();
+  check('До первого жеста звук не запущен', a0.unlocked === false && a0.ctx !== 'running', `ctx=${a0.ctx}`);
+  // при первом входе за день появляется окно ежедневного подарка (якорь возвращения)
+  await page.waitForFunction(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name === 'dailyGift', null, { timeout: 5000 }).catch(() => undefined);
+  const giftInfo = await page.evaluate(() => ({ modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name, info: window.__GS_DEBUG__.store.dailyGift(), coins: window.__GS_DEBUG__.store.data.coins }));
+  check('Первый вход за день: окно «Ежедневный подарок» (25 монет)', giftInfo.modal === 'dailyGift' && giftInfo.info.available === true && giftInfo.info.reward === 25, JSON.stringify(giftInfo));
+  await shot('01-daily-gift.png');
+  await page.keyboard.press('Enter');
+  await sleep(600);
+  const giftAfter = await page.evaluate(() => ({ modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name, coins: window.__GS_DEBUG__.store.data.coins, gift: window.__GS_DEBUG__.store.data.dailyGift }));
+  check('Подарок получен: +25 монет, окно закрылось', giftAfter.modal === null && giftAfter.coins === giftInfo.coins + 25 && !!giftAfter.gift.lastKey && giftAfter.gift.streak === 1, JSON.stringify(giftAfter));
+  check('Повторно подарок в тот же день не предлагается', (await page.evaluate(() => window.__GS_DEBUG__.store.dailyGift().available)) === false);
   await shot('01-menu.png');
   const menuOk = await page.evaluate(() => window.__GS_DEBUG__.game.scene.isActive('Menu'));
   check('Меню загружено', menuOk);
 
   // ================= 1b. Звук: окно настроек, ползунки, mute =================
   console.log('\n[1b] Звук: сэмпловый банк, адаптивная музыка, громкость');
-  const audioState = () => page.evaluate(() => ({ ...window.__GS_DEBUG__.audio.debugState(), modal: window.__GS_DEBUG__.salon?.getSnapshot?.().modal ?? null }));
-  const menuModalName = () => page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
-  const a0 = await audioState();
-  check('До первого жеста звук не запущен', a0.unlocked === false && a0.ctx !== 'running', `ctx=${a0.ctx}`);
-
   await clickW(1236, 44); // кнопка «Звук» в правом верхнем углу меню
   await sleep(500);
   check('Окно настроек звука открылось', (await menuModalName()) === 'sound');
@@ -230,8 +240,8 @@ async function main() {
   check('Карточка заказа открывается снова по клику на карточку клиента', s?.clientCardOpen === true);
   await sleep(300);
   await shot('02b-intro-reopened.png');
-  // закрыть крестиком в окне заказа (мировые 938, 152)
-  await clickW(938, 152);
+  // закрыть крестиком в окне заказа (мировые 938, 142)
+  await clickW(938, 142);
   await sleep(500);
   s = await snap();
   check('Карточка заказа закрывается крестиком', s?.clientCardOpen === false);
@@ -240,13 +250,18 @@ async function main() {
 
   await page.evaluate(() => window.__GS_DEBUG__.salon.setTimeScale(2.2));
   await page.keyboard.press('Enter');
-  s = await waitFor((x) => x.stage === 'cut' && !x.modalOpen && !x.clientCardOpen, 5000);
-  check('Стрижка началась после «Начать стрижку»', s?.stage === 'cut' && !s?.modalOpen);
+  s = await waitFor((x) => x.stage !== 'intro' && x.stage !== null && !x.modalOpen && !x.clientCardOpen, 5000);
+  check('Уход начался после «Начать уход»', s?.stage === 'ears' && !s?.modalOpen, `stage=${s?.stage}`);
+  check(
+    'У Луны индивидуальный маршрут: глазки/ушки → коготки → стрижка → ножницы → мытьё → уход → вытирание → сушка',
+    JSON.stringify(s?.route) === JSON.stringify(['ears', 'nails', 'cut', 'scissors', 'wash', 'care', 'towel', 'dry']),
+    JSON.stringify(s?.route),
+  );
 
   // ================= 3. Прохождение этапов реальным вводом =================
-  console.log('\n[3] Стрижка → мытьё → вытирание → сушка');
+  console.log('\n[3] Уход за Луной: глазки/ушки → коготки → стрижка → ножницы → мытьё → уход → вытирание → сушка');
   await sleep(500);
-  await shot('03-cut.png');
+  await shot('03-ears.png');
   // адаптивная музыка переключилась на дневное настроение, эмбиент — на утро
   await page
     .waitForFunction(() => window.__GS_DEBUG__.audio.debugState().mood === 'day', null, { timeout: 8000 })
@@ -257,7 +272,7 @@ async function main() {
   const sa2 = await audioState();
   check('Музыка салона адаптировалась (день, утро) и продолжает звучать', sa1.mood === 'day' && sa1.ambience === 'morning' && sa1.pads === 6 && sa2.scheduledNotes > notes1, `mood=${sa1.mood}, amb=${sa1.ambience}, pads=${sa1.pads}, notes ${notes1}→${sa2.scheduledNotes}`);
 
-  /** Водим инструментом по питомцу и периодически гладим (сердечко). */
+  /** Водим инструментом по питомцу, на коготках жмём лапки, и периодически гладим (сердечко). */
   async function workUntil(pred, timeoutMs = 60000) {
     const until = Date.now() + timeoutMs;
     let last = await snap();
@@ -269,6 +284,14 @@ async function main() {
       if (last.modalOpen) {
         // модалка (например, выбор сушки или результат) — выходим, её обработает тест
         return last;
+      }
+      if (last.stage === 'nails') {
+        const paw = last.paws.find((p) => !p.done);
+        if (paw) {
+          await clickW(paw.x, paw.y);
+          await sleep(170);
+          continue;
+        }
       }
       const px = 600 + (i % 3) * 36;
       const py = 350 + (i % 4) * 26;
@@ -294,30 +317,69 @@ async function main() {
     return await snap();
   }
 
-  // --- стрижка → мытьё
-  s = await workUntil((x) => x.stage === 'wash', 45000);
-  check('Стрижка завершена, началось мытьё', s?.stage === 'wash', `stage=${s?.stage}, fur=${s?.fur?.toFixed(2)}, panics=${s?.panics}`);
-  await sleep(600);
-  await shot('04-wash.png');
+  /** Между клиентами: дожидаемся «свободной минутки» и зовём гостя кнопкой. */
+  async function callNextFromIdle(petId) {
+    let st = await waitFor((x) => x.idle === true || (x.clientCardOpen === true && x.petId === petId), 8000);
+    if (st?.idle) {
+      await sleep(350);
+      await clickW(786, 612); // кнопка «Позвать гостя» над полосой подсказки
+    }
+    st = await waitFor((x) => x.clientCardOpen === true && x.petId === petId, 15000);
+    return st;
+  }
 
-  // --- мытьё → вытирание
-  s = await workUntil((x) => x.stage === 'towel', 50000);
-  check('Мытьё завершено, началось вытирание', s?.stage === 'towel', `stage=${s?.stage}, dirt=${s?.dirt?.toFixed(2)}`);
+  // --- глазки и ушки → коготки
+  s = await workUntil((x) => x.stage === 'nails', 45000);
+  check('Глазки и ушки протёрты ватным диском, начались коготки', s?.stage === 'nails', `stage=${s?.stage}, ears=${s?.stepProgress}`);
+  await sleep(450);
+  await shot('04-nails.png');
+  const nails0 = await snap();
+  check('Коготки: 4 лапки-цели ждут щипцов', nails0?.stage === 'nails' && nails0?.paws.length === 4 && nails0.paws.every((p) => !p.done), JSON.stringify(nails0?.paws));
+  await clickW(nails0.paws[0].x, nails0.paws[0].y);
+  await sleep(220);
+  const nails1 = await snap();
+  check('Нажатие на лапку подстригает коготок (1/4)', nails1?.nailsDone === 1 && nails1?.stage === 'nails', `done=${nails1?.nailsDone}`);
+  s = await workUntil((x) => x.stage === 'cut', 25000);
+  check('Коготки подстрижены (4/4), началась стрижка машинкой', s?.stage === 'cut', `stage=${s?.stage}, nails=${s?.nailsDone}`);
+  await sleep(450);
+  await shot('05-cut.png');
+
+  // --- стрижка → ножницы (длинная шерсть)
+  s = await workUntil((x) => x.stage === 'scissors', 45000);
+  check('Стрижка завершена, длинношёрстной Луне — ровнение ножницами', s?.stage === 'scissors' && s?.fur === 0, `stage=${s?.stage}, fur=${s?.fur?.toFixed(2)}, panics=${s?.panics}`);
+  await sleep(450);
+  await shot('06-scissors.png');
+
+  // --- ножницы → мытьё
+  s = await workUntil((x) => x.stage === 'wash', 45000);
+  check('Ножницы → мытьё губкой', s?.stage === 'wash', `stage=${s?.stage}, panics=${s?.panics}`);
+  await sleep(600);
+  await shot('07-wash.png');
+
+  // --- мытьё → уходовое средство
+  s = await workUntil((x) => x.stage === 'care', 50000);
+  check('Мытьё → нанесение уходового средства (кондиционер)', s?.stage === 'care', `stage=${s?.stage}, dirt=${s?.dirt?.toFixed(2)}`);
+  await sleep(450);
+  await shot('08-care.png');
+
+  // --- уход → вытирание
+  s = await workUntil((x) => x.stage === 'towel', 45000);
+  check('Уход нанесён → вытирание полотенцем', s?.stage === 'towel' && (s?.calm ?? 0) > 40, `stage=${s?.stage}, calm=${Math.round(s?.calm ?? 0)}`);
   await sleep(500);
-  await shot('05-towel.png');
+  await shot('09-towel.png');
 
   // --- вытирание → выбор сушки
   s = await workUntil((x) => x.modal === 'dryChoice', 45000);
   check('Появился выбор способа сушки', s?.modal === 'dryChoice', `modal=${s?.modal}, wet=${s?.wet?.toFixed(2)}`);
   await sleep(350);
-  await shot('06-dry-choice.png');
+  await shot('10-dry-choice.png');
 
   // Луна боится фена → выбираем шкаф (основное действие)
   await page.keyboard.press('Enter');
   s = await waitFor((x) => x.stage === 'cabinet' && !x.modalOpen, 5000);
   check('Выбран тихий сушильный шкаф', s?.stage === 'cabinet' && s?.drying === 'cabinet');
   await sleep(700);
-  await shot('07-cabinet.png');
+  await shot('11-cabinet.png');
 
   // ждём результат
   s = await waitFor((x) => x.modal === 'result', 30000);
@@ -325,27 +387,82 @@ async function main() {
   const reward = s?.lastReward;
   check('Награда начислена (монеты/звёзды выросли)', (s?.coins ?? 0) > 60 && (s?.stars ?? 0) >= 1, `coins=${s?.coins}, stars=${s?.stars}`);
   check('Учтён характер (боится фена → шкаф)', reward?.dryMethod === 'cabinet' && reward?.triggerBonus >= 10, `bonus=${reward?.triggerBonus}`);
+  const careStats = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.stats }));
+  check('Статистика ухода учтена (глазки, коготки, ножницы, средство)', careStats.earsCleaned === 1 && careStats.nailsClipped === 1 && careStats.scissorsUsed === 1 && careStats.careApplied === 1 && careStats.careSteps === 4, JSON.stringify({ ears: careStats.earsCleaned, nails: careStats.nailsClipped, sc: careStats.scissorsUsed, care: careStats.careApplied, steps: careStats.careSteps }));
   await sleep(1300);
-  await shot('08-result.png');
+  await shot('12-result.png');
+
+  // Rewarded-реклама на экране награды: ×2 монеты (в браузере SDK нет — подменяем просмотр успехом)
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    h.showRewarded = () => Promise.resolve(true);
+  });
+  const coinsBeforeAd = (await snap())?.coins ?? 0;
+  await clickW(640, 360 + 232); // кнопка «×2 монеты за рекламу»
+  await sleep(650);
+  s = await snap();
+  const adStats = await page.evaluate(() => ({ views: window.__GS_DEBUG__.store.data.stats.adViews }));
+  check('Реклама ×2 на экране награды удваивает монеты за визит', s?.coins === coinsBeforeAd + (reward?.coins ?? 0) && adStats.views === 1, `coins ${coinsBeforeAd}→${s?.coins} (+${reward?.coins}), views=${adStats.views}`);
+  await shot('12b-result-ad.png');
+
+  // ================= 3b. Свободная минутка между клиентами =================
+  console.log('\n[3b] Свободная минутка: время на обустройство салона');
+  await page.keyboard.press('Enter');
+  s = await waitFor((x) => x.idle === true, 6000);
+  check('После клиента началась «свободная минутка» (окно на кастомизацию)', s?.idle === true && s?.stage === null && s?.modalOpen === false, `idle=${s?.idle}, stage=${s?.stage}`);
+  const idleA = s;
+  await sleep(700);
+  const idleB = await snap();
+  check('Таймер простоя идёт, часы двигаются к приходу гостя', (idleB?.idleLeft ?? 99) < (idleA?.idleLeft ?? 0) && (idleB?.clock ?? 0) > (idleA?.clock ?? 0), `left ${idleA?.idleLeft?.toFixed(1)}→${idleB?.idleLeft?.toFixed(1)}, clock ${idleA?.clock?.toFixed(0)}→${idleB?.clock?.toFixed(0)}`);
+  await shot('13-idle.png');
+  // во время простоя можно обустроить салон: окно ремонта открывается с кнопки, таймер на паузе
+  await clickW(494, 612); // «Обустроить салон»
+  s = await waitFor((x) => x.modal === 'renovation', 4000);
+  check('Во время «свободной минутки» открывается окно ремонта', s?.modal === 'renovation' && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
+  const idlePausedA = (await snap())?.idleLeft ?? 0;
+  await sleep(550);
+  const idlePausedB = (await snap())?.idleLeft ?? 0;
+  check('Пока открыто окно ремонта, таймер простоя стоит', Math.abs(idlePausedA - idlePausedB) < 0.05, `${idlePausedA.toFixed(2)}→${idlePausedB.toFixed(2)}`);
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  s = await snap();
+  check('После закрытия ремонта простой продолжается', s?.modal === null && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
 
   // ================= 4. Второй клиент: обычный фен =================
-  console.log('\n[4] Второй клиент (Барсик) — ветка с обычным феном');
-  await page.keyboard.press('Enter');
+  console.log('\n[4] Второй клиент (Барсик) — свой маршрут, ветка с обычным феном');
+  await sleep(200);
+  await clickW(786, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'barsik', 15000);
+  check('Кнопка «Позвать гостя» сразу приводит следующего клиента', s?.clientCardOpen === true && s?.petId === 'barsik' && s?.idle === false, `pet=${s?.petId}, idle=${s?.idle}`);
   check('Второй клиент — Барсик (не любит воду)', s?.clientCardOpen === true && s?.petId === 'barsik', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
+  const barsikRoute = s?.route ?? [];
+  check(
+    'Маршрут Барсика отличается от маршрута Луны, без ножниц (короткая шерсть), с уходом',
+    JSON.stringify(barsikRoute) !== JSON.stringify(['ears', 'nails', 'cut', 'scissors', 'wash', 'care', 'towel', 'dry']) && !barsikRoute.includes('scissors') && barsikRoute.includes('nails') && barsikRoute.includes('ears') && barsikRoute.includes('care') && barsikRoute[barsikRoute.length - 1] === 'dry',
+    JSON.stringify(barsikRoute),
+  );
   check('Счётчик обслуженных за день = 1', s?.servedToday === 1);
   await sleep(300);
-  await shot('09-intro-barsik.png');
+  await shot('14-intro-barsik.png');
   await page.keyboard.press('Enter');
-  s = await waitFor((x) => x.stage === 'cut' && !x.modalOpen, 5000);
-  check('Стрижка Барсика началась', s?.stage === 'cut');
+  s = await waitFor((x) => x.stage === x.route[0] && !x.modalOpen && !x.clientCardOpen, 5000);
+  check('Уход за Барсиком начался с первого этапа его маршрута', s?.stage === s?.route[0] && s?.stage === 'nails', `stage=${s?.stage}, route=${JSON.stringify(s?.route)}`);
 
-  s = await workUntil((x) => x.stage === 'wash', 45000);
-  check('Барсик: стрижка → мытьё', s?.stage === 'wash', `stage=${s?.stage}`);
-  s = await workUntil((x) => x.stage === 'towel', 50000);
-  check('Барсик: мытьё → вытирание', s?.stage === 'towel', `stage=${s?.stage}, panics=${s?.panics}`);
-  s = await workUntil((x) => x.modal === 'dryChoice', 45000);
-  check('Барсик: появился выбор сушки', s?.modal === 'dryChoice');
+  // проходим весь маршрут Барсика до выбора сушки, проверяя каждый переход
+  const bRoute = s?.route ?? [];
+  let bIdx = 0;
+  for (let guard = 0; guard < 12; guard++) {
+    const cur = await snap();
+    if (!cur || cur.modal === 'dryChoice' || cur.modal === 'result') break;
+    const idx = cur.routeIdx;
+    const nextStage = cur.route[idx + 1];
+    s = await workUntil((x) => x.routeIdx > idx || x.modalOpen || x.stage === 'finish', 60000);
+    if (s?.modal === 'dryChoice' || s?.modal === 'result') break;
+    bIdx = idx + 1;
+    if (s?.stage !== nextStage) break;
+  }
+  s = await waitFor((x) => x.modal === 'dryChoice' || x.modal === 'result', 6000, 150);
+  check('Барсик: пройдены все этапы маршрута до выбора сушки', s?.modal === 'dryChoice' && bIdx >= bRoute.length - 2, `modal=${s?.modal}, route=${JSON.stringify(bRoute)}, reached=${bIdx}, panics=${s?.panics}`);
   // чуть-чуть не хватает опыта до 2 уровня — досыпаем 80 XP, чтобы гарантированно
   // проверить окно повышения уровня (сама награда за Барсика даст остаток)
   await page.evaluate(() => {
@@ -364,7 +481,7 @@ async function main() {
   check('Барсик обслужен феном, показана награда', s?.modal === 'result' && s?.lastReward?.dryMethod === 'dryer', `stars=${s?.lastReward?.stars}, panics=${s?.lastReward?.panics}`);
   await sleep(900);
   await shot('09c-result-barsik.png');
-  // после награды возможен экран повышения уровня (опыт 66 + 61 > порог 2 уровня)
+  // после награды возможен экран повышения уровня, затем снова «свободная минутка»
   await page.keyboard.press('Enter');
   await sleep(700);
   let mid = await snap();
@@ -373,19 +490,15 @@ async function main() {
     await sleep(400);
     await shot('09d-levelup.png');
     await page.keyboard.press('Enter');
+    await sleep(500);
   }
-  s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'mia', 15000);
-  if (!sawLevelUp && s?.level >= 2) {
-    // окно уровня могло появиться и закрыться, пока мы снимали состояние — проверим по опыту
-    sawLevelUp = true;
-  }
+  s = await callNextFromIdle('mia');
+  if (!sawLevelUp && s?.level >= 2) sawLevelUp = true;
   check('Повышение уровня (2 ур.) показано или достигнуто', sawLevelUp || (s?.level ?? 0) >= 2, `level=${s?.level}, xp=${s?.xp}`);
-  if (!sawLevelUp && s?.clientCardOpen !== true) {
-    await page.keyboard.press('Enter');
-    s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'mia', 15000);
-  }
   check('Третий клиент — Мия (нетерпеливая)', s?.clientCardOpen === true && s?.petId === 'mia', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
   check('Счётчик обслуженных за день = 2', s?.servedToday === 2);
+  const miaRoute = s?.route ?? [];
+  check('У Мии третий вариант маршрута (стрижка → глазки → коготки → мытьё → уход → …)', JSON.stringify(miaRoute) === JSON.stringify(['cut', 'ears', 'nails', 'wash', 'care', 'towel', 'dry']), JSON.stringify(miaRoute));
   await sleep(250);
   await page.keyboard.press('Enter');
   await waitFor((x) => x.stage === 'cut' && !x.modalOpen && !x.clientCardOpen, 5000);
@@ -419,6 +532,12 @@ async function main() {
   let expectedCoins = bought.coins;
   await sleep(300);
   await shot('11-shop-bought.png');
+  // Rewarded-реклама в магазине: +50 монет (до 3 раз в день)
+  await clickW(208, 84);
+  await sleep(650);
+  const shopAd = await page.evaluate(() => ({ coins: window.__GS_DEBUG__.store.data.coins, left: window.__GS_DEBUG__.store.adExtraLeft(), views: window.__GS_DEBUG__.store.data.stats.adViews }));
+  check('Реклама в магазине даёт +50 монет (лимит 3/день)', shopAd.coins === bought.coins + 50 && shopAd.left === 2 && shopAd.views === 2, JSON.stringify(shopAd));
+  await shot('11b-shop-ad.png');
   await page.keyboard.press('Escape');
   await sleep(350);
 
@@ -639,6 +758,40 @@ async function main() {
   await refreshBox();
   await shot('14-menu-after-reload.png');
 
+  // ================= 6a. Возвращение в игру: пассивный доход помощницы (24/7) =================
+  console.log('\n[6a] Пассивный доход помощницы, пока игрока не было');
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('grooming-salon-save-v1'));
+    raw.upgrades.staff = 1;
+    raw.upgrades.mode247 = 1;
+    raw.coins = 500;
+    raw.lastSeen = Date.now() - 2 * 3600 * 1000; // «игрока не было 2 часа»
+    localStorage.setItem('grooming-salon-save-v1', JSON.stringify(raw));
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
+  await sleep(1300);
+  await refreshBox();
+  const offInfo = await page.evaluate(() => ({
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+    pending: window.__GS_DEBUG__.store.pendingOffline(),
+    coins: window.__GS_DEBUG__.store.data.coins,
+  }));
+  check(
+    'Окно «С возвращением»: Таня и режим 24/7 накопили доход за 2 часа',
+    offInfo.modal === 'offline' && !!offInfo.pending && offInfo.pending.coins > 0 && offInfo.pending.mode247 === true && offInfo.pending.hasStaff === true && Math.abs(offInfo.pending.hours - 2) < 0.05,
+    JSON.stringify({ modal: offInfo.modal, pending: offInfo.pending }),
+  );
+  await shot('14a-offline.png');
+  await page.keyboard.press('Enter');
+  await sleep(650);
+  const offAfter = await page.evaluate(() => ({
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+    pending: window.__GS_DEBUG__.store.pendingOffline(),
+    coins: window.__GS_DEBUG__.store.data.coins,
+  }));
+  check('Пассивный доход зачислен, повторно не предлагается', offAfter.pending === null && offAfter.coins === offInfo.coins + (offInfo.pending?.coins ?? 0) && offAfter.modal === null, JSON.stringify(offAfter));
+
   // ================= 6b. Итоги дня и переход на новый день =================
   console.log('\n[6b] Итоги дня и новый день');
   await clickW(640, 392);
@@ -646,15 +799,27 @@ async function main() {
   await refreshBox();
   s = await waitFor((x) => x.clientCardOpen === true, 15000);
   check('Повторный вход в салон (день 1)', s?.clientCardOpen === true && s?.day === 1, `day=${s?.day}, card=${s?.clientCardOpen}`);
+  check('Маршрут после перезагрузки сохранён (глазки/ушки у Луны)', s?.route?.[0] === 'ears' && s?.route?.includes('scissors'), JSON.stringify(s?.route));
   await sleep(250);
   await page.keyboard.press('Enter');
-  await waitFor((x) => x.stage === 'cut' && !x.modalOpen, 5000);
+  await waitFor((x) => x.stage === x.route[0] && x.stage !== 'intro' && !x.modalOpen, 5000);
   await sleep(300);
   await page.evaluate(() => window.__GS_DEBUG__.salon.endDay());
   s = await waitFor((x) => x.modal === 'summary', 4000);
   check('Итоги дня открылись', s?.modal === 'summary');
   await sleep(500);
   await shot('14b-day-summary.png');
+  // Rewarded-реклама в итогах дня: дополнительный бонус
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    h.showRewarded = () => Promise.resolve(true);
+  });
+  const sumCoins = (await snap())?.coins ?? 0;
+  await clickW(640, 360 + 246); // кнопка «Бонус дня за рекламу»
+  await sleep(650);
+  const sumAd = await page.evaluate(() => ({ coins: window.__GS_DEBUG__.store.data.coins, avail: window.__GS_DEBUG__.store.dayBonusAvailable() }));
+  check('Реклама в итогах дня начисляет бонус (раз в день)', sumAd.coins > sumCoins && sumAd.avail === false, `coins ${sumCoins}→${sumAd.coins}`);
+  await shot('14c-summary-ad.png');
   await page.keyboard.press('Enter');
   s = await waitFor((x) => x.day === 2 && x.clientCardOpen === true, 15000);
   check('Начался день 2 с новым клиентом', s?.day === 2 && s?.clientCardOpen === true && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, card=${s?.clientCardOpen}`);
@@ -667,7 +832,7 @@ async function main() {
   // ================= 8. Адаптив: 1920×1080, 4:3, 20:9 =================
   console.log('\n[8] Адаптив и масштабирование');
   await page.keyboard.press('Enter');
-  await waitFor((x) => x.stage === 'cut' && !x.modalOpen && !x.clientCardOpen, 5000);
+  await waitFor((x) => x.stage === x.route[0] && x.stage !== 'intro' && !x.modalOpen && !x.clientCardOpen, 5000);
   await sleep(300);
   const layoutInfo = () => page.evaluate(() => {
     const v = window.__GS_DEBUG__.viewport.layout;
@@ -686,7 +851,13 @@ async function main() {
   await refreshBox();
   li = await layoutInfo();
   check('1024×768 (4:3): без полей, вертикальный вылет (мир 1280×960)', li.bufW === 1024 && li.bufH === 768 && li.worldW === 1280 && li.worldH === 960 && li.top === -120 && li.bottom === 840, JSON.stringify(li));
-  const anchors = await page.evaluate(() => { const sc = window.__GS_DEBUG__.salon; const v = window.__GS_DEBUG__.viewport.layout; return { clipDx: Math.round(sc.clipRoot.x - (v.left + 16 + 157)), clipDy: Math.round(sc.clipRoot.y - (v.bottom - 10 - 150)), rightDx: Math.round(sc.topRightBox.x - (v.right - 8)), promptDx: Math.round(sc.promptRoot.x - 640), promptDy: Math.round(sc.promptRoot.y - (v.bottom - 8)), topDy: Math.round(sc.topLeftBox.y - (v.top + 34)) }; });
+  const anchors = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const v = window.__GS_DEBUG__.viewport.layout;
+    const s = sc.uiScale;
+    const lift = sc.compact ? 108 : 0;
+    return { clipDx: Math.round(sc.clipRoot.x - (v.left + 16 + 157 * s)), clipDy: Math.round(sc.clipRoot.y - (v.bottom - 10 - 169 * s - lift)), rightDx: Math.round(sc.topRightBox.x - (v.right - 8)), promptDx: Math.round(sc.promptRoot.x - 640), promptDy: Math.round(sc.promptRoot.y - (v.bottom - 8)), topDy: Math.round(sc.topLeftBox.y - (v.top + 34)) };
+  });
   check('HUD привязан к краям видимой области', Math.abs(anchors.clipDx) <= 1 && Math.abs(anchors.clipDy) <= 1 && Math.abs(anchors.rightDx) <= 1 && anchors.promptDx === 0 && Math.abs(anchors.promptDy) <= 1 && Math.abs(anchors.topDy) <= 1, JSON.stringify(anchors));
   await shot('18-layout-1024x768.png');
   await page.setViewportSize({ width: 1920, height: 900 });
@@ -720,7 +891,13 @@ async function main() {
   mpage.on('pageerror', (e) => merrors.push(e.message));
   await mpage.goto(url, { waitUntil: 'load', timeout: 60000 });
   await mpage.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 60000 });
-  await sleep(900);
+  // на телефоне тоже показывается ежедневный подарок — забираем его перед стартом
+  await mpage.waitForFunction(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name === 'dailyGift', null, { timeout: 8000 }).catch(() => undefined);
+  await sleep(250);
+  await mpage.screenshot({ path: path.join(OUT, '15a-mobile-gift.png') });
+  console.log('    📸 15a-mobile-gift.png');
+  await mpage.keyboard.press('Enter');
+  await sleep(650);
   await mpage.screenshot({ path: path.join(OUT, '15-mobile-menu.png') });
   console.log('    📸 15-mobile-menu.png');
   const mobileLayout = await mpage.evaluate(() => {
@@ -764,7 +941,7 @@ async function main() {
     const inCut = await mpage
       .waitForFunction(() => {
         const s = window.__GS_DEBUG__.salon?.getSnapshot();
-        return s && s.stage === 'cut' && !s.modalOpen && !s.clientCardOpen;
+        return s && s.stage === s.route[0] && s.stage !== 'intro' && !s.modalOpen && !s.clientCardOpen;
       }, null, { timeout: 15000 })
       .then(() => true)
       .catch(() => false);

@@ -7,8 +7,22 @@ export type PetKind = 'cat' | 'dog';
 /** Особенности характера питомца, влияющие на геймплей. */
 export type TriggerId = 'dryer_fear' | 'water_dislike' | 'impatient' | 'love_petting';
 
-/** Этапы обслуживания одного клиента. */
-export type StageId = 'intro' | 'cut' | 'wash' | 'towel' | 'dry' | 'cabinet' | 'finish';
+/**
+ * Этапы обслуживания одного клиента.
+ * Маршрут у каждого визита свой (см. data/routine.ts): гигиена, стрижка, уход.
+ */
+export type StageId =
+  | 'intro'
+  | 'ears'
+  | 'nails'
+  | 'cut'
+  | 'scissors'
+  | 'wash'
+  | 'care'
+  | 'towel'
+  | 'dry'
+  | 'cabinet'
+  | 'finish';
 
 export type Expression = 'happy' | 'normal' | 'worried' | 'scared';
 
@@ -32,12 +46,18 @@ export type UpgradeId =
 export interface PetDef {
   id: PetId;
   name: string;
+  /** Имя в родительном падеже («шерсть Луны»). */
+  nameGen: string;
   kind: PetKind;
   breed: string;
   blurb: string;
   triggers: TriggerId[];
   likes: string;
   collarColor: string;
+  /** Длинная шерсть: питомцу нужна финальная ровность ножницами. */
+  longHair: boolean;
+  /** Уходовое средство, которое наносим после мытья. */
+  careProduct: string;
   /** Базовая награда монетами за визит. */
   reward: number;
   /** Эталонное время обслуживания (сек) для бонуса за скорость. */
@@ -59,6 +79,8 @@ export interface RewardResult {
   dryMethod: DryMethod;
   triggerBonus: number;
   night: boolean;
+  /** Маршрут процедур этого визита (для истории/тестов). */
+  route?: StageId[];
 }
 
 export interface QuestState {
@@ -68,6 +90,12 @@ export interface QuestState {
   progress: number;
   reward: number;
   claimed: boolean;
+}
+
+export interface PawSnapshot {
+  x: number;
+  y: number;
+  done: boolean;
 }
 
 export interface Snapshot {
@@ -94,6 +122,17 @@ export interface Snapshot {
   modalOpen: boolean;
   /** Открыта ли немодальная карточка заказа (этап intro). */
   clientCardOpen: boolean;
+  /** Маршрут текущего клиента и индекс текущего этапа. */
+  route: StageId[];
+  routeIdx: number;
+  /** Прогресс текущего этапа 0..1 (для универсальных проверок). */
+  stepProgress: number;
+  /** Зона «простоя» между клиентами (свободное время на обустройство). */
+  idle: boolean;
+  idleLeft: number;
+  /** Коготки: сколько подстрижено из 4 и координаты целей. */
+  nailsDone: number;
+  paws: PawSnapshot[];
   lastReward: RewardResult | null;
   lastError: string | null;
 }

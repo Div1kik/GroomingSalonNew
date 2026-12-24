@@ -1,16 +1,25 @@
 import Phaser from 'phaser';
 import { ensurePetTexture, salonBackgroundView, addSvgTexture } from '../art';
+import { DAILY_GIFT_REWARDS } from '../data/economy';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
+import type { PlatformHooks } from '../systems/Storage';
 import { applyCamera, isTouchDevice, requestFullscreen, toggleFullscreen, viewport, type Layout } from '../systems/Viewport';
-import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, UIButton } from '../ui/widgets';
+import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
 import { addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
 
 /** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
   private store!: GameStore;
+  private hooks!: PlatformHooks;
   private modal!: ModalHost;
+  private statLevelText: Phaser.GameObjects.Text | null = null;
+  private statDayText: Phaser.GameObjects.Text | null = null;
+  private statCoinsText: Phaser.GameObjects.Text | null = null;
+  private statStarsText: Phaser.GameObjects.Text | null = null;
+  private adBusy = false;
+  private returnShown = false;
   private soundBtn!: Phaser.GameObjects.Container;
   private fsBtn!: Phaser.GameObjects.Container;
   private starting = false;
@@ -41,8 +50,15 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     this.store = this.registry.get('store') as GameStore;
+    this.hooks = this.registry.get('hooks') as PlatformHooks;
     this.starting = false;
     this.built = false;
+    this.returnShown = false;
+    this.adBusy = false;
+    this.statLevelText = null;
+    this.statDayText = null;
+    this.statCoinsText = null;
+    this.statStarsText = null;
     this.bgImg = null;
     this.bgKey = '';
     this.gamePromise = null;
@@ -84,6 +100,238 @@ export class MenuScene extends Phaser.Scene {
     this.built = true;
     if (audio.unlocked) audio.startAmbient();
     window.__GS_READY__ = true;
+    // «якоря возвращения»: пассивный доход помощников и ежедневный подарок
+    window.setTimeout(() => {
+      if (this.sys.isActive() && !this.starting) this.showReturnModals();
+    }, 420);
+  }
+
+  /** Перерисовывает цифры в карточке прогресса меню. */
+  private refreshStatsCard(): void {
+    const s = this.store.data;
+    this.statLevelText?.setText(`Уровень ${s.level}`);
+    this.statDayText?.setText(`День ${s.day}`);
+    this.statCoinsText?.setText(String(s.coins));
+    this.statStarsText?.setText(String(s.stars));
+  }
+
+  /* ------------------------- Возвращение: офлайн-доход и подарок ------------------------- */
+
+  private showReturnModals(): void {
+    if (this.returnShown || this.modal.isOpen) return;
+    this.returnShown = true;
+    const off = this.store.pendingOffline();
+    if (off && off.coins > 0) {
+      this.openOfflineModal();
+      return;
+    }
+    this.maybeOpenDailyGift();
+  }
+
+  private openOfflineModal(): void {
+    const off = this.store.pendingOffline();
+    if (!off) {
+      this.maybeOpenDailyGift();
+      return;
+    }
+    const w = 660;
+    const h = 520;
+    const staffLvl = this.store.data.upgrades.staff;
+    const hoursStr = off.hours >= 1 ? `${off.hours.toFixed(1)} ч` : `${Math.round(off.hours * 60)} мин`;
+    const earnLine = staffLvl > 0 ? 'помощница Таня заработала' : 'ночная смена 24/7 принесла';
+    this.modal.open({
+      name: 'offline',
+      w,
+      h,
+      dismissible: false,
+      build: (content) => {
+        const title = addText(this, 0, -h / 2 + 52, 'С возвращением!', 36, COLORS.pinkDeep).setOrigin(0.5);
+        content.add(title);
+        const badge = this.add.graphics();
+        badge.fillStyle(0xffe69a, 1);
+        badge.fillCircle(0, -h / 2 + 140, 46);
+        badge.lineStyle(4, 0xe09a22, 1);
+        badge.strokeCircle(0, -h / 2 + 140, 46);
+        content.add(badge);
+        content.add(this.add.image(0, -h / 2 + 140, 'icon_staff').setDisplaySize(56, 56));
+
+        content.add(
+          addText(this, 0, -h / 2 + 216, `Пока вас не было (${hoursStr}), ${earnLine}`, 19, COLORS.brown, {
+            fontStyle: 'normal',
+            align: 'center',
+            wordWrap: { width: w - 90 },
+            lineSpacing: 2,
+          }).setOrigin(0.5),
+        );
+        content.add(this.add.image(-58, -h / 2 + 276, 'icon_coin').setDisplaySize(48, 48));
+        content.add(addText(this, -24, -h / 2 + 276, `${off.coins} монет`, 40, '#B0791E').setOrigin(0, 0.5));
+        content.add(
+          addText(
+            this,
+            0,
+            -h / 2 + 320,
+            `Ставка ≈ ${Math.round(off.rate)} монет/ч · лимит ${off.capHours} ч${off.capped ? ' (накоплено по максимуму)' : ''}${off.mode247 ? ' · режим 24/7 ×1.25' : ''}`,
+            14.5,
+            COLORS.brownSoft,
+            { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
+          ).setOrigin(0.5),
+        );
+        if (staffLvl === 0) {
+          content.add(
+            addText(this, 0, -h / 2 + 350, 'Нанять помощницу и включить 24/7 — доход будет копиться быстрее!', 14, '#7E68C8', {
+              fontStyle: 'normal',
+              align: 'center',
+              wordWrap: { width: w - 90 },
+            }).setOrigin(0.5),
+          );
+        }
+
+        const claim = (doubled: boolean): void => {
+          if (this.adBusy) return;
+          const got = this.store.collectOffline(doubled);
+          if (got > 0) {
+            audio.play('coin');
+            showToast(this, `Зачислено +${got} монет!`, { icon: 'icon_coin', color: 'gold', y: 96 });
+          }
+          this.refreshStatsCard();
+          this.modal.closeSilent();
+          this.maybeOpenDailyGift();
+        };
+
+        const adBtn = new UIButton(this, {
+          x: 0,
+          y: h / 2 - 122,
+          w: 340,
+          h: 48,
+          icon: 'icon_ad',
+          label: `×2 за рекламу: ${off.coins * 2} монет`,
+          color: 'gold',
+          fontSize: 18,
+          radius: 24,
+          onClick: () => {
+            if (this.adBusy) return;
+            this.adBusy = true;
+            void this.hooks
+              .showRewarded('offline_x2')
+              .catch(() => false)
+              .then((ok) => {
+                this.adBusy = false;
+                if (!this.scene.isActive()) return;
+                if (ok) {
+                  this.store.recordAdView();
+                  claim(true);
+                } else {
+                  showToast(this, 'Реклама сейчас недоступна — попробуйте позже', { icon: 'icon_ad', y: 96 });
+                }
+              });
+          },
+        });
+        content.add(adBtn);
+        const btn = new UIButton(this, {
+          x: 0,
+          y: h / 2 - 56,
+          w: 300,
+          h: 58,
+          icon: 'icon_coin',
+          label: `Забрать ${off.coins}`,
+          color: 'mint',
+          fontSize: 23,
+          onClick: () => claim(false),
+        });
+        content.add(btn);
+        this.modal.primaryAction = () => claim(false);
+      },
+    });
+  }
+
+  private maybeOpenDailyGift(): void {
+    const info = this.store.dailyGift();
+    if (!info.available || this.modal.isOpen) return;
+    this.openDailyGiftModal();
+  }
+
+  private openDailyGiftModal(): void {
+    const info = this.store.dailyGift();
+    if (!info.available) return;
+    const w = 700;
+    const h = 420;
+    const streakDay = info.streakDay;
+    this.modal.open({
+      name: 'dailyGift',
+      w,
+      h,
+      dismissible: false,
+      build: (content) => {
+        const title = addText(this, 0, -h / 2 + 50, 'Ежедневный подарок', 34, COLORS.pinkDeep).setOrigin(0.5);
+        content.add(title);
+        content.add(this.add.image(0, -h / 2 + 106, 'icon_gift').setDisplaySize(48, 48));
+        const sub = addText(
+          this,
+          0,
+          -h / 2 + 144,
+          `Серия визитов: ${streakDay}-й день подряд · заходите каждый день, и подарок растёт!`,
+          15.5,
+          COLORS.brownSoft,
+          { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
+        ).setOrigin(0.5);
+        content.add(sub);
+
+        const boxW = 78;
+        const gap = 8;
+        const startX = -((boxW + gap) * 7 - gap) / 2 + boxW / 2;
+        const rowY = -h / 2 + 222;
+        for (let i = 0; i < 7; i++) {
+          const x = startX + i * (boxW + gap);
+          const day = i + 1;
+          const active = day === streakDay;
+          const done = day < streakDay;
+          const g = this.add.graphics();
+          drawPanel(g, x - boxW / 2, rowY - 36, boxW, 84, {
+            radius: 16,
+            fill: active ? 0xfff0c2 : done ? 0xe4f6ee : 0xffffff,
+            fillAlpha: 0.95,
+            border: active ? 0xf0a52a : done ? 0x7fd3a8 : 0xf0d5c6,
+            shadow: active,
+            shadowAlpha: 0.2,
+            highlight: false,
+            strokeWidth: active ? 3 : 2,
+          });
+          content.add(g);
+          content.add(addText(this, x, rowY - 20, `${day}`, 14, active ? '#B0791E' : COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+          content.add(this.add.image(x, rowY + 4, 'icon_coin').setDisplaySize(day === 7 ? 34 : 28, day === 7 ? 34 : 28));
+          content.add(addText(this, x, rowY + 30, `${DAILY_GIFT_REWARDS[i]}`, 15.5, active ? '#B0791E' : COLORS.brown).setOrigin(0.5));
+          if (done) {
+            content.add(this.add.image(x + boxW / 2 - 14, rowY - 26, 'icon_check').setDisplaySize(18, 18));
+          }
+          if (active) {
+            this.tweens.add({ targets: g, alpha: { from: 1, to: 0.72 }, duration: 620, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+          }
+        }
+
+        const claim = (): void => {
+          const got = this.store.claimDailyGift();
+          if (got > 0) {
+            audio.play('coin');
+            showToast(this, `Ежедневный подарок: +${got} монет!`, { icon: 'icon_gift', color: 'gold', y: 96 });
+            this.refreshStatsCard();
+          }
+          this.modal.closeSilent();
+        };
+        const btn = new UIButton(this, {
+          x: 0,
+          y: h / 2 - 62,
+          w: 320,
+          h: 60,
+          icon: 'icon_gift',
+          label: `Забрать ${info.reward} монет`,
+          color: 'gold',
+          fontSize: 23,
+          onClick: claim,
+        });
+        content.add(btn);
+        this.modal.primaryAction = claim;
+      },
+    });
   }
 
   /* ------------------------- адаптивный фон ------------------------- */
@@ -242,7 +490,7 @@ export class MenuScene extends Phaser.Scene {
     this.fsBtn = iconButton(this, 1172, 44, 'icon_fullscreen', () => toggleFullscreen(), { size: 54, silent: true });
     this.fsBtn.setDepth(40);
 
-    this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.1 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
+    this.footer = addText(this, 640, 704, 'Груминг-салон «Лапки и бантики» · v1.2 · уютная 2D-игра', 14, '#8A6A58', { fontStyle: 'normal' });
     this.footer.setOrigin(0.5).setAlpha(0.78).setDepth(30);
 
     this.relayout();
@@ -263,12 +511,16 @@ export class MenuScene extends Phaser.Scene {
     badge.fillEllipse(33, 27, 22, 11);
     c.add(badge);
     c.add(addText(this, 40, 38, String(s.level), 26, '#6A54B0').setOrigin(0.5));
-    c.add(addText(this, 74, 22, `Уровень ${s.level}`, 19, COLORS.brown).setOrigin(0, 0.5));
-    c.add(addText(this, 74, 47, `День ${s.day}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.statLevelText = addText(this, 74, 22, `Уровень ${s.level}`, 19, COLORS.brown).setOrigin(0, 0.5);
+    c.add(this.statLevelText);
+    this.statDayText = addText(this, 74, 47, `День ${s.day}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    c.add(this.statDayText);
     c.add(this.add.image(218, 38, 'icon_coin').setDisplaySize(30, 30));
-    c.add(addText(this, 238, 38, String(s.coins), 20, '#7A5220').setOrigin(0, 0.5));
+    this.statCoinsText = addText(this, 238, 38, String(s.coins), 20, '#7A5220').setOrigin(0, 0.5);
+    c.add(this.statCoinsText);
     c.add(this.add.image(298, 38, 'icon_star').setDisplaySize(30, 30));
-    c.add(addText(this, 318, 38, String(s.stars), 20, '#7A5220').setOrigin(0, 0.5));
+    this.statStarsText = addText(this, 318, 38, String(s.stars), 20, '#7A5220').setOrigin(0, 0.5);
+    c.add(this.statStarsText);
     return c;
   }
 

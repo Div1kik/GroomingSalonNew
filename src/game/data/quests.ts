@@ -7,7 +7,8 @@ export type QuestMetric =
   | 'petsGiven'
   | 'noPanicClients'
   | 'cabinetUses'
-  | 'threeStarClients';
+  | 'threeStarClients'
+  | 'nailsClipped';
 
 export interface QuestTemplate {
   id: string;
@@ -24,6 +25,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
   { id: 'nopanic', metric: 'noPanicClients', title: (n) => `Обслужи ${n} питомцев без паники`, targets: [2, 3], rewardBase: 60 },
   { id: 'cabinet', metric: 'cabinetUses', title: (n) => `Используй сушильный шкаф ${n} раза`, targets: [2, 2], rewardBase: 35 },
   { id: 'three', metric: 'threeStarClients', title: (n) => `Получи ${n}× три звезды за клиента`, targets: [1, 2], rewardBase: 45 },
+  { id: 'nails', metric: 'nailsClipped', title: (n) => `Подстриги коготки ${n} раз`, targets: [4, 6], rewardBase: 35 },
 ];
 
 export const QUEST_BY_ID: Record<string, QuestTemplate> = QUEST_TEMPLATES.reduce(

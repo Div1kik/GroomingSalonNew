@@ -229,12 +229,86 @@ export class PlatformHooks {
     }
   }
 
+  /** Есть ли на площадке настоящая реклама (для подсказок в интерфейсе). */
+  get adsAvailable(): boolean {
+    return this.info.platform === 'yandex' || this.info.platform === 'vk';
+  }
+
   /**
-   * Rewarded-видео (заглушка): подключение рекламы Яндекс Игр / VK —
-   * на этапе интеграции площадок. Возвращает true, если награда получена.
+   * Rewarded-видео: Яндекс Игры (adv.showRewardedVideo) и VK (VKWebAppShowNativeAds).
+   * Возвращает true, только если игрок досмотрел ролик до конца и награда начислена.
+   * В обычном браузере / APK рекламы нет — сразу false (интерфейс покажет мягкое уведомление).
    */
-  showRewarded(_placementId: string): Promise<boolean> {
+  showRewarded(placementId: string): Promise<boolean> {
+    const sdk = this.info.sdk;
+    try {
+      if (this.info.platform === 'yandex' && sdk?.adv?.showRewardedVideo) {
+        return new Promise<boolean>((resolve) => {
+          let rewarded = false;
+          let settled = false;
+          const done = (): void => {
+            if (settled) return;
+            settled = true;
+            resolve(rewarded);
+          };
+          sdk.adv.showRewardedVideo({
+            callbacks: {
+              onOpen: () => undefined,
+              onRewarded: () => {
+                rewarded = true;
+              },
+              onClose: () => done(),
+              onError: () => done(),
+            },
+          });
+          // страховка: если площадка не вернула onClose за 90 секунд — не держим игрока
+          setTimeout(done, 90000);
+        });
+      }
+      if (this.info.platform === 'vk' && sdk?.send) {
+        return Promise.resolve(
+          sdk
+            .send('VKWebAppShowNativeAds', { ad_format: 'reward' })
+            .then((res: AnySdk) => Boolean(res?.result))
+            .catch(() => false),
+        );
+      }
+    } catch {
+      /* SDK недоступен — считаем, что рекламы нет */
+    }
+    void placementId;
     return Promise.resolve(false);
+  }
+
+  /**
+   * Межстраничная реклама (только в естественных паузах — итоги дня).
+   * Возвращает управление после закрытия ролика; в браузере — сразу.
+   */
+  showInterstitial(): Promise<void> {
+    const sdk = this.info.sdk;
+    try {
+      if (this.info.platform === 'yandex' && sdk?.adv?.showFullscreenAdv) {
+        return new Promise<void>((resolve) => {
+          let settled = false;
+          const done = (): void => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          sdk.adv.showFullscreenAdv({ callbacks: { onClose: () => done(), onError: () => done() } });
+          setTimeout(done, 30000);
+        });
+      }
+      if (this.info.platform === 'vk' && sdk?.send) {
+        return sdk
+          .send('VKWebAppShowNativeAds', { ad_format: 'interstitial' })
+          .then(() => undefined)
+          .catch(() => undefined);
+      }
+    } catch {
+      /* ignore */
+    }
+    return Promise.resolve();
   }
 
   /**

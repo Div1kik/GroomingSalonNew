@@ -1,7 +1,7 @@
 import type { UpgradeId } from '../types';
 
 /** Порог опыта для каждого уровня салона (уровни 1..9). */
-export const XP_THRESHOLDS = [0, 90, 230, 430, 700, 1050, 1500, 2050, 2700];
+export const XP_THRESHOLDS = [0, 110, 300, 600, 1000, 1550, 2250, 3100, 4100];
 
 export const MAX_LEVEL = XP_THRESHOLDS.length;
 
@@ -25,9 +25,9 @@ export function levelProgress(xp: number): { level: number; current: number; nee
 /** Что открывается на уровне (для поздравлений и подсказок). */
 export const LEVEL_UNLOCKS: Record<number, string> = {
   2: 'Открыта ароматерапия и более сложные заказы',
-  3: 'Можно нанять помощника-грумера — он будет работать сам!',
+  3: 'Можно нанять помощника-грумера — он работает сам и приносит доход, пока вас нет!',
   4: 'Клиенты стали щедрее: в заданиях дня больше наград',
-  5: 'Открыт режим 24/7 — ночная смена с ночными клиентами!',
+  5: 'Открыт режим 24/7 — ночная смена и больше пассивного дохода помощников!',
   6: 'VIP-клиенты приносят больше опыта',
   7: 'Салон гремит на весь город: +5% к доходу',
   8: 'Мастера салона получают +5% к доходу',
@@ -142,7 +142,7 @@ export const UPGRADES: UpgradeDef[] = [
     reqLevel: 3,
     effectText: (l) =>
       l <= 0
-        ? 'Нанять с 3 уровня: помощница сама успокаивает питомцев и ускоряет работу'
+        ? 'Нанять с 3 ур.: помогает в работе и приносит 15 монет/ч за ур., пока вас нет'
         : `Работа +${l * 10}%, авто-поглаживания +${[0, 1.0, 1.6, 2.2][l].toFixed(1)}/с${l >= 3 ? ', чаевые +5%' : ''}`,
   },
   {
@@ -154,7 +154,10 @@ export const UPGRADES: UpgradeDef[] = [
     maxLevel: 1,
     costs: [600],
     reqLevel: 5,
-    effectText: (l) => (l <= 0 ? 'Открыть ночную смену 22:00–00:00 с 2 ночными клиентами (+25% награды)' : 'Ночная смена активна каждый день'),
+    effectText: (l) =>
+      l <= 0
+        ? 'Ночная смена 22:00–00:05 (+25% награды), доход 24/7 и лимит пассивного дохода 8 ч'
+        : 'Режим 24/7: ночные клиенты и пассивный доход помощников ×1.25 (до 8 ч офлайна)',
   },
 ];
 
@@ -191,6 +194,7 @@ export function nextCost(id: UpgradeId, currentLevel: number): number | null {
 export interface Bonuses {
   cutSpeed: number;
   washSpeed: number;
+  careSpeed: number;
   waterDecay: number;
   towelSpeed: number;
   dryerSpeed: number;
@@ -214,6 +218,7 @@ export function computeBonuses(u: UpgradesMap, level: number): Bonuses {
   return {
     cutSpeed: 1 + 0.15 * u.clipper,
     washSpeed: 1 + 0.12 * u.shampoo,
+    careSpeed: 1 + 0.1 * u.shampoo,
     waterDecay: Math.max(0.4, 1 - 0.12 * u.shampoo),
     towelSpeed: 1 + 0.2 * u.towel,
     dryerSpeed: 1 + 0.1 * u.dryer,
