@@ -73,9 +73,25 @@ export function computeLayout(cssW: number, cssH: number): Layout {
   return { cssW, cssH, canvasW, canvasH, dpr, zoom, left, top, right, bottom, worldW, worldH, compact };
 }
 
+/**
+ * Экранная «подложка» поверх подвижной камеры (модальные окна, тосты, карточка заказа).
+ * Камера салона умеет панорамировать и масштабироваться; объекты интерфейса живут
+ * в неподвижных координатах раскладки 1280×720 и переносятся в мир так:
+ *   world = center + (design - (640, 360)) / z,
+ * где center — центр обзора камеры, z — её масштаб относительно базового.
+ * В меню и на других сценах значения по умолчанию дают тождественное преобразование.
+ */
+export interface OverlayView {
+  cx: number;
+  cy: number;
+  z: number;
+}
+
 /** Глобальное состояние раскладки (единый источник правды для всех систем). */
 export const viewport = {
   layout: computeLayout(1280, 720),
+  /** Текущее преобразование экранных координат поверх камеры (см. OverlayView). */
+  overlay: { cx: WORLD_CX, cy: WORLD_CY, z: 1 } as OverlayView,
   /** Масштаб интерфейса: на телефонах HUD крупнее. */
   get uiScale(): number {
     return this.layout.compact ? 1.3 : 1;
@@ -101,6 +117,13 @@ export const viewport = {
 export function applyCamera(cam: Phaser.Cameras.Scene2D.Camera, layout: Layout = viewport.layout): void {
   cam.setZoom(layout.zoom);
   cam.centerOn(WORLD_CX, WORLD_CY);
+}
+
+/** Сброс «экранной подложки» в тождественное преобразование (меню и другие сцены). */
+export function resetOverlay(): void {
+  viewport.overlay.cx = WORLD_CX;
+  viewport.overlay.cy = WORLD_CY;
+  viewport.overlay.z = 1;
 }
 
 /** Полезная функция для канвас-размеров: css-пиксели → буфер. */

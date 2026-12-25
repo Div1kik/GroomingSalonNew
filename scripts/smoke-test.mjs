@@ -124,6 +124,18 @@ async function main() {
   const gx = async (x) => { const l = await layout(); return box.x + ((x - l.left) / l.worldW) * box.width; };
   const gy = async (y) => { const l = await layout(); return box.y + ((y - l.top) / l.worldH) * box.height; };
   const clickW = async (x, y) => { await page.mouse.click(await gx(x), await gy(y)); };
+  // клики/перетаскивания по МИРУ салона (с учётом панорамы и масштаба камеры салона)
+  const worldToCss = async (x, y) => {
+    const wv = await page.evaluate(() => {
+      const sc = window.__GS_DEBUG__.salon ?? window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+      const c = sc?.cameras?.main;
+      return c ? { x: c.worldView.x, y: c.worldView.y, w: c.worldView.width, h: c.worldView.height } : null;
+    });
+    if (!wv) return { x: box.x + (x / 1280) * box.width, y: box.y + (y / 720) * box.height };
+    return { x: box.x + ((x - wv.x) / wv.w) * box.width, y: box.y + ((y - wv.y) / wv.h) * box.height };
+  };
+  const clickWorld = async (x, y) => { const p = await worldToCss(x, y); await page.mouse.click(p.x, p.y); };
+  const moveWorld = async (x, y, opts) => { const p = await worldToCss(x, y); await page.mouse.move(p.x, p.y, opts); };
   const snap = () => page.evaluate(() => window.__GS_DEBUG__.salon?.getSnapshot() ?? null);
   const waitFor = async (pred, timeout = 15000, step = 80) => {
     const until = Date.now() + timeout;
@@ -240,6 +252,11 @@ async function main() {
   await refreshBox();
   let s = await waitFor((x) => x.clientCardOpen === true, 12000);
   check('Появилась карточка заказа (немодальная)', s?.clientCardOpen === true && s?.modalOpen === false, `card=${s?.clientCardOpen}, modal=${s?.modal}`);
+  check(
+    'Камера салона на старте: весь базовый зал (масштаб 1, центр 640), кнопки камеры — в HUD',
+    Math.abs((s?.camZoom ?? 0) - 1) < 0.001 && s?.camMinZoom === 1 && Math.abs((s?.camX ?? 0) - 640) < 1 && (await page.evaluate(() => !!window.__GS_DEBUG__.salon.camCtl)),
+    JSON.stringify({ z: s?.camZoom, min: s?.camMinZoom, x: s?.camX }),
+  );
   await sleep(350);
   await shot('02-intro-luna.png');
 
@@ -329,7 +346,7 @@ async function main() {
 
   // v1.5: «зажать и держать» больше не продвигает процедуру — инструментом нужно водить
   const hold0 = await snap();
-  await page.mouse.move(await gx(640), await gy(350));
+  await moveWorld(640, 350);
   await page.mouse.down();
   await sleep(800);
   const hold1 = await snap();
@@ -344,7 +361,7 @@ async function main() {
   // v1.5: лакомство из «Лавки мелочей» — кнопка под сердечком (мир: 805, 444)
   const invBefore = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
   const calmBeforeTreat = (await snap())?.calm ?? 0;
-  await clickW(805, 444);
+  await clickWorld(805, 444);
   await sleep(350);
   const afterTreat = await snap();
   const invAfterTreat = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
@@ -356,7 +373,7 @@ async function main() {
   await sleep(200);
   await shot('03b-treat.png');
   // повторно то же лакомство этому гостю не даётся
-  await clickW(805, 444);
+  await clickWorld(805, 444);
   await sleep(300);
   const invAfterTreat2 = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
   check('Второе лакомство тому же гостю не тратится', invAfterTreat2.treat_biscuit === invAfterTreat.treat_biscuit, `запас=${invAfterTreat2.treat_biscuit}`);
@@ -377,19 +394,19 @@ async function main() {
       if (last.stage === 'nails') {
         const paw = last.paws.find((p) => !p.done);
         if (paw) {
-          await clickW(paw.x, paw.y);
+          await clickWorld(paw.x, paw.y);
           await sleep(170);
           continue;
         }
       }
       const px = 600 + (i % 3) * 36;
       const py = 350 + (i % 4) * 26;
-      await page.mouse.move(await gx(px), await gy(py));
+      await moveWorld(px, py);
       await page.mouse.down();
       for (let k = 0; k < 9; k++) {
         const tx = 590 + ((k + i) % 2) * 96;
         const ty = 330 + ((k * 2 + i) % 3) * 52;
-        await page.mouse.move(await gx(tx), await gy(ty), { steps: 3 });
+        await moveWorld(tx, ty, { steps: 3 });
         await sleep(55);
       }
       await page.mouse.up();
@@ -399,7 +416,7 @@ async function main() {
         console.log(`    📸 stage-${last.stage}.png`);
       }
       // погладить (сердечко)
-      await clickW(842, 336);
+      await clickWorld(842, 336);
       await sleep(120);
       i++;
     }
@@ -424,7 +441,7 @@ async function main() {
   await shot('04-nails.png');
   const nails0 = await snap();
   check('Коготки: 4 лапки-цели ждут щипцов', nails0?.stage === 'nails' && nails0?.paws.length === 4 && nails0.paws.every((p) => !p.done), JSON.stringify(nails0?.paws));
-  await clickW(nails0.paws[0].x, nails0.paws[0].y);
+  await clickWorld(nails0.paws[0].x, nails0.paws[0].y);
   await sleep(220);
   const nails1 = await snap();
   check('Нажатие на лапку подстригает коготок (1/4)', nails1?.nailsDone === 1 && nails1?.stage === 'nails', `done=${nails1?.nailsDone}`);
@@ -434,7 +451,7 @@ async function main() {
   await shot('05-cut.png');
   // v1.5: игрушка из «Лавки мелочей» (мир: 879, 444) — антистресс на 8 секунд
   const invBeforeToy = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory }));
-  await clickW(879, 444);
+  await clickWorld(879, 444);
   await sleep(350);
   const afterToy = await snap();
   const invAfterToy = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.inventory, guard: window.__GS_DEBUG__.salon.current?.guardTimer ?? 0 }));
@@ -751,9 +768,9 @@ async function main() {
   await sleep(220);
   const pm2 = await page.evaluate(() => window.__GS_DEBUG__.store.data.muted);
   check('Переключатель звука в окне паузы работает', pm1 === true && pm2 === false, `${pm1}→${pm2}`);
-  await page.mouse.move(await gx(634), await gy(394));
+  await moveWorld(634, 394);
   await page.mouse.down();
-  await page.mouse.move(await gx(594 + 112), await gy(394), { steps: 6 });
+  await moveWorld(594 + 112, 394, { steps: 6 });
   await page.mouse.up();
   await sleep(220);
   const pv = await page.evaluate(() => ({ s: window.__GS_DEBUG__.store.data.musicVolume, e: window.__GS_DEBUG__.audio.musicVolume }));
@@ -1041,16 +1058,49 @@ async function main() {
   check('Покупка мебели: «Лежанка-облачко» за 110 монет', dc3.owned.includes('low_catbed') && dc3.coins === dc2.coins - 110, JSON.stringify({ owned: dc3.owned, coins: `${dc2.coins}→${dc3.coins}` }));
   check('Купленные предметы недоступны для повторной покупки', (await page.evaluate(() => window.__GS_DEBUG__.store.canBuyDecor('floor_plant').reason)) === 'owned');
 
-  // вкладка «Обстановка»: выбор места на превью и расстановка
+  // вкладка «Обстановка»: план салона с масштабом/панорамой, выбор места и расстановка
   await clickW(310, 142);
   await sleep(450);
   check('Вкладка «Обстановка» открылась', (await page.evaluate(() => window.__GS_DEBUG__.salon.decorTab)) === 'place');
-  // место «Ковёр слева» (мировые 420, 648 на превью)
-  await clickW(353, 563);
-  await sleep(450);
-  check('Клик по маркеру места выбирает его', (await page.evaluate(() => window.__GS_DEBUG__.salon.decorSelected)) === 'f_left');
+  await sleep(500);
+  await shot('35a-decor-fit.png');
+  // место «Ковёр слева» (мир 420, 648) на плане: (476 + (x-640)*0.5625, 396.5 + (y-360)*0.5625) = (352, 559)
+  await clickW(352, 559);
+  await sleep(650);
+  const pvSel = await snap();
+  check(
+    'Клик по маркеру места выбирает его и приближает это место на плане',
+    (await page.evaluate(() => window.__GS_DEBUG__.salon.decorSelected)) === 'f_left' && (pvSel?.decorZoom ?? 0) > 1.5 && Math.abs((pvSel?.decorViewX ?? 0) - 420) < 3,
+    JSON.stringify({ zoom: pvSel?.decorZoom, cx: pvSel?.decorViewX, cy: pvSel?.decorViewY }),
+  );
   await shot('35a-decor-slot.png');
-  await clickW(932, 359); // «Поставить» первый подходящий предмет (Фикус)
+  // v1.10: полноценный просмотр — колесо мыши меняет масштаб плана, перетаскивание двигает обзор
+  await page.mouse.move(476, 396);
+  await page.mouse.wheel(0, -250);
+  await sleep(350);
+  const pvZoomIn = await snap();
+  check('Колесо мыши приближает план салона во вкладке «Обстановка»', (pvZoomIn?.decorZoom ?? 0) > 2.4, 'zoom=' + (pvZoomIn?.decorZoom ?? 0).toFixed(2));
+  await page.mouse.move(500, 430);
+  await page.mouse.down();
+  await page.mouse.move(400, 370, { steps: 6 });
+  await page.mouse.up();
+  await sleep(350);
+  const pvPan = await snap();
+  check(
+    'План салона можно перетаскивать (панорама по залу)',
+    Math.abs((pvPan?.decorViewX ?? 0) - (pvZoomIn?.decorViewX ?? 0)) > 20 || Math.abs((pvPan?.decorViewY ?? 0) - (pvZoomIn?.decorViewY ?? 0)) > 20,
+    JSON.stringify({ from: [Math.round(pvZoomIn?.decorViewX ?? 0), Math.round(pvZoomIn?.decorViewY ?? 0)], to: [Math.round(pvPan?.decorViewX ?? 0), Math.round(pvPan?.decorViewY ?? 0)] }),
+  );
+  await shot('35a2-decor-pan.png');
+  await clickW(810, 220); // кнопка «показать весь зал»
+  await sleep(1100);
+  const pvFit = await snap();
+  check(
+    'Кнопка «весь зал» возвращает общий вид плана',
+    Math.abs((pvFit?.decorZoom ?? 0) - 1) < 0.01 && Math.abs((pvFit?.decorViewX ?? 0) - 640) < 1 && Math.abs((pvFit?.decorViewY ?? 0) - 360) < 1,
+    JSON.stringify({ zoom: pvFit?.decorZoom, cx: pvFit?.decorViewX, cy: pvFit?.decorViewY }),
+  );
+  await clickW(939, 376); // «Поставить» первый подходящий предмет (Фикус) — крупная карточка справа
   await sleep(450);
   let dp1 = await decorState();
   check(
@@ -1058,10 +1108,10 @@ async function main() {
     dp1.placed.f_left === 'floor_plant' && dp1.imgs === 1 && Math.abs(dp1.bonuses.calmDecay - 0.03) < 1e-6,
     JSON.stringify({ placed: dp1.placed, imgs: dp1.imgs, bonuses: dp1.bonuses }),
   );
-  // стена слева (446, 166) — Часы
-  await clickW(368, 297);
-  await sleep(400);
-  await clickW(932, 359);
+  // стена слева (446, 166) → (367, 287) — Часы
+  await clickW(367, 287);
+  await sleep(550);
+  await clickW(939, 376);
   await sleep(450);
   let dp2 = await decorState();
   check(
@@ -1069,10 +1119,12 @@ async function main() {
     dp2.placed.w_left === 'wall_clock' && dp2.imgs === 2 && Math.abs(dp2.bonuses.tipPct - 0.02) < 1e-6,
     JSON.stringify({ placed: dp2.placed, bonuses: dp2.bonuses }),
   );
-  // передний план слева (985, 706) — Лежанка
-  await clickW(666, 595);
-  await sleep(400);
-  await clickW(932, 359);
+  // передний план слева (985, 706) → (670, 591) — Лежанка
+  await clickW(810, 220);
+  await sleep(500);
+  await clickW(670, 591);
+  await sleep(550);
+  await clickW(939, 376);
   await sleep(450);
   let dp3 = await decorState();
   check(
@@ -1080,10 +1132,12 @@ async function main() {
     dp3.placed.p_left === 'low_catbed' && dp3.imgs === 3 && Math.abs(dp3.bonuses.calmDecay - 0.07) < 1e-6,
     JSON.stringify({ placed: dp3.placed, bonuses: dp3.bonuses }),
   );
+  await clickW(810, 220);
+  await sleep(550);
   await shot('35b-decor-placed.png');
-  // закрытое место «Стена у лампы слева» (530, 166)
-  await clickW(414, 297);
-  await sleep(400);
+  // закрытое место «Стена у лампы слева» (530, 166) → (414, 287)
+  await clickW(414, 287);
+  await sleep(450);
   dText = await modalText();
   check('Закрытое место подсказывает нужное расширение', dText.includes('Нужно расширение «Просторный зал»'), '');
   // нельзя поставить неподходящий предмет / некупленный / в закрытое место
@@ -1152,9 +1206,60 @@ async function main() {
   // подвесные места открылись после второго расширения
   const hangOk = await page.evaluate(() => window.__GS_DEBUG__.store.canPlaceDecor('h_left', null).ok);
   check('После второго расширения открылись подвесные места под потолком', hangOk === true);
+  const camT2 = await snap();
+  check(
+    'Расширение зала расширяет обзор камеры (масштаб 0.82, центр зала) и мир салона',
+    Math.abs((camT2?.camZoom ?? 0) - 0.82) < 0.03 && camT2?.camMinZoom === 0.82 && Math.abs((camT2?.camX ?? 0) - 640) < 2,
+    JSON.stringify({ z: camT2?.camZoom, min: camT2?.camMinZoom, x: camT2?.camX, y: camT2?.camY }),
+  );
   await page.keyboard.press('Escape');
   await sleep(500);
   expectedCoins = (await renoState()).coins;
+
+  // ================= 5d. Камера салона: панорама, масштаб, кнопки =================
+  console.log('\n[5d] Камера салона: панорама, масштаб, кнопки');
+  let cs = await snap();
+  // колесо мыши приближает камеру
+  await page.mouse.move(640, 420);
+  await page.mouse.wheel(0, -400);
+  await sleep(400);
+  cs = await snap();
+  check('Колесо мыши приближает камеру салона', (cs?.camZoom ?? 0) > 1.05 && (cs?.camZoom ?? 0) <= 1.7 + 1e-6, 'zoom=' + (cs?.camZoom ?? 0).toFixed(3));
+  await shot('42-camera-zoomin.png');
+  // перетаскивание пустого места сцены двигает камеру
+  const camBeforeDrag = cs;
+  await page.mouse.move(380, 600);
+  await page.mouse.down();
+  await page.mouse.move(280, 560, { steps: 8 });
+  await page.mouse.up();
+  await sleep(400);
+  cs = await snap();
+  check(
+    'Сцену салона можно перетаскивать (панорама камеры)',
+    Math.abs((cs?.camX ?? 0) - (camBeforeDrag?.camX ?? 0)) > 20 || Math.abs((cs?.camY ?? 0) - (camBeforeDrag?.camY ?? 0)) > 10,
+    JSON.stringify({ from: [Math.round(camBeforeDrag?.camX ?? 0), Math.round(camBeforeDrag?.camY ?? 0)], to: [Math.round(cs?.camX ?? 0), Math.round(cs?.camY ?? 0)] }),
+  );
+  await shot('42b-camera-panned.png');
+  // кнопка «весь зал» справа возвращает общий вид
+  await clickW(1252, 346);
+  await sleep(700);
+  cs = await snap();
+  check(
+    'Кнопка «весь зал» возвращает общий вид камеры (как после расширения)',
+    Math.abs((cs?.camZoom ?? 0) - 0.82) < 0.03 && Math.abs((cs?.camX ?? 0) - 640) < 2 && Math.abs((cs?.camY ?? 0) - 439) < 3,
+    JSON.stringify({ z: cs?.camZoom, x: cs?.camX, y: cs?.camY }),
+  );
+  await shot('42c-camera-fit.png');
+  // «+» приближает, «−» отдаляет (кнопки на правом краю, дизайн-координаты x=1252, y=254/300)
+  await clickW(1252, 254);
+  await sleep(450);
+  const camPlus = await snap();
+  check('Кнопка «+» справа приближает камеру', (camPlus?.camZoom ?? 0) > (cs?.camZoom ?? 0) + 0.05, 'zoom ' + (cs?.camZoom ?? 0).toFixed(2) + '→' + (camPlus?.camZoom ?? 0).toFixed(2));
+  await clickW(1252, 300);
+  await clickW(1252, 300);
+  await sleep(500);
+  const camMinus = await snap();
+  check('Кнопка «−» отдаляет камеру до общего обзора, но не дальше', Math.abs((camMinus?.camZoom ?? 0) - 0.82) < 0.03, 'zoom=' + (camMinus?.camZoom ?? 0).toFixed(2));
 
   // ================= 6. Сохранение прогресса =================
   console.log('\n[6] Сохранение прогресса (перезагрузка страницы)');
@@ -1335,7 +1440,11 @@ async function main() {
     const v = window.__GS_DEBUG__.viewport.layout;
     const s = sc.uiScale;
     const lift = sc.compact ? 108 : 0;
-    return { clipDx: Math.round(sc.clipRoot.x - (v.left + 16 + 157 * s)), clipDy: Math.round(sc.clipRoot.y - (v.bottom - 10 - 169 * s - lift)), rightDx: Math.round(sc.topRightBox.x - (v.right - 8)), promptDx: Math.round(sc.promptRoot.x - 640), promptDy: Math.round(sc.promptRoot.y - (v.bottom - 8)), topDy: Math.round(sc.topLeftBox.y - (v.top + 34)) };
+    // HUD живёт в координатах экранной раскладки, а в мире сдвинут/масштабирован вместе с камерой
+    const z = sc.camZ;
+    const ox = (wx) => (wx - sc.camCX) * z + 640;
+    const oy = (wy) => (wy - sc.camCY) * z + 360;
+    return { clipDx: Math.round(ox(sc.clipRoot.x) - (v.left + 16 + 157 * s)), clipDy: Math.round(oy(sc.clipRoot.y) - (v.bottom - 10 - 169 * s - lift)), rightDx: Math.round(ox(sc.topRightBox.x) - (v.right - 8)), promptDx: Math.round(ox(sc.promptRoot.x) - 640), promptDy: Math.round(oy(sc.promptRoot.y) - (v.bottom - 8)), topDy: Math.round(oy(sc.topLeftBox.y) - (v.top + 34)) };
   });
   check('HUD привязан к краям видимой области', Math.abs(anchors.clipDx) <= 1 && Math.abs(anchors.clipDy) <= 1 && Math.abs(anchors.rightDx) <= 1 && anchors.promptDx === 0 && Math.abs(anchors.promptDy) <= 1 && Math.abs(anchors.topDy) <= 1, JSON.stringify(anchors));
   await shot('18-layout-1024x768.png');

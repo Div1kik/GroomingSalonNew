@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../systems/AudioEngine';
-import { viewport } from '../systems/Viewport';
+import { viewport, WORLD_CX, WORLD_CY } from '../systems/Viewport';
 
 export const FONT = "Nunito, 'Segoe UI', 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif";
 
@@ -156,7 +156,9 @@ export class UIButton extends Phaser.GameObjects.Container {
       this.pressed = false;
       this.animateScale(1);
     });
-    this.on('pointerdown', () => {
+    this.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev?: Phaser.Types.Input.EventData) => {
+      // нажатие на кнопку не должно начинать перетаскивание камеры салона
+      ev?.stopPropagation();
       if (!this.enabled) return;
       this.pressed = true;
       this.animateScale(0.95);
@@ -464,6 +466,8 @@ export interface ModalOptions {
   /** Останавливает ли окно игровое время (по умолчанию да). */
   pausesGame?: boolean;
   onClose?: () => void;
+  /** Вызывается, когда закрывающаяся панель окончательно уничтожена (после анимации закрытия). */
+  afterClose?: () => void;
 }
 
 /** Хост модальных окон: затемнение, панель, пружинное появление. */
@@ -474,6 +478,7 @@ export class ModalHost {
   private stale: Phaser.GameObjects.Container[] = [];
   private currentName: string | null = null;
   private onCloseCb: (() => void) | undefined;
+  private afterCloseCb: (() => void) | undefined;
   primaryAction: (() => void) | null = null;
   /** Колбэк смены состояния окна (для z-порядка всплывающих текстов и т.п.). */
   onChange: ((open: boolean) => void) | null = null;
@@ -490,6 +495,15 @@ export class ModalHost {
     });
     this.root.add(this.dim);
     this.root.setVisible(false);
+  }
+
+  /**
+   * Привязывает окно к экрану поверх подвижной камеры салона: окно живёт в координатах
+   * раскладки 1280×720 и компенсирует панораму/масштаб камеры (viewport.overlay).
+   */
+  applyView(cx: number, cy: number, z: number): void {
+    this.root.setPosition(cx - WORLD_CX / z, cy - WORLD_CY / z);
+    this.root.setScale(1 / z);
   }
 
   get isOpen(): boolean {
@@ -516,8 +530,12 @@ export class ModalHost {
     // подчищаем панели, которые ещё доигрывают анимацию закрытия
     this.stale.forEach((p) => p.destroy());
     this.stale = [];
+    const prevAfter = this.afterCloseCb;
+    this.afterCloseCb = undefined;
+    if (prevAfter) this.scene.time.delayedCall(0, prevAfter);
     this.currentName = o.name;
     this.onCloseCb = o.onClose;
+    this.afterCloseCb = o.afterClose;
     this.primaryAction = null;
     this.pauses = o.pausesGame !== false;
     this.dismissible = o.dismissible === true;
@@ -576,7 +594,9 @@ export class ModalHost {
   /** Закрыть без звука и анимации (например, при переходе к следующему окну). */
   closeSilent(): void {
     const cb = this.onCloseCb;
+    const after = this.afterCloseCb;
     this.onCloseCb = undefined;
+    this.afterCloseCb = undefined;
     this.primaryAction = null;
     this.currentName = null;
     this.dim.disableInteractive();
@@ -590,11 +610,14 @@ export class ModalHost {
     this.panelHeight = 0;
     this.onChange?.(false);
     cb?.();
+    after?.();
   }
 
   private finishClose(): void {
     const cb = this.onCloseCb;
+    const after = this.afterCloseCb;
     this.onCloseCb = undefined;
+    this.afterCloseCb = undefined;
     this.primaryAction = null;
     this.currentName = null;
     // сразу снимаем перехват ввода: даже если анимация закрытия ещё идёт,
@@ -618,10 +641,12 @@ export class ModalHost {
           if (idx >= 0) this.stale.splice(idx, 1);
           panel.destroy();
           if (this.panel === null && this.currentName === null && this.stale.length === 0) this.root.setVisible(false);
+          after?.();
         },
       });
     } else if (this.currentName === null) {
       this.root.setVisible(false);
+      after?.();
     }
     this.panelHeight = 0;
     this.onChange?.(false);
@@ -654,7 +679,12 @@ export function showToast(scene: Phaser.Scene, message: string, opts: { color?: 
   const color = opts.color ?? 'cream';
   const p = BUTTON_COLORS[color];
   const y = opts.y ?? 84;
-  const c = scene.add.container(640, y - 120).setDepth(3100);
+  // тост привязан к экрану: компенсируем панораму/масштаб камеры салона (viewport.overlay)
+  const ov = viewport.overlay;
+  const oy = ov.cy - WORLD_CY / ov.z;
+  const startWorld = ov.cx;
+  const targetY = oy + y / ov.z;
+  const c = scene.add.container(startWorld, oy + (y - 120) / ov.z).setScale(1 / ov.z).setDepth(3100);
   activeToasts.add(c);
   c.once('destroy', () => activeToasts.delete(c));
   const txt = scene.add.text(0, 0, message, textStyle(22, p.text === '#FFFFFF' ? COLORS.brown : p.text, { align: 'center', wordWrap: { width: 760 } }));
@@ -678,10 +708,11 @@ export function showToast(scene: Phaser.Scene, message: string, opts: { color?: 
   }
   c.add(txt);
   const dur = opts.duration ?? 2200;
-  scene.tweens.add({ targets: c, y, duration: 300, ease: 'Back.easeOut' });
+  scene.tweens.add({ targets: c, y: targetY, duration: 300, ease: 'Back.easeOut' });
   scene.time.delayedCall(dur, () => {
     if (!c.active || !c.scene) return;
-    scene.tweens.add({ targets: c, y: -70, alpha: 0, duration: 280, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
+    const outY = oy + (-70 - WORLD_CY) / ov.z;
+    scene.tweens.add({ targets: c, y: outY, alpha: 0, duration: 280, ease: 'Quad.easeIn', onComplete: () => c.destroy() });
   });
 }
 

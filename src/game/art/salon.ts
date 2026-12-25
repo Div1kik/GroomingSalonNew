@@ -905,7 +905,8 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
   const H = v.bottom - v.top;
   const outW = Math.max(640, Math.round(W * o.px));
   const outH = Math.max(360, Math.round(H * o.px));
-  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}${rLounge}_${style}_${outW}x${outH}`;
+  // в ключ входит и сама область обзора: камера салона умеет расширяться вместе с залом
+  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}${rLounge}_${style}_${Math.round(v.left)}_${Math.round(v.top)}_${Math.round(v.right)}_${Math.round(v.bottom)}_${outW}x${outH}`;
 
   // ---- окна: два основных + дополнительные в боковом вылете ----
   const wins: Array<{ id: string; x: number; variant: 0 | 1 }> = [

@@ -42,6 +42,7 @@ import {
   employeeCapacity,
   employeeEffectText,
   unlockedSlotCount,
+  type DecorSlotDef,
 } from '../data/decor';
 import { OPEN_MINUTE, formatClock, formatDate, reputationTier, reputationTip, themeForClock, type Slot } from '../data/schedule';
 import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, levelProgress } from '../data/upgrades';
@@ -50,7 +51,7 @@ import { PetActor } from '../gameplay/PetActor';
 import { audio, type LoopName } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import type { PlatformHooks } from '../systems/Storage';
-import { applyCamera, viewport } from '../systems/Viewport';
+import { resetOverlay, viewport } from '../systems/Viewport';
 import type { PetDef, PetId, StageId, ThemeId, RewardResult, Snapshot, DryMethod, PawSnapshot } from '../types';
 import { addCard, addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
@@ -99,10 +100,35 @@ const PAW_RADIUS = 46;
 type RenoTab = 'zones' | 'styles' | 'collection' | 'social' | 'items';
 /** Вкладки окна «Обустройство салона». */
 type DecorTab = 'place' | 'shop' | 'space';
-/** Мини-превью салона во вкладке «Обстановка»: 1280×720 → 708×398.25 в координатах окна. */
-const PREV_SCALE = 708 / 1280;
-const PREV_X0 = -519;
-const PREV_Y0 = -155;
+/**
+ * Вкладка «Обстановка»: окно-вьюпорт салона. Квадрат 720×405 (16:9) показывает базовый
+ * зал 1280×720 (масштаб PV_FIT); колесо/кнопки/щипок меняют масштаб, перетаскивание
+ * двигает обзор по всему салону (вместе с расширенными крыльями).
+ */
+const PV_X0 = -524;
+const PV_Y0 = -166;
+const PV_W = 720;
+const PV_H = 405;
+const PV_FIT = PV_W / 1280;
+const PV_ZOOM_MIN = 1;
+const PV_ZOOM_MAX = 3;
+/** Правая панель выбора мебели во вкладке «Обстановка». */
+const DP_X = 210;
+const DP_Y = PV_Y0;
+const DP_W = 336;
+const DP_H = 466;
+
+/**
+ * Камера салона: «мир» растёт вместе с расширением зала, а масштаб обзора уменьшается.
+ * zoom — минимальный (и стартовый) масштаб относительно базовой вписанной раскладки:
+ * 1 — весь базовый зал 1280×720; меньше единицы — больше обзора (видны крылья салона).
+ */
+const CAM_WORLD: Array<{ left: number; top: number; right: number; bottom: number; zoom: number }> = [
+  { left: 0, top: 0, right: 1280, bottom: 720, zoom: 1 },
+  { left: -443, top: 0, right: 1550, bottom: 820, zoom: 0.9 },
+  { left: -800, top: 0, right: 1890, bottom: 920, zoom: 0.82 },
+];
+const CAM_ZOOM_MAX = 1.7;
 /**
  * Сколько игровых минут проходит за секунду реального времени.
  * Замедлено (было 0.9): день идёт неспешно, между клиентами есть «свободная минутка».
@@ -202,6 +228,21 @@ export class SalonScene extends Phaser.Scene {
   private bgToken = 0;
   private loadedPetId: PetId | null = null;
 
+  /* --- камера салона: панорама, масштаб, обзор за расширением --- */
+  /** Центр обзора камеры в мировых единицах (базовый зал — 640, 360). */
+  private camCX = 640;
+  private camCY = 360;
+  /** Масштаб обзора относительно базовой вписанной раскладки (1 — как раньше). */
+  private camZ = 1;
+  private camTween: Phaser.Tweens.Tween | null = null;
+  private pan: { id: number; sx: number; sy: number; lx: number; ly: number; active: boolean } | null = null;
+  private camPinch: { dist: number; mx: number; my: number } | null = null;
+  /** Идёт перетаскивание камеры — инструмент в этот момент не работает. */
+  private camDragging = false;
+  private camCtl: Phaser.GameObjects.Container | null = null;
+  private camBtnIn: Phaser.GameObjects.Container | null = null;
+  private camBtnOut: Phaser.GameObjects.Container | null = null;
+
   /* --- адаптивный HUD --- */
   private compact = false;
   private uiScale = 1;
@@ -263,6 +304,21 @@ export class SalonScene extends Phaser.Scene {
   private decorTabBtns: Array<{ id: DecorTab; btn: UIButton }> = [];
   private decorSelected: string | null = null;
   private decorMsg = '';
+  /* вьюпорт превью во вкладке «Обстановка»: масштаб и центр обзора (в мировых единицах) */
+  private decorView = { zoom: 1, cx: 640, cy: 360 };
+  private decorPvRoot: Phaser.GameObjects.Container | null = null;
+  private decorPvMarkers: Array<{ slot: DecorSlotDef; c: Phaser.GameObjects.Container }> = [];
+  private decorMaskG: Phaser.GameObjects.Graphics | null = null;
+  private decorZoomText: Phaser.GameObjects.Text | null = null;
+  private decorBtnIn: Phaser.GameObjects.Container | null = null;
+  private decorBtnOut: Phaser.GameObjects.Container | null = null;
+  private decorViewTween: Phaser.Tweens.Tween | null = null;
+  private decorDrag: { id: number; lx: number; ly: number; moved: number } | null = null;
+  private decorPinch: { dist: number; mx: number; my: number } | null = null;
+  /** Ключ текстуры фона превью (общий кэш SVG-фона на область мира). */
+  private decorPvBgKey = '';
+  /** Отложенная уборка маски/фона превью — выполняется, когда закрытая панель уже уничтожена. */
+  private decorPendingCleanup: (() => void) | null = null;
 
   /* --- HUD: карточка клиента --- */
   private clipAvatar!: Phaser.GameObjects.Image;
@@ -287,6 +343,8 @@ export class SalonScene extends Phaser.Scene {
   /* --- немодальная карточка заказа --- */
   private clientCard!: Phaser.GameObjects.Container;
   private clientCardOpen = false;
+  /** Логический масштаб карточки заказа (1 — обычный); экранный делится на масштаб камеры. */
+  private clientCardScale = 1;
   /* --- карточка клиента слева (клипборд): сворачивается влево стрелочкой-язычком --- */
   /** Карточка клиента слева свёрнута за левый край экрана (остался только язычок со стрелочкой). */
   private clipboardCollapsed = false;
@@ -404,7 +462,30 @@ export class SalonScene extends Phaser.Scene {
     this.bgToken = 0;
     this.loadedPetId = null;
     this.clientCardOpen = false;
+    this.clientCardScale = 1;
     this.clipboardCollapsed = false;
+    this.camCX = 640;
+    this.camCY = 360;
+    this.camZ = this.camZMin();
+    this.camTween = null;
+    this.pan = null;
+    this.camPinch = null;
+    this.camDragging = false;
+    this.camCtl = null;
+    this.camBtnIn = null;
+    this.camBtnOut = null;
+    this.decorView = { zoom: 1, cx: 640, cy: 360 };
+    this.decorPvRoot = null;
+    this.decorPvMarkers = [];
+    this.decorMaskG = null;
+    this.decorZoomText = null;
+    this.decorBtnIn = null;
+    this.decorBtnOut = null;
+    this.decorViewTween = null;
+    this.decorDrag = null;
+    this.decorPinch = null;
+    this.decorPvBgKey = '';
+    this.decorPendingCleanup = null;
     this.compact = viewport.layout.compact;
     this.uiScale = viewport.uiScale;
     this.clipStageDots = [];
@@ -425,7 +506,8 @@ export class SalonScene extends Phaser.Scene {
     this.decorMsg = '';
     this.decorTab = 'place';
 
-    applyCamera(this.cameras.main);
+    // камера салона: центр обзора зависит от расширения зала
+    this.clampCam();
     this.cameras.main.setBackgroundColor('#F6DAD2');
 
     this.buildStationsAndPet();
@@ -437,13 +519,16 @@ export class SalonScene extends Phaser.Scene {
     this.buildIdlePanel();
     this.buildTopBar();
     this.buildClipboard();
+    this.buildCameraControls();
     this.buildClientCard();
     this.refreshStaff();
     this.refreshClipboardEmpty();
     this.refreshHudBadges();
     this.refreshClockUI();
     this.refreshTopBar();
-    this.layoutHud();
+    this.applyCameraView();
+    // второй палец для щипкового масштаба (камера и превью обстановки)
+    this.input.addPointer(1);
     this.setPrompt('Добро пожаловать! Салон открывается…', 0, 'icon_sun', 0xffc24a);
 
     this.bindInput();
@@ -460,6 +545,14 @@ export class SalonScene extends Phaser.Scene {
 
     this.events.once('shutdown', () => {
       audio.stopAllLoops();
+      // возвращаем «экранную подложку» в исходное состояние (меню и другие сцены не панорамируют)
+      resetOverlay();
+      this.dropDecorPvBg();
+      this.decorMaskG?.destroy();
+      this.decorMaskG = null;
+      const pendingDecor = this.decorPendingCleanup;
+      this.decorPendingCleanup = null;
+      pendingDecor?.();
       this.bgToken += 1;
       if (this.bgFadeImg) {
         this.tweens.killTweensOf(this.bgFadeImg);
@@ -501,24 +594,35 @@ export class SalonScene extends Phaser.Scene {
    * ==================================================================== */
 
   /**
-   * Строит/обновляет фон салона под текущую видимую область и тему.
-   * instant=true — мгновенная замена без кроссфейда (resize, новый день).
+   * Строит/обновляет фон салона под текущий «мир» камеры (весь зал с крыльями расширений)
+   * и тему. Плотность растра — под максимальный обзор, но не больше 2880 px по стороне.
+   * instant=true — мгновенная замена без кроссфейда (resize, новый день, расширение).
    */
   private refreshBg(theme: ThemeId, instant = false): Promise<void> {
     const l = viewport.layout;
+    const w = this.camWorldRect();
+    const worldW = w.right - w.left;
+    const worldH = w.bottom - w.top;
+    const worldCX = (w.left + w.right) / 2;
+    const worldCY = (w.top + w.bottom) / 2;
+    // плотность растра: как при максимальном обзоре (минимальном масштабе), с ограничением размера текстуры
+    const px = Math.max(0.6, Math.min(l.zoom * this.camZMin(), 2880 / Math.max(worldW, worldH)));
     const decor = this.store.data.upgrades.interior;
     const def = salonBackgroundView({
       theme,
       decor,
       reno: this.store.data.reno,
       style: this.store.data.style,
-      view: { left: l.left, top: l.top, right: l.right, bottom: l.bottom },
-      px: l.zoom,
+      view: w,
+      px,
     });
     const key = def.key;
     const finishLook = (): void => {
       this.theme = theme;
       this.topSun?.setTexture(theme === 'night' ? 'icon_moon' : 'icon_sun');
+    };
+    const place = (img: Phaser.GameObjects.Image): void => {
+      img.setPosition(worldCX, worldCY).setDisplaySize(worldW, worldH);
     };
     // этот фон уже показан или плавно проявляется — ничего не делаем
     if (!instant && key === this.bgKey && (this.bgImg !== null || this.bgFadeImg !== null)) {
@@ -546,7 +650,8 @@ export class SalonScene extends Phaser.Scene {
 
       if (instant || !oldImg) {
         cancelFade();
-        const img = this.add.image(640, 360, key).setDepth(0).setDisplaySize(l.worldW, l.worldH);
+        const img = this.add.image(worldCX, worldCY, key).setDepth(0);
+        place(img);
         if (oldImg) oldImg.destroy();
         const prevKey = this.bgImgKey;
         this.bgImg = img;
@@ -558,8 +663,9 @@ export class SalonScene extends Phaser.Scene {
 
       // плавная смена времени суток / интерьера
       cancelFade();
-      const next = this.add.image(640, 360, key).setDepth(1).setDisplaySize(l.worldW, l.worldH).setAlpha(0);
-      oldImg.setDisplaySize(l.worldW, l.worldH);
+      const next = this.add.image(worldCX, worldCY, key).setDepth(1).setAlpha(0);
+      place(next);
+      place(oldImg);
       this.bgFadeImg = next;
       this.bgFadeKey = key;
       this.tweens.add({
@@ -592,15 +698,281 @@ export class SalonScene extends Phaser.Scene {
 
   private onLayoutChanged(): void {
     const l = viewport.layout;
-    applyCamera(this.cameras.main);
     const prevCompact = this.compact;
     this.compact = l.compact;
     this.uiScale = viewport.uiScale;
     if (prevCompact !== this.compact) this.rebuildTopBar();
-    this.layoutHud();
-    if (this.bgImg) this.bgImg.setDisplaySize(l.worldW, l.worldH).setPosition(640, 360);
-    if (this.bgFadeImg) this.bgFadeImg.setDisplaySize(l.worldW, l.worldH).setPosition(640, 360);
+    // держим текущий масштаб в допустимых пределах и пересобираем мир под новый экран
+    this.camZ = Phaser.Math.Clamp(this.camZ, this.camZMin(), CAM_ZOOM_MAX);
+    this.clampCam();
+    this.applyCameraView();
+    const w = this.camWorldRect();
+    const worldW = w.right - w.left;
+    const worldH = w.bottom - w.top;
+    const worldCX = (w.left + w.right) / 2;
+    const worldCY = (w.top + w.bottom) / 2;
+    if (this.bgImg) this.bgImg.setDisplaySize(worldW, worldH).setPosition(worldCX, worldCY);
+    if (this.bgFadeImg) this.bgFadeImg.setDisplaySize(worldW, worldH).setPosition(worldCX, worldCY);
     void this.refreshBg(this.theme, true);
+  }
+
+  /* ======================================================================
+   *  КАМЕРА САЛОНА: ПАНОРАМА, МАСШТАБ, ОБЗОР ЗА РАСШИРЕНИЕ
+   * ==================================================================== */
+
+  private camTier(): number {
+    return Phaser.Math.Clamp(this.store.data.space, 0, MAX_SPACE);
+  }
+
+  /** Минимальный (он же стартовый) масштаб камеры: чем больше зал, тем шире обзор. */
+  private camZMin(): number {
+    return CAM_WORLD[this.camTier()].zoom;
+  }
+
+  /**
+   * «Мир» салона в мировых единицах: базовый зал + крылья, открытые расширениями,
+   * и не меньше текущей видимой области (плюс небольшой запас для сдвига).
+   */
+  private camWorldRect(): { left: number; top: number; right: number; bottom: number } {
+    const l = viewport.layout;
+    const base = CAM_WORLD[this.camTier()];
+    const viewW = l.worldW / base.zoom;
+    const viewH = l.worldH / base.zoom;
+    let left = Math.min(base.left, l.left);
+    let right = Math.max(base.right, l.right);
+    let top = Math.min(base.top, l.top);
+    let bottom = Math.max(base.bottom, l.bottom);
+    if (right - left < viewW - 0.5) {
+      left = Math.min(left, 640 - viewW / 2);
+      right = Math.max(right, 640 + viewW / 2);
+    }
+    if (bottom - top < viewH + 40) bottom = top + viewH + 40;
+    return { left, top, right, bottom };
+  }
+
+  /** Ограничивает центр камеры «миром» салона так, чтобы за его края не было видно пустоты. */
+  private clampCam(): void {
+    const l = viewport.layout;
+    const w = this.camWorldRect();
+    const vw = l.worldW / this.camZ;
+    const vh = l.worldH / this.camZ;
+    if (w.right - w.left <= vw) this.camCX = (w.left + w.right) / 2;
+    else this.camCX = Phaser.Math.Clamp(this.camCX, w.left + vw / 2, w.right - vw / 2);
+    if (w.bottom - w.top <= vh) this.camCY = (w.top + w.bottom) / 2;
+    else this.camCY = Phaser.Math.Clamp(this.camCY, w.top + vh / 2, w.bottom - vh / 2);
+  }
+
+  /** Мировая точка для координаты экранной раскладки (старые координаты 1280×720). */
+  private hudToWorld(xOld: number, yOld: number): { x: number; y: number } {
+    return { x: this.camCX + (xOld - 640) / this.camZ, y: this.camCY + (yOld - 360) / this.camZ };
+  }
+
+  /** Масштаб камеры в пикселях буфера на одну мировую единицу. */
+  private camPxPerUnit(): number {
+    return viewport.layout.zoom * this.camZ;
+  }
+
+  private syncDecorMask(): void {
+    const g = this.decorMaskG;
+    if (!g) return;
+    const z = this.camZ;
+    g.setPosition(this.camCX - 640 / z, this.camCY - 360 / z);
+    g.setScale(1 / z);
+  }
+
+  private syncClientCardView(): void {
+    this.clientCard.setPosition(this.camCX, this.camCY).setScale(this.clientCardScale / this.camZ);
+  }
+
+  /**
+   * Применяет состояние камеры: масштаб/центр, привязка HUD и экранных окон
+   * (модалки, карточка заказа, тосты) к экрану, координаты мира не трогаются.
+   */
+  private applyCameraView(): void {
+    const l = viewport.layout;
+    const z = this.camZ;
+    const cam = this.cameras.main;
+    cam.setZoom(l.zoom * z);
+    cam.centerOn(this.camCX, this.camCY);
+    // «экранная подложка» для окон и тостов
+    viewport.overlay.cx = this.camCX;
+    viewport.overlay.cy = this.camCY;
+    viewport.overlay.z = z;
+    this.modal.applyView(this.camCX, this.camCY, z);
+    this.syncDecorMask();
+    if (this.clientCard) this.syncClientCardView();
+    this.layoutHud();
+    this.refreshCamButtons();
+  }
+
+  /** Плавно/мгновенно переводит камеру к обзору по умолчанию (весь зал текущего размера). */
+  private resetCameraView(smooth: boolean): void {
+    this.tweenCamera({ z: this.camZMin(), cx: 640, cy: 360 }, smooth ? 360 : 0);
+  }
+
+  /** Анимирует камеру к целевым { z, cx, cy }; dur=0 — сразу. */
+  private tweenCamera(target: { z: number; cx: number; cy: number }, dur: number): void {
+    if (this.camTween) {
+      this.camTween.stop();
+      this.camTween = null;
+    }
+    const zEnd = Phaser.Math.Clamp(target.z, this.camZMin(), CAM_ZOOM_MAX);
+    if (dur <= 0) {
+      this.camZ = zEnd;
+      this.camCX = target.cx;
+      this.camCY = target.cy;
+      this.clampCam();
+      this.applyCameraView();
+      return;
+    }
+    const from = { z: this.camZ, cx: this.camCX, cy: this.camCY };
+    const proxy = { t: 0 };
+    this.camTween = this.tweens.add({
+      targets: proxy,
+      t: 1,
+      duration: dur,
+      ease: 'Cubic.easeOut',
+      onUpdate: () => {
+        const t = proxy.t;
+        this.camZ = Phaser.Math.Linear(from.z, zEnd, t);
+        this.camCX = Phaser.Math.Linear(from.cx, target.cx, t);
+        this.camCY = Phaser.Math.Linear(from.cy, target.cy, t);
+        this.clampCam();
+        this.applyCameraView();
+      },
+      onComplete: () => {
+        this.camTween = null;
+        this.camZ = zEnd;
+        this.camCX = target.cx;
+        this.camCY = target.cy;
+        this.clampCam();
+        this.applyCameraView();
+      },
+    });
+  }
+
+  /** Масштабирует камеру к z, сохраняя под курсором ту же точку салона (fx/fy — доля экрана от центра). */
+  private zoomCamAt(fx: number, fy: number, zTarget: number): void {
+    const l = viewport.layout;
+    const zOld = this.camZ;
+    const zNew = Phaser.Math.Clamp(zTarget, this.camZMin(), CAM_ZOOM_MAX);
+    if (Math.abs(zNew - zOld) < 0.0005) return;
+    if (this.camTween) {
+      this.camTween.stop();
+      this.camTween = null;
+    }
+    const px = this.camCX + fx * (l.worldW / zOld);
+    const py = this.camCY + fy * (l.worldH / zOld);
+    this.camZ = zNew;
+    this.camCX = px - fx * (l.worldW / zNew);
+    this.camCY = py - fy * (l.worldH / zNew);
+    this.clampCam();
+    this.applyCameraView();
+  }
+
+  /** Масштаб камеры кнопками (+/−) вокруг центра экрана. */
+  private cameraZoomStep(factor: number): void {
+    this.tweenCamera({ z: this.camZ * factor, cx: this.camCX, cy: this.camCY }, 180);
+  }
+
+  /** Расширение зала куплено: мир вырос, обзор шире — плавно отъезжаем к новому виду. */
+  private onSpaceExpanded(): void {
+    this.tweenCamera({ z: this.camZMin(), cx: 640, cy: 360 }, 420);
+    void this.refreshBg(this.theme, true);
+  }
+
+  /** Кнопки камеры справа: приблизить, отдалить, вернуть общий вид. */
+  private buildCameraControls(): void {
+    const c = this.add.container(0, 0).setDepth(1002);
+    const mk = (dy: number, kind: 'in' | 'out' | 'fit'): Phaser.GameObjects.Container => {
+      const b = this.add.container(0, dy);
+      const g = this.add.graphics();
+      drawPanel(g, -20, -20, 40, 40, {
+        radius: 20,
+        fill: 0xfff9f2,
+        fillAlpha: 0.94,
+        border: 0xefc8b6,
+        strokeWidth: 2.5,
+        shadow: true,
+        shadowAlpha: 0.16,
+        highlight: false,
+      });
+      b.add(g);
+      if (kind === 'fit') {
+        b.add(this.add.image(0, 0, 'icon_fullscreen').setDisplaySize(22, 22).setTint(0x8a5a6a));
+      } else {
+        const l = this.add.graphics();
+        l.lineStyle(4, 0x8a5a6a, 1);
+        l.lineBetween(-9, 0, 9, 0);
+        if (kind === 'in') l.lineBetween(0, -9, 0, 9);
+        b.add(l);
+      }
+      b.setSize(40, 40);
+      b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 40, 40), Phaser.Geom.Rectangle.Contains);
+      b.input!.cursor = 'pointer';
+      b.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+        ev.stopPropagation();
+      });
+      b.on('pointerup', () => {
+        if (this.modal.isOpen) return;
+        audio.play('click');
+        if (kind === 'in') this.cameraZoomStep(1.3);
+        else if (kind === 'out') this.cameraZoomStep(1 / 1.3);
+        else this.resetCameraView(true);
+      });
+      c.add(b);
+      return b;
+    };
+    this.camBtnIn = mk(-46, 'in');
+    this.camBtnOut = mk(0, 'out');
+    mk(46, 'fit');
+    this.camCtl = c;
+  }
+
+  private refreshCamButtons(): void {
+    const atMax = this.camZ >= CAM_ZOOM_MAX - 0.005;
+    const atMin = this.camZ <= this.camZMin() + 0.005;
+    this.camBtnIn?.setAlpha(atMax ? 0.4 : 1);
+    this.camBtnOut?.setAlpha(atMin ? 0.4 : 1);
+  }
+
+  /** Обработка жестов камеры каждый кадр: щипок двумя пальцами. */
+  private updateCameraGestures(): void {
+    const p1 = this.input.pointer1;
+    const p2 = this.input.pointer2;
+    const two = !!p1 && !!p2 && p1.isDown && p2.isDown;
+    if (!two || this.modal.isOpen) {
+      this.camPinch = null;
+      return;
+    }
+    const l = viewport.layout;
+    const mx = (p1.x + p2.x) / 2;
+    const my = (p1.y + p2.y) / 2;
+    const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+    if (this.camPinch && dist > 8) {
+      const dx = mx - this.camPinch.mx;
+      const dy = my - this.camPinch.my;
+      const zOld = this.camZ;
+      const zNew = Phaser.Math.Clamp(this.camZ * (dist / this.camPinch.dist), this.camZMin(), CAM_ZOOM_MAX);
+      const fx = Phaser.Math.Clamp(mx / l.canvasW, 0, 1) - 0.5;
+      const fy = Phaser.Math.Clamp(my / l.canvasH, 0, 1) - 0.5;
+      if (this.camTween) {
+        this.camTween.stop();
+        this.camTween = null;
+      }
+      // точка салона под серединой жеста едет за пальцами, масштаб — вокруг неё
+      const px = this.camCX + fx * (l.worldW / zOld) + dx / (l.zoom * zOld);
+      const py = this.camCY + fy * (l.worldH / zOld) + dy / (l.zoom * zOld);
+      this.camZ = zNew;
+      this.camCX = px - fx * (l.worldW / zNew);
+      this.camCY = py - fy * (l.worldH / zNew);
+      this.clampCam();
+      this.applyCameraView();
+    }
+    this.camPinch = { dist, mx, my };
+    // двухпальцевый жест отменяет одиночное перетаскивание и не даёт «работать» инструменту
+    this.pan = null;
+    this.camDragging = true;
   }
 
   private refreshStaff(): void {
@@ -707,12 +1079,21 @@ export class SalonScene extends Phaser.Scene {
 
   private bindInput(): void {
     // мгновенная реакция на нажатие (важно для быстрых тапов по лапкам и на телефоне)
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onPointerDown(p));
-    this.input.on('pointerup', () => {
-      this.petHold = false;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      this.onPointerDown(p);
+      this.onScenePointerDown(p);
     });
-    this.input.on('pointerupoutside', () => {
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onScenePointerMove(p));
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       this.petHold = false;
+      this.onScenePointerUp(p);
+    });
+    this.input.on('pointerupoutside', (p: Phaser.Input.Pointer) => {
+      this.petHold = false;
+      this.onScenePointerUp(p);
+    });
+    this.input.on('wheel', (p: Phaser.Input.Pointer, _over: Phaser.GameObjects.GameObject[], _dx: number, dy: number) => {
+      this.onSceneWheel(p, dy);
     });
     this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
@@ -730,11 +1111,168 @@ export class SalonScene extends Phaser.Scene {
         if (this.modal.isOpen) this.modal.primaryAction?.();
         else if (this.clientCardOpen) this.onIntroStart();
         else if (this.current?.stage === 'intro') this.openClientCard();
+      } else if (!this.modal.isOpen && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+        // стрелки — сдвиг камеры по салону
+        const step = 70 / this.camZ;
+        if (ev.key === 'ArrowLeft') this.camCX -= step;
+        else if (ev.key === 'ArrowRight') this.camCX += step;
+        else if (ev.key === 'ArrowUp') this.camCY -= step;
+        else this.camCY += step;
+        if (this.camTween) {
+          this.camTween.stop();
+          this.camTween = null;
+        }
+        this.clampCam();
+        this.applyCameraView();
+      } else if (!this.modal.isOpen && (ev.key === '+' || ev.key === '=' || ev.key === '-')) {
+        // «+»/«−» — масштаб камеры вокруг центра экрана
+        this.cameraZoomStep(ev.key === '-' ? 1 / 1.3 : 1.3);
+      } else if (!this.modal.isOpen && (ev.key === 'Home' || ev.key === '0')) {
+        this.resetCameraView(true);
       }
     });
     // сворачивание вкладки / потеря фокуса — авто-пауза (требование площадок)
     this.events.on('app-hidden', () => this.autoPause());
     this.events.on('app-blur', () => this.autoPause());
+  }
+
+  /** Точка экрана (в координатах раскладки 1280×720) лежит на неподвижном HUD? */
+  private isOverHud(sxOld: number, syOld: number): boolean {
+    const l = viewport.layout;
+    const s = this.uiScale;
+    // верхняя панель
+    if (syOld <= l.top + (this.compact ? 76 : 68) + 8) return true;
+    // карточка клиента слева (с язычком) или сам язычок, когда карточка свёрнута
+    const cy = this.clipboardY();
+    if (!this.clipboardCollapsed) {
+      if (sxOld >= l.left - 4 && sxOld <= l.left + (CLIP_W + 40) * s && Math.abs(syOld - cy) <= (CLIP_H / 2) * s + 8) return true;
+    } else if (sxOld <= l.left + 52 * s && Math.abs(syOld - cy) <= 54 * s) {
+      return true;
+    }
+    // полоса подсказки внизу
+    if (Math.abs(sxOld - 640) <= 316 * s && syOld >= l.bottom - 8 - 70 * s) return true;
+    // кнопки «свободной минутки»
+    if (this.idleActive && Math.abs(sxOld - 640) <= 286 * s && Math.abs(syOld - (l.bottom - 8 - 100 * s)) <= 32 * s) return true;
+    // кнопки камеры справа
+    if (Math.abs(sxOld - (l.right - 28 * s)) <= 26 * s && Math.abs(syOld - (l.top + 300)) <= 74 * s) return true;
+    return false;
+  }
+
+  /**
+   * Начало жеста: запоминаем возможное перетаскивание камеры. Панорамирование разрешено
+   * только по «пустой» сцене — не по HUD/окнам и не в рабочей зоне инструмента.
+   */
+  private onScenePointerDown(p: Phaser.Input.Pointer): void {
+    if (this.modal.isOpen || this.pan) return;
+    p.updateWorldPoint(this.cameras.main);
+    const wx = p.worldX;
+    const wy = p.worldY;
+    // экранные координаты раскладки: HUD и окна приклеены к экрану и не панорамируются
+    const sxOld = (wx - this.camCX) * this.camZ + 640;
+    const syOld = (wy - this.camCY) * this.camZ + 360;
+    if (this.isOverHud(sxOld, syOld)) return;
+    const c = this.current;
+    const stage = c?.stage;
+    const isWork = !!c && isWorkStage(stage) && !(stage === 'dry' && c.dryMethod === 'cabinet');
+    if (isWork && WORK_RECT.contains(wx, wy)) return;
+    if (stage === 'nails' && c && !this.transitioning && !c.panicked) {
+      for (let i = 0; i < 4; i++) {
+        if (c.nails[i]) continue;
+        const off = PAW_OFFSETS[i];
+        if (Phaser.Math.Distance.Between(wx, wy, STAGE_X + off.x, TABLE_FEET_Y + off.y) <= PAW_RADIUS) return;
+      }
+    }
+    this.pan = { id: p.id, sx: p.x, sy: p.y, lx: p.x, ly: p.y, active: false };
+  }
+
+  private onScenePointerMove(p: Phaser.Input.Pointer): void {
+    // перетаскивание внутри превью обстановки
+    if (this.decorDrag && p.id === this.decorDrag.id && p.isDown) {
+      if (this.modal.name !== 'decor' || this.decorTab !== 'place' || !this.decorPvRoot) {
+        this.decorDrag = null;
+      } else {
+        const px = this.camPxPerUnit();
+        const dx = (p.x - this.decorDrag.lx) / px;
+        const dy = (p.y - this.decorDrag.ly) / px;
+        this.decorDrag.lx = p.x;
+        this.decorDrag.ly = p.y;
+        this.decorDrag.moved += Math.hypot(dx, dy);
+        const v = this.decorView;
+        const sc = PV_FIT * v.zoom;
+        v.cx -= dx / sc;
+        v.cy -= dy / sc;
+        this.clampDecorView();
+        this.applyDecorView();
+      }
+    }
+    // панорамирование камеры салона
+    const pan = this.pan;
+    if (!pan || pan.id !== p.id || !p.isDown) return;
+    if (!pan.active) {
+      const dpr = viewport.layout.dpr;
+      if (Math.hypot(p.x - pan.sx, p.y - pan.sy) < 7 * dpr) return;
+      pan.active = true;
+      pan.lx = p.x;
+      pan.ly = p.y;
+    }
+    const px = this.camPxPerUnit();
+    const dx = (p.x - pan.lx) / px;
+    const dy = (p.y - pan.ly) / px;
+    pan.lx = p.x;
+    pan.ly = p.y;
+    if (dx === 0 && dy === 0) return;
+    if (this.camTween) {
+      this.camTween.stop();
+      this.camTween = null;
+    }
+    this.camDragging = true;
+    this.camCX -= dx;
+    this.camCY -= dy;
+    this.clampCam();
+    this.applyCameraView();
+  }
+
+  private onScenePointerUp(p: Phaser.Input.Pointer): void {
+    if (this.decorDrag && p.id === this.decorDrag.id) {
+      const moved = this.decorDrag.moved;
+      this.decorDrag = null;
+      if (moved < 6 && this.modal.name === 'decor' && this.decorTab === 'place' && this.decorSelected) {
+        // клик по пустому месту превью снимает выбор места
+        this.decorSelected = null;
+        this.buildDecorTab();
+      }
+    }
+    if (this.pan && p.id === this.pan.id) {
+      this.pan = null;
+      this.camDragging = false;
+    }
+    // отпустили палец после щипка — снимаем блокировку инструмента и щипок
+    const p1 = this.input.pointer1;
+    const p2 = this.input.pointer2;
+    if (!(p1?.isDown && p2?.isDown)) {
+      this.camPinch = null;
+      this.camDragging = false;
+    }
+  }
+
+  private onSceneWheel(p: Phaser.Input.Pointer, dy: number): void {
+    if (dy === 0) return;
+    if (this.modal.isOpen) {
+      // колесо над превью обстановки — масштаб превью
+      if (this.modal.name === 'decor' && this.decorTab === 'place' && this.decorPvRoot) {
+        const pt = this.pointerInModal(p);
+        if (pt && this.inPreview(pt.x, pt.y)) {
+          const f = Math.exp(-dy * 0.0016);
+          this.decorZoomAt(pt.x, pt.y, this.decorView.zoom * f);
+        }
+      }
+      return;
+    }
+    const l = viewport.layout;
+    const fx = Phaser.Math.Clamp(p.x / l.canvasW, 0, 1) - 0.5;
+    const fy = Phaser.Math.Clamp(p.y / l.canvasH, 0, 1) - 0.5;
+    const f = Math.exp(-dy * 0.0016);
+    this.zoomCamAt(fx, fy, this.camZ * f);
   }
 
   /** Нажатие по экрану: на этапе коготков проверяем попадание в лапку. */
@@ -946,10 +1484,19 @@ export class SalonScene extends Phaser.Scene {
     }
   }
 
-  /** Позиционирует якорные HUD-контейнеры под текущую видимую область. */
+  /**
+   * Позиционирует якорные HUD-контейнеры под текущую видимую область экрана.
+   * Координаты считаются в привычной раскладке 1280×720 (как раньше), а затем
+   * переносятся в мир с компенсацией панорамы/масштаба камеры — HUD всегда приклеен к экрану.
+   */
   private layoutHud(): void {
     const l = viewport.layout;
     const s = this.uiScale;
+    const z = this.camZ;
+    const ox = this.camCX - 640 / z;
+    const oy = this.camCY - 360 / z;
+    const hx = (xOld: number): number => ox + xOld / z;
+    const hy = (yOld: number): number => oy + yOld / z;
     const topH = this.compact ? 76 : 68;
     const g = this.topBg;
     g.clear();
@@ -959,26 +1506,27 @@ export class SalonScene extends Phaser.Scene {
     g.fillRect(l.left - 24, l.top + topH, l.worldW + 48, 7);
     g.lineStyle(3, 0xf3d3c3, 1);
     g.lineBetween(l.left - 24, l.top + topH, l.right + 24, l.top + topH);
+    g.setPosition(ox, oy).setScale(1 / z);
 
     const cy = l.top + (this.compact ? 38 : 34);
-    this.topLeftBox.setPosition(l.left + 10, cy);
+    this.topLeftBox.setPosition(hx(l.left + 10), hy(cy)).setScale(1 / z);
     // на десктопе часы чуть левее центра, чтобы справа поместились все кнопки без наложений
-    this.topCenterBox.setPosition(this.compact ? 640 : 602, cy);
-    this.topRightBox.setPosition(l.right - 8, cy);
+    this.topCenterBox.setPosition(hx(this.compact ? 640 : 602), hy(cy)).setScale(1 / z);
+    this.topRightBox.setPosition(hx(l.right - 8), hy(cy)).setScale(1 / z);
 
     // на телефоне приподнимаем карточку клиента, чтобы она не пересекалась с подсказкой
-    const clipLift = this.compact ? 108 : 0;
-    this.clipRoot.setPosition(this.clipboardExpandedX(), this.clipboardY());
-    this.clipRoot.setScale(s);
+    this.clipRoot.setPosition(hx(this.clipboardExpandedX()), hy(this.clipboardY()));
+    this.clipRoot.setScale(s / z);
     // язычок карточки клиента: прижат к её правому краю, а в свёрнутом виде — к левому краю экрана
     if (this.clipTab) {
-      this.clipTab.setPosition(this.clipboardCollapsed ? l.left + 20 : this.clipboardExpandedX() + (CLIP_W / 2) * s + 16, this.clipboardY());
+      const tabXOld = this.clipboardCollapsed ? l.left + 20 : this.clipboardExpandedX() + (CLIP_W / 2) * s + 16;
+      this.clipTab.setPosition(hx(tabXOld), hy(this.clipboardY())).setScale(1 / z);
     }
-    this.promptRoot.setPosition(640, l.bottom - 8);
-    this.promptRoot.setScale(s);
+    this.promptRoot.setPosition(hx(640), hy(l.bottom - 8)).setScale(s / z);
     // кнопки «свободной минутки» — над полосой подсказки
-    this.idleRoot?.setPosition(640, l.bottom - 8 - 100 * s);
-    this.idleRoot?.setScale(s);
+    this.idleRoot?.setPosition(hx(640), hy(l.bottom - 8 - 100 * s)).setScale(s / z);
+    // кнопки камеры: правая кромка экрана, чуть ниже верхней панели
+    this.camCtl?.setPosition(hx(l.right - 28 * s), hy(l.top + 300)).setScale(s / z);
   }
 
   private refreshTopBar(): void {
@@ -1170,10 +1718,10 @@ export class SalonScene extends Phaser.Scene {
       this.toggleClipboard();
     });
     tab.on('pointerover', () => {
-      this.tweens.add({ targets: tab, scale: 1.08, duration: 110 });
+      this.tweens.add({ targets: tab, scale: 1.08 / this.camZ, duration: 110 });
     });
     tab.on('pointerout', () => {
-      this.tweens.add({ targets: tab, scale: 1, duration: 110 });
+      this.tweens.add({ targets: tab, scale: 1 / this.camZ, duration: 110 });
     });
     this.clipTab = tab;
     this.refreshClipTab();
@@ -1211,8 +1759,9 @@ export class SalonScene extends Phaser.Scene {
     audio.play('click');
     this.tweens.killTweensOf(this.clipRoot);
     this.tweens.killTweensOf(this.clipTab);
-    this.tweens.add({ targets: this.clipRoot, x: this.clipboardCollapsedX(), duration: 230, ease: 'Cubic.easeIn' });
-    this.tweens.add({ targets: this.clipTab, x: viewport.layout.left + 20, scale: 1, duration: 230, ease: 'Cubic.easeOut' });
+    const leftTarget = this.hudToWorld(viewport.layout.left + 20, this.clipboardY());
+    this.tweens.add({ targets: this.clipRoot, x: this.hudToWorld(this.clipboardCollapsedX(), this.clipboardY()).x, duration: 230, ease: 'Cubic.easeIn' });
+    this.tweens.add({ targets: this.clipTab, x: leftTarget.x, scale: 1 / this.camZ, duration: 230, ease: 'Cubic.easeOut' });
     this.refreshClipTab();
     if (this.current) this.setPromptFor(this.current);
   }
@@ -1224,8 +1773,10 @@ export class SalonScene extends Phaser.Scene {
     audio.play('click');
     this.tweens.killTweensOf(this.clipRoot);
     this.tweens.killTweensOf(this.clipTab);
-    this.tweens.add({ targets: this.clipRoot, x: this.clipboardExpandedX(), duration: 250, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: this.clipTab, x: this.clipboardExpandedX() + (CLIP_W / 2) * this.uiScale + 16, scale: 1, duration: 230, ease: 'Cubic.easeOut' });
+    const xOld = this.clipboardExpandedX();
+    const tabXOld = xOld + (CLIP_W / 2) * this.uiScale + 16;
+    this.tweens.add({ targets: this.clipRoot, x: this.hudToWorld(xOld, this.clipboardY()).x, duration: 250, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: this.clipTab, x: this.hudToWorld(tabXOld, this.clipboardY()).x, scale: 1 / this.camZ, duration: 230, ease: 'Cubic.easeOut' });
     this.refreshClipTab();
     if (this.current) this.setPromptFor(this.current);
   }
@@ -1235,9 +1786,13 @@ export class SalonScene extends Phaser.Scene {
     this.clipboardCollapsed = false;
     this.tweens.killTweensOf(this.clipRoot);
     this.tweens.killTweensOf(this.clipTab);
-    this.clipRoot.setPosition(this.clipboardExpandedX(), this.clipboardY());
-    this.clipTab.setPosition(this.clipboardExpandedX() + (CLIP_W / 2) * this.uiScale + 16, this.clipboardY());
-    this.clipTab.setVisible(showTab).setScale(1);
+    const xOld = this.clipboardExpandedX();
+    const tabXOld = xOld + (CLIP_W / 2) * this.uiScale + 16;
+    const p = this.hudToWorld(xOld, this.clipboardY());
+    const tp = this.hudToWorld(tabXOld, this.clipboardY());
+    this.clipRoot.setPosition(p.x, p.y);
+    this.clipTab.setPosition(tp.x, tp.y);
+    this.clipTab.setVisible(showTab).setScale(1 / this.camZ);
     this.refreshClipTab();
   }
 
@@ -1510,7 +2065,7 @@ export class SalonScene extends Phaser.Scene {
       } else {
         // если игрок просто зажал кнопку и не двигает — мягко подсказываем, что инструмент нужно водить
         const p = this.input.activePointer;
-        const holding = p.isDown && WORK_RECT.contains(p.worldX, p.worldY) && !this.petHold && !c.panicked;
+        const holding = p.isDown && WORK_RECT.contains(p.worldX, p.worldY) && !this.petHold && !c.panicked && !this.camDragging;
         const hint = holding && !this.workingNow ? 'Двигай инструментом!' : info.prompt(c.def);
         this.setPrompt(hint, this.stepProgress(c), info.icon, info.color);
       }
@@ -1672,8 +2227,25 @@ export class SalonScene extends Phaser.Scene {
     // (если карточка уже свёрнута, язычок стоит у левого края экрана и окном не перекрывается)
     if (!this.clipboardCollapsed) this.clipTab?.setVisible(false);
     this.tweens.killTweensOf(this.clientCard);
-    this.clientCard.setPosition(640, 360).setVisible(true).setScale(0.86).setAlpha(0);
-    this.tweens.add({ targets: this.clientCard, scale: 1, alpha: 1, duration: 240, ease: 'Back.easeOut' });
+    this.clientCardScale = 0.86;
+    this.clientCard.setVisible(true).setAlpha(0);
+    this.syncClientCardView();
+    const proxy = { s: 0.86 };
+    this.tweens.add({
+      targets: proxy,
+      s: 1,
+      duration: 240,
+      ease: 'Back.easeOut',
+      onUpdate: () => {
+        this.clientCardScale = proxy.s;
+        this.syncClientCardView();
+      },
+      onComplete: () => {
+        this.clientCardScale = 1;
+        this.syncClientCardView();
+      },
+    });
+    this.tweens.add({ targets: this.clientCard, alpha: 1, duration: 240, ease: 'Back.easeOut' });
     audio.play('open');
     this.setPromptFor(c);
   }
@@ -1685,10 +2257,27 @@ export class SalonScene extends Phaser.Scene {
     if (!this.clipboardCollapsed) this.clipTab?.setVisible(true);
     audio.play('close');
     this.tweens.killTweensOf(this.clientCard);
-    this.clientCard.setVisible(true).setAlpha(1).setScale(1).setPosition(640, 360);
+    this.clientCard.setVisible(true).setAlpha(1);
+    this.clientCardScale = 1;
+    this.syncClientCardView();
+    const proxy = { s: 1 };
+    this.tweens.add({
+      targets: proxy,
+      s: 0.9,
+      duration: 130,
+      ease: 'Quad.easeIn',
+      onUpdate: () => {
+        this.clientCardScale = proxy.s;
+        this.syncClientCardView();
+      },
+      onComplete: () => {
+        this.clientCardScale = 1;
+        this.syncClientCardView();
+        if (!this.clientCardOpen) this.clientCard.setVisible(false);
+      },
+    });
     this.tweens.add({
       targets: this.clientCard,
-      scale: 0.9,
       alpha: 0,
       duration: 130,
       ease: 'Quad.easeIn',
@@ -1703,7 +2292,9 @@ export class SalonScene extends Phaser.Scene {
     this.clientCardOpen = false;
     this.clipTab?.setVisible(true);
     this.tweens.killTweensOf(this.clientCard);
-    this.clientCard.setVisible(false).setAlpha(1).setScale(1).setPosition(640, 360);
+    this.clientCardScale = 1;
+    this.clientCard.setVisible(false).setAlpha(1);
+    this.syncClientCardView();
   }
 
   /* ======================================================================
@@ -1715,6 +2306,9 @@ export class SalonScene extends Phaser.Scene {
     // но не замедляет игру на слабых устройствах (10+ fps)
     const rawDt = Math.min(delta / 1000, 0.1);
     const dt = rawDt * this.timeScale;
+    // жесты камеры и превью обстановки работают и при открытом окне (окно ставит игру на паузу)
+    this.updateCameraGestures();
+    this.updateDecorGestures();
     this.pet.update(dt);
     this.updateTool(rawDt);
     this.updateBubble(time);
@@ -1791,7 +2385,7 @@ export class SalonScene extends Phaser.Scene {
     this.drawCalm(c.calm);
     this.updateHints(c, time);
     const pulse = c.stage === 'intro' && !this.clientCardOpen && !this.clipboardCollapsed ? 1 + Math.sin(time / 190) * 0.022 : 1;
-    this.clipRoot.setScale(this.uiScale * pulse);
+    this.clipRoot.setScale((this.uiScale / this.camZ) * pulse);
   }
 
   private updateWorkStage(c: ClientRuntime, dt: number): void {
@@ -1804,7 +2398,7 @@ export class SalonScene extends Phaser.Scene {
     this.lastPtrX = wx;
     this.lastPtrY = wy;
     const inZone = WORK_RECT.contains(wx, wy);
-    const down = p.isDown && inZone && !this.petHold && !c.panicked && !this.modal.isOpen;
+    const down = p.isDown && inZone && !this.petHold && !c.panicked && !this.modal.isOpen && !this.camDragging;
     // Процедура идёт, только пока инструментом реально водят: «зажать и держать» не работает.
     // Скользящее окно накапливает пройденный путь и затухает, если палец/мышь замерли.
     this.workingNow = false;
@@ -2407,7 +3001,7 @@ export class SalonScene extends Phaser.Scene {
       this.input.setDefaultCursor('none');
       this.cursorHidden = true;
     }
-    const working = p.isDown && WORK_RECT.contains(wx, wy) && !this.petHold;
+    const working = p.isDown && WORK_RECT.contains(wx, wy) && !this.petHold && !this.camDragging;
     // лёгкий наклон по направлению движения (вокруг точки касания)
     let angle = Phaser.Math.Clamp(vx * 0.9, -10, 10);
     if (working) angle += Math.sin(this.time.now / 34) * 4;
@@ -2442,19 +3036,25 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private updateHints(c: ClientRuntime, time: number): void {
+    const z = this.camZ;
     if (c.stage === 'intro') {
       // окно заказа закрыто — подсказываем нажать на карточку клиента слева (или на язычок, если она свёрнута)
       if (this.clipboardCollapsed) {
         const l = viewport.layout;
+        const p = this.hudToWorld(l.left + 58 + Math.sin(time / 210) * 7, this.clipboardY() + 48);
         this.hintHand.setVisible(true);
-        this.hintHand.setTexture('hand_hint').setDisplaySize(72, 72);
-        this.hintHand.setPosition(l.left + 58 + Math.sin(time / 210) * 7, this.clipboardY() + 48);
+        this.hintHand.setTexture('hand_hint').setDisplaySize(72 / z, 72 / z);
+        this.hintHand.setPosition(p.x, p.y);
         this.hintHand.setFlipX(false);
       } else if (!this.clientCardOpen) {
         const l = viewport.layout;
+        const p = this.hudToWorld(
+          l.left + 16 + 314 * this.uiScale + 42 + Math.sin(time / 210) * 8,
+          l.bottom - 10 - 150 * this.uiScale + 10,
+        );
         this.hintHand.setVisible(true);
-        this.hintHand.setTexture('hand_hint').setDisplaySize(80, 80);
-        this.hintHand.setPosition(l.left + 16 + 314 * this.uiScale + 42 + Math.sin(time / 210) * 8, l.bottom - 10 - 150 * this.uiScale + 10);
+        this.hintHand.setTexture('hand_hint').setDisplaySize(80 / z, 80 / z);
+        this.hintHand.setPosition(p.x, p.y);
         this.hintHand.setFlipX(false);
       } else {
         this.hintHand.setVisible(false);
@@ -2466,12 +3066,12 @@ export class SalonScene extends Phaser.Scene {
     const calmHint = !workHint && !c.panicked && c.calm < 52 && c.petCount === 0 && (c.stage === 'cut' || c.stage === 'wash' || c.stage === 'towel' || c.stage === 'dry');
     if (workHint) {
       this.hintHand.setVisible(true);
-      this.hintHand.setTexture('hand_hint').setDisplaySize(86, 86);
+      this.hintHand.setTexture('hand_hint').setDisplaySize(86 / z, 86 / z);
       this.hintHand.setPosition(760 + Math.sin(time / 240) * 12, 458 + Math.cos(time / 290) * 7);
       this.hintHand.setFlipX(false);
     } else if (calmHint) {
       this.hintHand.setVisible(true);
-      this.hintHand.setTexture('hand_hint').setDisplaySize(80, 80);
+      this.hintHand.setTexture('hand_hint').setDisplaySize(80 / z, 80 / z);
       this.hintHand.setPosition(CALM_X + 92 + Math.sin(time / 210) * 9, CALM_Y + 12);
       this.hintHand.setFlipX(true);
     } else {
@@ -2660,7 +3260,7 @@ export class SalonScene extends Phaser.Scene {
     this.idleLeft = IDLE_SEC;
     this.idleClockFrom = this.clock;
     this.idleClockTo = Math.max(this.clock, slot.minute - 4);
-    this.idleRoot.setVisible(true).setScale(this.uiScale);
+    this.idleRoot.setVisible(true).setScale(this.uiScale / this.camZ);
     this.idleRoot.setAlpha(0);
     this.tweens.add({ targets: this.idleRoot, alpha: 1, duration: 240 });
     this.refreshHudBadges();
@@ -2747,7 +3347,8 @@ export class SalonScene extends Phaser.Scene {
     // индивидуальный маршрут ухода для этого визита
     const route = routineFor(def, this.store.data.day, this.slotIndex - 1, routineIndex(def.id));
 
-    // готовим питомца у входа
+    // готовим питомца у входа; камера возвращается к обзору всего зала
+    this.resetCameraView(true);
     this.hideClientCardNow();
     this.hideStations();
     this.hidePawTargets();
@@ -2814,6 +3415,8 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private beginClient(c: ClientRuntime): void {
+    // перед началом ухода возвращаем камеру к обзору зала (если игрок разглядывал салон)
+    this.resetCameraView(true);
     this.pet.setFur('shaggy', false);
     this.pet.setOverlays({ dirt: 1, wet: 0, foam: 0 }, false);
     c.routeIdx = 0;
@@ -4363,6 +4966,7 @@ export class SalonScene extends Phaser.Scene {
     this.decorTab = tab;
     this.decorMsg = '';
     this.decorSelected = null;
+    this.decorView = { zoom: 1, cx: 640, cy: 360 };
     const w = 1120;
     const h = 700;
     this.decorTabBtns = [];
@@ -4370,15 +4974,40 @@ export class SalonScene extends Phaser.Scene {
       name: 'decor',
       w,
       h,
-      // окно обустройства не закрывается случайным касанием: только крестик или Esc
       dismissible: false,
       onClose: () => {
         this.decorContent = null;
         this.decorNote = null;
         this.decorTabBtns = [];
         this.decorSelected = null;
+        this.decorPvRoot = null;
+        this.decorPvMarkers = [];
+        this.decorZoomText = null;
+        this.decorBtnIn = null;
+        this.decorBtnOut = null;
+        this.decorDrag = null;
+        this.decorPinch = null;
+        if (this.decorViewTween) {
+          this.decorViewTween.stop();
+          this.decorViewTween = null;
+        }
+        // панель ещё доигрывает анимацию закрытия: маску и текстуру фона снимаем только
+        // после её уничтожения (afterClose), иначе кадр закрытия рисует уже удалённую текстуру
+        const mask = this.decorMaskG;
+        const bgKey = this.decorPvBgKey;
+        this.decorMaskG = null;
+        this.decorPvBgKey = '';
+        this.decorPendingCleanup = () => {
+          if (mask) mask.destroy();
+          if (bgKey && this.textures.exists(bgKey)) this.textures.remove(bgKey);
+        };
         this.refreshTopBar();
         this.refreshHudBadges();
+      },
+      afterClose: () => {
+        const f = this.decorPendingCleanup;
+        this.decorPendingCleanup = null;
+        f?.();
       },
       build: (content) => {
         addModalHeader(content, this, w, h, 'Обустройство салона', 'Покупайте мебель, расставляйте её по местам и расширяйте зал');
@@ -4403,6 +5032,9 @@ export class SalonScene extends Phaser.Scene {
               if (this.decorTab === id) return;
               this.decorTab = id;
               this.decorMsg = '';
+              // при возврате в «Обстановку» показываем весь зал целиком
+              if (id === 'place') this.decorView = { zoom: 1, cx: 640, cy: 360 };
+              else this.decorSelected = null;
               audio.play('click');
               this.refreshDecorTabs();
               this.buildDecorTab();
@@ -4430,6 +5062,19 @@ export class SalonScene extends Phaser.Scene {
     const c = this.decorContent;
     if (!c) return;
     c.removeAll(true);
+    this.decorPvRoot = null;
+    this.decorPvMarkers = [];
+    this.decorZoomText = null;
+    this.decorBtnIn = null;
+    this.decorBtnOut = null;
+    this.decorDrag = null;
+    // старое содержимое вкладки (вместе с маскированным контейнером) уже уничтожено removeAll
+    this.disposeDecorMask(0);
+    this.decorPinch = null;
+    if (this.decorViewTween) {
+      this.decorViewTween.stop();
+      this.decorViewTween = null;
+    }
     if (this.decorNote) this.decorNote.setText(this.decorMsg);
     this.decorMsg = '';
     if (this.decorTab === 'place') this.buildDecorPlaceTab(c);
@@ -4437,77 +5082,398 @@ export class SalonScene extends Phaser.Scene {
     else this.buildDecorSpaceTab(c);
   }
 
-  private toPreview(x: number, y: number): { x: number; y: number } {
-    return { x: PREV_X0 + x * PREV_SCALE, y: PREV_Y0 + y * PREV_SCALE };
+  /* ------------------------- Вьюпорт «Обстановки»: панорама и масштаб ------------------------- */
+
+  /** Уничтожает графику маски превью; с задержкой — чтобы не оборвать закрывающуюся панель. */
+  private disposeDecorMask(delayMs = 0): void {
+    const m = this.decorMaskG;
+    this.decorMaskG = null;
+    if (!m) return;
+    if (delayMs > 0) this.time.delayedCall(delayMs, () => m.destroy());
+    else m.destroy();
   }
 
-  /** Вкладка «Обстановка»: мини-превью зала с местами для мебели и выбор предмета. */
+  /**
+   * Убирает текстуру фона превью (общий кэш ключа фона). С задержкой — когда закрывающаяся
+   * панель ещё доигрывает анимацию и картинка фона всё ещё участвует в отрисовке.
+   */
+  private dropDecorPvBg(delayMs = 0): void {
+    const k = this.decorPvBgKey;
+    this.decorPvBgKey = '';
+    if (!k) return;
+    const remove = (): void => {
+      if (this.textures.exists(k)) this.textures.remove(k);
+    };
+    if (delayMs > 0) this.time.delayedCall(delayMs, remove);
+    else remove();
+  }
+
+  /** Точка указателя в координатах окна «Обустройство» (центр окна — 0,0) с учётом камеры салона. */
+  private pointerInModal(p: Phaser.Input.Pointer): { x: number; y: number } | null {
+    if (!this.modal.isOpen) return null;
+    p.updateWorldPoint(this.cameras.main);
+    return { x: (p.worldX - this.camCX) * this.camZ, y: (p.worldY - this.camCY) * this.camZ };
+  }
+
+  private inPreview(lx: number, ly: number): boolean {
+    return lx >= PV_X0 && lx <= PV_X0 + PV_W && ly >= PV_Y0 && ly <= PV_Y0 + PV_H;
+  }
+
+  /**
+   * Минимальный масштаб превью: 1 — весь базовый зал; после расширения можно отдалиться,
+   * чтобы охватить взглядом расширенный салон (но без пустых полей за краями мира).
+   */
+  private pvZoomMin(): number {
+    const w = this.camWorldRect();
+    return Math.min(PV_ZOOM_MIN, Math.max(1280 / (w.right - w.left), 720 / (w.bottom - w.top)));
+  }
+
+  /** Обзор всего доступного салона во вьюпорте «Обстановки». */
+  private fitDecorView(smooth: boolean): void {
+    const w = this.camWorldRect();
+    // по центру расширенного салона; по вертикали — базовый зал (clampDecorView поправит при нехватке места)
+    this.tweenDecorView({ zoom: this.pvZoomMin(), cx: (w.left + w.right) / 2, cy: 360 }, smooth ? 280 : 0);
+  }
+
+  /** Ограничивает обзор превью «миром» салона: за края зала не уезжаем. */
+  private clampDecorView(): void {
+    const v = this.decorView;
+    v.zoom = Phaser.Math.Clamp(v.zoom, this.pvZoomMin(), PV_ZOOM_MAX);
+    const w = this.camWorldRect();
+    const halfW = 640 / v.zoom;
+    const halfH = 360 / v.zoom;
+    if (w.right - w.left <= halfW * 2) v.cx = (w.left + w.right) / 2;
+    else v.cx = Phaser.Math.Clamp(v.cx, w.left + halfW, w.right - halfW);
+    if (w.bottom - w.top <= halfH * 2) v.cy = (w.top + w.bottom) / 2;
+    else v.cy = Phaser.Math.Clamp(v.cy, w.top + halfH, w.bottom - halfH);
+  }
+
+  /** Применяет масштаб/сдвиг вьюпорта к содержимому превью. */
+  private applyDecorView(): void {
+    const root = this.decorPvRoot;
+    if (!root) return;
+    const v = this.decorView;
+    const sc = PV_FIT * v.zoom;
+    root.setPosition(PV_X0 + PV_W / 2 - (v.cx - 640) * sc, PV_Y0 + PV_H / 2 - (v.cy - 360) * sc);
+    root.setScale(sc);
+    // маркеры мест живут поверх вьюпорта в постоянном размере (как кнопки на плане)
+    const cx0 = PV_X0 + PV_W / 2;
+    const cy0 = PV_Y0 + PV_H / 2;
+    for (const m of this.decorPvMarkers) {
+      const sx = cx0 + (m.slot.x - v.cx) * sc;
+      const sy = cy0 + (m.slot.y - v.cy) * sc;
+      m.c.setPosition(sx, sy);
+      const inside = sx >= PV_X0 - 8 && sx <= PV_X0 + PV_W + 8 && sy >= PV_Y0 - 8 && sy <= PV_Y0 + PV_H + 8;
+      m.c.setVisible(inside);
+    }
+    this.decorZoomText?.setText(`×${v.zoom.toFixed(1)}`);
+    this.decorBtnIn?.setAlpha(v.zoom >= PV_ZOOM_MAX - 0.005 ? 0.4 : 1);
+    this.decorBtnOut?.setAlpha(v.zoom <= this.pvZoomMin() + 0.005 ? 0.4 : 1);
+  }
+
+  /** Плавно/мгновенно переводит вьюпорт превью к { zoom, cx, cy }. */
+  private tweenDecorView(target: { zoom: number; cx: number; cy: number }, dur: number): void {
+    if (this.decorViewTween) {
+      this.decorViewTween.stop();
+      this.decorViewTween = null;
+    }
+    const apply = (z: number, cx: number, cy: number): void => {
+      this.decorView.zoom = z;
+      this.decorView.cx = cx;
+      this.decorView.cy = cy;
+      this.clampDecorView();
+      this.applyDecorView();
+    };
+    if (dur <= 0) {
+      apply(target.zoom, target.cx, target.cy);
+      return;
+    }
+    const from = { ...this.decorView };
+    const proxy = { t: 0 };
+    this.decorViewTween = this.tweens.add({
+      targets: proxy,
+      t: 1,
+      duration: dur,
+      ease: 'Cubic.easeOut',
+      onUpdate: () => {
+        apply(
+          Phaser.Math.Linear(from.zoom, target.zoom, proxy.t),
+          Phaser.Math.Linear(from.cx, target.cx, proxy.t),
+          Phaser.Math.Linear(from.cy, target.cy, proxy.t),
+        );
+      },
+      onComplete: () => {
+        this.decorViewTween = null;
+        apply(target.zoom, target.cx, target.cy);
+      },
+    });
+  }
+
+  /** Масштаб превью к targetZ с сохранением точки (px, py) на месте (координаты окна). */
+  private decorZoomAt(px: number, py: number, targetZ: number): void {
+    const v = this.decorView;
+    const zNew = Phaser.Math.Clamp(targetZ, this.pvZoomMin(), PV_ZOOM_MAX);
+    if (Math.abs(zNew - v.zoom) < 0.001) return;
+    const sc0 = PV_FIT * v.zoom;
+    const rx = v.cx + (px - (PV_X0 + PV_W / 2)) / sc0;
+    const ry = v.cy + (py - (PV_Y0 + PV_H / 2)) / sc0;
+    const sc1 = PV_FIT * zNew;
+    const nx = rx - (px - (PV_X0 + PV_W / 2)) / sc1;
+    const ny = ry - (py - (PV_Y0 + PV_H / 2)) / sc1;
+    this.tweenDecorView({ zoom: zNew, cx: nx, cy: ny }, 0);
+  }
+
+  /** Наводит вьюпорт превью на выбранное место с увеличением. */
+  private focusDecorSlot(slot: DecorSlotDef): void {
+    const z = Math.max(this.decorView.zoom, 1.9);
+    const w = this.camWorldRect();
+    const halfW = 640 / z;
+    const halfH = 360 / z;
+    const cx = w.right - w.left <= halfW * 2 ? (w.left + w.right) / 2 : Phaser.Math.Clamp(slot.x, w.left + halfW, w.right - halfW);
+    const cy = w.bottom - w.top <= halfH * 2 ? (w.top + w.bottom) / 2 : Phaser.Math.Clamp(slot.y - 12, w.top + halfH, w.bottom - halfH);
+    this.tweenDecorView({ zoom: z, cx, cy }, 300);
+  }
+
+  /** Жест щипка внутри превью «Обстановки» (вызывается каждый кадр из update). */
+  private updateDecorGestures(): void {
+    if (this.modal.name !== 'decor' || this.decorTab !== 'place' || !this.decorPvRoot) {
+      this.decorPinch = null;
+      return;
+    }
+    const p1 = this.input.pointer1;
+    const p2 = this.input.pointer2;
+    const two = !!p1 && !!p2 && p1.isDown && p2.isDown;
+    if (!two) {
+      this.decorPinch = null;
+      return;
+    }
+    p1.updateWorldPoint(this.cameras.main);
+    p2.updateWorldPoint(this.cameras.main);
+    const ax = (p1.worldX - this.camCX) * this.camZ;
+    const ay = (p1.worldY - this.camCY) * this.camZ;
+    const bx = (p2.worldX - this.camCX) * this.camZ;
+    const by = (p2.worldY - this.camCY) * this.camZ;
+    if (!this.inPreview(ax, ay) || !this.inPreview(bx, by)) return;
+    const mx = (ax + bx) / 2;
+    const my = (ay + by) / 2;
+    const dist = Math.hypot(ax - bx, ay - by);
+    if (this.decorPinch) {
+      const v = this.decorView;
+      const k = this.decorPinch.dist > 4 ? dist / this.decorPinch.dist : 1;
+      const zOld = v.zoom;
+      const zNew = Phaser.Math.Clamp(zOld * k, this.pvZoomMin(), PV_ZOOM_MAX);
+      const sc0 = PV_FIT * zOld;
+      const rx = v.cx + (mx - (PV_X0 + PV_W / 2)) / sc0 - (mx - this.decorPinch.mx) / sc0;
+      const ry = v.cy + (my - (PV_Y0 + PV_H / 2)) / sc0 - (my - this.decorPinch.my) / sc0;
+      const sc1 = PV_FIT * zNew;
+      v.zoom = zNew;
+      v.cx = rx - (mx - (PV_X0 + PV_W / 2)) / sc1;
+      v.cy = ry - (my - (PV_Y0 + PV_H / 2)) / sc1;
+      this.clampDecorView();
+      this.applyDecorView();
+    }
+    this.decorPinch = { dist, mx, my };
+    this.decorDrag = null;
+  }
+
+  /** Круглая кнопка управления вьюпортом (масштаб/обзор). */
+  private pvRoundButton(
+    parent: Phaser.GameObjects.Container,
+    x: number,
+    y: number,
+    kind: 'in' | 'out' | 'fit',
+    onClick: () => void,
+  ): Phaser.GameObjects.Container {
+    const b = this.add.container(x, y);
+    const g = this.add.graphics();
+    drawPanel(g, -16, -16, 32, 32, {
+      radius: 16,
+      fill: 0xfffdf9,
+      fillAlpha: 0.96,
+      border: 0xefc8b6,
+      strokeWidth: 2.5,
+      shadow: true,
+      shadowAlpha: 0.16,
+      highlight: false,
+    });
+    b.add(g);
+    if (kind === 'fit') {
+      b.add(this.add.image(0, 0, 'icon_fullscreen').setDisplaySize(18, 18).setTint(0x8a5a6a));
+    } else {
+      const l = this.add.graphics();
+      l.lineStyle(3.5, 0x8a5a6a, 1);
+      l.lineBetween(-6, 0, 6, 0);
+      if (kind === 'in') l.lineBetween(0, -6, 0, 6);
+      b.add(l);
+    }
+    b.setSize(32, 32);
+    b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 32, 32), Phaser.Geom.Rectangle.Contains);
+    b.input!.cursor = 'pointer';
+    b.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+    });
+    b.on('pointerup', () => {
+      if (this.modal.name !== 'decor') return;
+      audio.play('click');
+      onClick();
+    });
+    parent.add(b);
+    return b;
+  }
+
+  /** Вкладка «Обстановка»: вьюпорт зала (панорама/масштаб) и выбор мебели по местам. */
   private buildDecorPlaceTab(c: Phaser.GameObjects.Container): void {
     const d = this.store.data;
-    // рамка и фон-превью
-    addCard(c, this, PREV_X0 - 6, PREV_Y0 - 6, 708 + 12, 398 + 12, { fill: 0xfff4ea, fillAlpha: 0.9, radius: 18 });
-    const bgKey = this.bgImgKey || this.bgKey;
-    if (bgKey && this.textures.exists(bgKey)) {
-      c.add(this.add.image(PREV_X0 + 354, PREV_Y0 + 199, bgKey).setDisplaySize(708, 398.25));
+    this.decorPvRoot = null;
+    this.decorPvMarkers = [];
+    this.decorZoomText = null;
+    this.decorBtnIn = null;
+    this.decorBtnOut = null;
+
+    // рамка вьюпорта
+    addCard(c, this, PV_X0 - 6, PV_Y0 - 6, PV_W + 12, PV_H + 12, { fill: 0xfff4ea, fillAlpha: 0.9, radius: 18 });
+
+    // зона перетаскивания (ниже маркеров в порядке ввода: маркеры лежат внутри pvRoot)
+    const zone = this.add.zone(PV_X0 + PV_W / 2, PV_Y0 + PV_H / 2, PV_W, PV_H).setInteractive({ useHandCursor: true });
+    zone.on('pointerdown', (p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+      if (this.modal.name !== 'decor') return;
+      this.decorDrag = { id: p.id, lx: p.x, ly: p.y, moved: 0 };
+    });
+    c.add(zone);
+
+    // содержимое вьюпорта: фон всего салона, расставленная мебель, маркеры мест
+    const pvRoot = this.add.container(0, 0);
+    this.decorPvRoot = pvRoot;
+    c.add(pvRoot);
+
+    const w = this.camWorldRect();
+    const worldW = w.right - w.left;
+    const worldH = w.bottom - w.top;
+    const bgDef = salonBackgroundView({
+      theme: this.theme,
+      decor: d.upgrades.interior,
+      reno: d.reno,
+      style: d.style,
+      view: w,
+      px: 0.9,
+    });
+    const bgKey = `pv_${bgDef.key}`;
+    if (this.decorPvBgKey && this.decorPvBgKey !== bgKey) this.dropDecorPvBg();
+    this.decorPvBgKey = bgKey;
+    if (this.textures.exists(bgKey)) {
+      pvRoot.add(
+        this.add
+          .image((w.left + w.right) / 2 - 640, (w.top + w.bottom) / 2 - 360, bgKey)
+          .setDisplaySize(worldW, worldH),
+      );
+    } else {
+      // фон ещё растеризуется — покажем подложку и перерисуем вкладку, когда будет готово
+      pvRoot.add(this.add.rectangle(0, 0, worldW, worldH, 0xfff0e2).setStrokeStyle(2, 0xf0d5c6));
+      void addSvgTexture(this, bgKey, bgDef.svg).then(() => {
+        if (this.scene.isActive() && this.modal.name === 'decor' && this.decorTab === 'place' && this.decorPvRoot && this.decorPvBgKey === bgKey) {
+          this.buildDecorTab();
+        } else if (this.decorPvBgKey !== bgKey && this.textures.exists(bgKey)) {
+          // окно уже закрыто или вкладка сменилась — не копим неиспользуемую текстуру
+          this.textures.remove(bgKey);
+        }
+      });
     }
-    // расставленная мебель на превью
+    // расставленная мебель
     for (const [slotId, itemId] of Object.entries(d.decor.placed)) {
       const slot = DECOR_SLOT_BY_ID[slotId];
       const item = DECOR_BY_ID[itemId];
-      if (!slot || !item || !this.textures.exists(item.icon)) continue;
-      const p = this.toPreview(slot.x, slot.y);
-      c.add(
-        this.add
-          .image(p.x, p.y, `decor_${item.id}`)
-          .setOrigin(0.5, item.anchorY)
-          .setDisplaySize(item.w * PREV_SCALE, item.h * PREV_SCALE),
-      );
+      if (!slot || !item) continue;
+      const key = `decor_${item.id}`;
+      if (!this.textures.exists(key)) continue;
+      pvRoot.add(this.add.image(slot.x - 640, slot.y - 360, key).setOrigin(0.5, item.anchorY).setDisplaySize(item.w, item.h));
     }
-    // маркеры мест
+    // тонкая рамка поверх краёв превью
+    const frame = this.add.graphics();
+    frame.lineStyle(3, 0xf0d5c6, 1);
+    frame.strokeRoundedRect(PV_X0, PV_Y0, PV_W, PV_H, 14);
+    c.add(frame);
+
+    // слой маркеров: поверх вьюпорта и рамки, не обрезается маской (клик — выбрать место и приблизить его)
+    const mkRoot = this.add.container(0, 0);
+    c.add(mkRoot);
     for (const slot of DECOR_SLOTS) {
       const unlocked = slot.reqSpace <= d.space;
-      const p = this.toPreview(slot.x, slot.y);
       const placedId = d.decor.placed[slot.id];
-      const selected = this.decorSelected === slot.id;
+      const mk = this.add.container(0, 0);
       const g = this.add.graphics();
       if (unlocked) {
         if (placedId) {
           g.fillStyle(0xffffff, 0.95);
-          g.fillCircle(p.x, p.y, 15);
+          g.fillCircle(0, 0, 15);
           g.lineStyle(3, 0x7fd3a8, 1);
-          g.strokeCircle(p.x, p.y, 15);
+          g.strokeCircle(0, 0, 15);
         } else {
-          g.fillStyle(0xfff9f2, 0.92);
+          g.fillStyle(0xfff9f2, 0.94);
           g.lineStyle(3, 0xe58aa8, 1);
-          g.strokeCircle(p.x, p.y, 14);
-          g.lineStyle(3, 0xe58aa8, 1);
-          g.lineBetween(p.x - 6, p.y, p.x + 6, p.y);
-          g.lineBetween(p.x, p.y - 6, p.x, p.y + 6);
+          g.strokeCircle(0, 0, 14);
+          g.lineBetween(-6, 0, 6, 0);
+          g.lineBetween(0, -6, 0, 6);
         }
       } else {
-        g.fillStyle(0xd9cfc9, 0.92);
-        g.fillCircle(p.x, p.y, 14);
+        g.fillStyle(0xd9cfc9, 0.94);
+        g.fillCircle(0, 0, 14);
         g.lineStyle(2.5, 0xb7a9a1, 1);
-        g.strokeCircle(p.x, p.y, 14);
+        g.strokeCircle(0, 0, 14);
       }
-      if (selected) {
+      if (this.decorSelected === slot.id) {
         g.lineStyle(4, 0xffc24a, 1);
-        g.strokeCircle(p.x, p.y, 19);
+        g.strokeCircle(0, 0, 19);
       }
-      c.add(g);
-      if (!unlocked) c.add(this.add.image(p.x, p.y, 'icon_lock').setDisplaySize(16, 16).setAlpha(0.8));
-      else if (placedId && DECOR_BY_ID[placedId]) c.add(this.add.image(p.x, p.y, DECOR_BY_ID[placedId].icon).setDisplaySize(22, 22));
-      const hit = this.add.zone(p.x, p.y, 38, 38).setInteractive({ useHandCursor: true });
-      hit.on('pointerdown', () => {
+      mk.add(g);
+      if (!unlocked) mk.add(this.add.image(0, 0, 'icon_lock').setDisplaySize(16, 16).setAlpha(0.85));
+      else if (placedId && DECOR_BY_ID[placedId]) mk.add(this.add.image(0, 0, DECOR_BY_ID[placedId].icon).setDisplaySize(22, 22));
+      mk.setSize(42, 42);
+      mk.setInteractive(new Phaser.Geom.Rectangle(0, 0, 42, 42), Phaser.Geom.Rectangle.Contains);
+      mk.input!.cursor = 'pointer';
+      mk.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+        ev.stopPropagation();
+      });
+      mk.on('pointerup', () => {
+        if (this.modal.name !== 'decor' || this.decorTab !== 'place') return;
         audio.play('click');
         this.decorSelected = slot.id;
         this.decorMsg = '';
         this.buildDecorTab();
+        this.focusDecorSlot(slot);
       });
-      c.add(hit);
+      mkRoot.add(mk);
+      this.decorPvMarkers.push({ slot, c: mk });
     }
 
-    // сводка бонусов под превью
+    // маска вьюпорта: не даём увеличенному залу вылезти за рамку превью
+    // (GeometryMask не учитывает трансформацию контейнеров, поэтому позицию/масштаб маски
+    // синхронизируем вручную с «экранной подложкой» окна — см. syncDecorMask)
+    this.decorMaskG?.destroy();
+    // графика маски должна быть в списке отображения (иначе пайплайн рендера не инициализирован);
+    // она лежит под фоном, поэтому сама по себе не видна — служит только трафаретом
+    const maskG = this.add.graphics().setDepth(-50);
+    maskG.fillStyle(0xffffff, 1);
+    maskG.fillRect(640 + PV_X0, 360 + PV_Y0, PV_W, PV_H);
+    this.decorMaskG = maskG;
+    this.syncDecorMask();
+    pvRoot.setMask(maskG.createGeometryMask());
+
+    // индикатор масштаба и кнопки управления вьюпортом
+    this.decorZoomText = addText(this, PV_X0 + 14, PV_Y0 + 22, `×${this.decorView.zoom.toFixed(1)}`, 13, COLORS.brown, {
+      stroke: '#FFFFFF',
+      strokeThickness: 4,
+    }).setOrigin(0, 0.5);
+    c.add(this.decorZoomText);
+    const fitX = PV_X0 + PV_W - 26;
+    const btnY = PV_Y0 + 24;
+    const pvCenterX = PV_X0 + PV_W / 2;
+    const pvCenterY = PV_Y0 + PV_H / 2;
+    this.decorBtnOut = this.pvRoundButton(c, fitX - 76, btnY, 'out', () => this.decorZoomAt(pvCenterX, pvCenterY, this.decorView.zoom / 1.35));
+    this.decorBtnIn = this.pvRoundButton(c, fitX - 38, btnY, 'in', () => this.decorZoomAt(pvCenterX, pvCenterY, this.decorView.zoom * 1.35));
+    this.pvRoundButton(c, fitX, btnY, 'fit', () => this.fitDecorView(true));
+
+    // подписи под превью
     const b = this.store.decorBonuses;
     const bits: string[] = [];
     if (b.calmDecay > 0) bits.push(`−${Math.round(b.calmDecay * 100)}% спад спокойствия`);
@@ -4515,48 +5481,52 @@ export class SalonScene extends Phaser.Scene {
     if (b.xpPct > 0) bits.push(`+${Math.round(b.xpPct * 100)}% опыта`);
     if (b.rep > 0) bits.push(`+${b.rep.toFixed(2)} репутации`);
     c.add(
-      addText(this, PREV_X0 + 354, 262, `Мебель в зале: ${Object.keys(d.decor.placed).length} из ${unlockedSlotCount(d.space)} мест`, 15.5, COLORS.brown).setOrigin(0.5),
+      addText(this, PV_X0 + PV_W / 2, 258, `Мебель в зале: ${Object.keys(d.decor.placed).length} из ${unlockedSlotCount(d.space)} мест`, 15.5, COLORS.brown).setOrigin(0.5),
     );
     c.add(
-      addText(this, PREV_X0 + 354, 284, bits.length ? `Бонусы обстановки: ${bits.join(' · ')}` : 'Нажмите на маркер места, чтобы выбрать мебель', 13.5, bits.length ? '#3E9F7C' : COLORS.brownSoft, {
+      addText(this, PV_X0 + PV_W / 2, 278, bits.length ? `Бонусы обстановки: ${bits.join(' · ')}` : 'Нажмите на маркер места, чтобы выбрать мебель', 13.5, bits.length ? '#3E9F7C' : COLORS.brownSoft, {
+        fontStyle: 'normal',
+      }).setOrigin(0.5),
+    );
+    c.add(
+      addText(this, PV_X0 + PV_W / 2, 297, 'Перетаскивайте зал · масштаб — колесо, щипок или кнопки', 11.5, COLORS.brownSoft, {
         fontStyle: 'normal',
       }).setOrigin(0.5),
     );
 
     // правая панель выбора предмета
-    const px = 200;
-    const py = -155;
-    const pw = 350;
-    const ph = 398;
-    addCard(c, this, px, py, pw, ph, { fill: 0xffffff, fillAlpha: 0.86, radius: 20 });
+    const px = DP_X;
+    const py = DP_Y;
+    const pw = DP_W;
+    addCard(c, this, px, py, pw, DP_H, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
     const slot = this.decorSelected ? DECOR_SLOT_BY_ID[this.decorSelected] : null;
     if (!slot) {
-      c.add(addText(this, px + pw / 2, py + 26, 'Куда поставить мебель?', 19, COLORS.brown).setOrigin(0.5));
+      c.add(addText(this, px + pw / 2, py + 28, 'Куда поставить мебель?', 20, COLORS.brown).setOrigin(0.5));
       c.add(
-        addText(this, px + pw / 2, py + 56, 'Нажмите на маркер на превью салона — откроются подходящие предметы из вашей коллекции.', 13.5, COLORS.brownSoft, {
+        addText(this, px + pw / 2, py + 58, 'Нажмите на маркер на плане салона — откроются подходящие предметы из вашей коллекции.', 13.5, COLORS.brownSoft, {
           fontStyle: 'normal',
           align: 'center',
-          wordWrap: { width: pw - 36 },
+          wordWrap: { width: pw - 40 },
         }).setOrigin(0.5, 0),
       );
       const placedList = Object.entries(d.decor.placed)
         .map(([sid, iid]) => `${DECOR_SLOT_BY_ID[sid]?.name ?? sid} — ${DECOR_BY_ID[iid]?.name ?? iid}`)
         .join('\n');
       c.add(
-        addText(this, px + pw / 2, py + 132, placedList || 'Пока в зале пусто. Загляните во вкладку «Мебель»!', 13, placedList ? COLORS.brown : '#B0791E', {
+        addText(this, px + pw / 2, py + 124, placedList || 'Пока в зале пусто. Загляните во вкладку «Мебель»!', 13.5, placedList ? COLORS.brown : '#B0791E', {
           fontStyle: 'normal',
           align: 'center',
-          wordWrap: { width: pw - 36 },
-          lineSpacing: 4,
+          wordWrap: { width: pw - 34 },
+          lineSpacing: 5,
         }).setOrigin(0.5, 0),
       );
     } else {
-      c.add(addText(this, px + 18, py + 22, slot.name, 17, COLORS.brown).setOrigin(0, 0.5));
-      c.add(addText(this, px + 18, py + 42, DECOR_KIND_LABEL[slot.kind], 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+      c.add(addText(this, px + 16, py + 24, slot.name, 18, COLORS.brown).setOrigin(0, 0.5));
+      c.add(addText(this, px + 16, py + 45, DECOR_KIND_LABEL[slot.kind], 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
       const toggle = new UIButton(this, {
-        x: px + pw - 50,
+        x: px + pw - 52,
         y: py + 26,
-        w: 76,
+        w: 72,
         h: 28,
         label: 'Назад',
         color: 'cream',
@@ -4568,10 +5538,14 @@ export class SalonScene extends Phaser.Scene {
         },
       });
       c.add(toggle);
+      const sep = this.add.graphics();
+      sep.lineStyle(2, 0xf3e4da, 1);
+      sep.lineBetween(px + 14, py + 64, px + pw - 14, py + 64);
+      c.add(sep);
       if (slot.reqSpace > d.space) {
         const tier = SPACE_TIERS[slot.reqSpace];
         c.add(
-          addText(this, px + pw / 2, py + 120, `Место закрыто.\nНужно расширение «${tier.name}» (${tier.reqLevel} ур.).\nЗагляните во вкладку «Расширение и штат».`, 15, '#B0791E', {
+          addText(this, px + pw / 2, py + 130, `Место закрыто.\nНужно расширение «${tier.name}» (${tier.reqLevel} ур.).\nЗагляните во вкладку «Расширение и штат».`, 15, '#B0791E', {
             fontStyle: 'normal',
             align: 'center',
             wordWrap: { width: pw - 40 },
@@ -4582,7 +5556,7 @@ export class SalonScene extends Phaser.Scene {
         const items = DECOR_ITEMS.filter((it) => it.kind === slot.kind && d.decor.owned.includes(it.id));
         if (items.length === 0) {
           c.add(
-            addText(this, px + pw / 2, py + 110, `Для этого места пока нет подходящей мебели.\nКупите её во вкладке «Мебель» — подойдёт: ${DECOR_KIND_LABEL[slot.kind].toLowerCase()}.`, 14, '#B0791E', {
+            addText(this, px + pw / 2, py + 120, `Для этого места пока нет подходящей мебели.\nКупите её во вкладке «Мебель» — подойдёт: ${DECOR_KIND_LABEL[slot.kind].toLowerCase()}.`, 14.5, '#B0791E', {
               fontStyle: 'normal',
               align: 'center',
               wordWrap: { width: pw - 40 },
@@ -4590,33 +5564,37 @@ export class SalonScene extends Phaser.Scene {
             }).setOrigin(0.5, 0),
           );
         }
-        // сетка 2×3 карточек предметов
-        const cw = 160;
-        const ch = 108;
+        // сетка 2×3 крупных карточек предметов
+        const cw = 150;
+        const ch = 124;
+        const x0 = px + (pw - (cw * 2 + 8)) / 2;
         items.slice(0, 6).forEach((it, i) => {
           const col = i % 2;
           const row = Math.floor(i / 2);
-          const x = px + 12 + col * 166;
-          const y = py + 62 + row * 112;
+          const x = x0 + col * (cw + 8);
+          const y = py + 72 + row * 128;
           const here = d.decor.placed[slot.id] === it.id;
           const elsewhere = this.store.decorSlotOf(it.id);
           const cx = x + cw / 2;
-          addCard(c, this, x, y, cw, ch, { fill: here ? 0xfff8e6 : 0xffffff, fillAlpha: 0.9, border: here ? 0xf0c060 : 0xf0d5c6, radius: 14 });
-          c.add(this.add.image(cx, y + 18, it.icon).setDisplaySize(28, 28));
-          c.add(addText(this, cx, y + 34, it.name, 11, COLORS.brown, { align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0));
-          c.add(
-            addText(this, cx, y + 58, decorEffectText(it), 9, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0),
-          );
+          addCard(c, this, x, y, cw, ch, { fill: here ? 0xfff8e6 : 0xffffff, fillAlpha: 0.92, border: here ? 0xf0c060 : 0xf0d5c6, radius: 14 });
+          c.add(this.add.image(cx, y + 24, it.icon).setDisplaySize(42, 42));
+          const nameT = addText(this, cx, y + 48, it.name, 13, COLORS.brown, { align: 'center', wordWrap: { width: cw - 14 }, lineSpacing: -1 }).setOrigin(0.5, 0);
+          if (nameT.height > 21) nameT.setFontSize(11.5);
+          c.add(nameT);
+          const effY = y + 48 + nameT.height + 1;
+          const effT = addText(this, cx, effY, decorEffectText(it), 10.5, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cw - 14 }, lineSpacing: -1 }).setOrigin(0.5, 0);
+          if (effY + effT.height > y + 93) effT.setFontSize(9.5);
+          c.add(effT);
           const label = here ? 'Убрать' : elsewhere ? 'Перенести' : 'Поставить';
           const btn = new UIButton(this, {
             x: cx,
-            y: y + 94,
+            y: y + 110,
             w: cw - 22,
-            h: 22,
+            h: 28,
             label,
             color: here ? 'cream' : 'mint',
-            fontSize: 12,
-            radius: 12,
+            fontSize: 12.5,
+            radius: 14,
             onClick: () => {
               const ok = this.store.placeDecor(slot.id, here ? null : it.id);
               if (!ok) {
@@ -4634,6 +5612,10 @@ export class SalonScene extends Phaser.Scene {
         });
       }
     }
+
+    // применяем текущий масштаб/сдвиг превью (сохраняется при перерисовке вкладки)
+    this.clampDecorView();
+    this.applyDecorView();
   }
 
   /** Вкладка «Мебель»: витрина предметов по наборам (обычные и праздничные). */
@@ -4750,6 +5732,7 @@ export class SalonScene extends Phaser.Scene {
             audio.play('upgrade');
             this.decorMsg = `Зал расширен: «${t.name}»! Открыто мест для мебели: ${unlockedSlotCount(this.store.data.space)}`;
             this.refreshDecorations();
+            this.onSpaceExpanded();
             this.refreshTopBar();
             this.refreshHudBadges();
             this.buildDecorTab();
@@ -5476,6 +6459,13 @@ export class SalonScene extends Phaser.Scene {
       modalOpen: this.modal.isOpen,
       clientCardOpen: this.clientCardOpen,
       clipboardCollapsed: this.clipboardCollapsed,
+      camX: this.camCX,
+      camY: this.camCY,
+      camZoom: this.camZ,
+      camMinZoom: this.camZMin(),
+      decorZoom: this.decorView.zoom,
+      decorViewX: this.decorView.cx,
+      decorViewY: this.decorView.cy,
       route: c ? [...c.route] : [],
       routeIdx: c ? c.routeIdx : 0,
       stepProgress: c ? this.stepProgress(c) : 0,

@@ -178,6 +178,15 @@ export interface Snapshot {
   clientCardOpen: boolean;
   /** Карточка клиента слева (клипборд) свёрнута за левый край (остался только язычок со стрелочкой). */
   clipboardCollapsed: boolean;
+  /** Камера салона: центр обзора (в мировых единицах), масштаб относительно базового и минимальный масштаб (обзор зала). */
+  camX: number;
+  camY: number;
+  camZoom: number;
+  camMinZoom: number;
+  /** Вьюпорт вкладки «Обстановка»: текущий масштаб и центр обзора. */
+  decorZoom: number;
+  decorViewX: number;
+  decorViewY: number;
   /** Маршрут текущего клиента и индекс текущего этапа. */
   route: StageId[];
   routeIdx: number;

@@ -4,7 +4,7 @@ import { DAILY_GIFT_REWARDS } from '../data/economy';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import type { PlatformHooks } from '../systems/Storage';
-import { applyCamera, isTouchDevice, requestFullscreen, toggleFullscreen, viewport, type Layout } from '../systems/Viewport';
+import { applyCamera, isTouchDevice, requestFullscreen, resetOverlay, toggleFullscreen, viewport, type Layout } from '../systems/Viewport';
 import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
 import { addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
@@ -72,6 +72,8 @@ export class MenuScene extends Phaser.Scene {
     this.updateShown = false;
     this.updateBtn = null;
     this.modal = new ModalHost(this);
+    // меню не панорамирует: «экранная подложка» в исходных координатах
+    resetOverlay();
     audio.setScene('menu');
     this.cameras.main.setBackgroundColor('#F6DAD2');
     applyCamera(this.cameras.main);
