@@ -142,6 +142,22 @@ async function main() {
   const menuModalName = () => page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
   const audioState = () => page.evaluate(() => ({ ...window.__GS_DEBUG__.audio.debugState(), modal: window.__GS_DEBUG__.salon?.getSnapshot?.().modal ?? null }));
   const menuCoins = () => page.evaluate(() => window.__GS_DEBUG__.store.data.coins);
+  // Y кнопки в открытом модальном окне по началу её подписи (локальные координаты панели)
+  const modalBtnY = (prefix) =>
+    page.evaluate((pfx) => {
+      const sc = window.__GS_DEBUG__.salon;
+      let found = null;
+      const walk = (o) => {
+        if (!o || found !== null) return;
+        if (typeof o.text === 'string' && o.text.startsWith(pfx) && o.parentContainer && typeof o.parentContainer.y === 'number') {
+          found = Math.round(o.parentContainer.y);
+          return;
+        }
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      walk(sc.modal.root);
+      return found;
+    }, prefix);
 
   // ================= 1. Загрузка и меню =================
   console.log('\n[1] Загрузка и главное меню: ежедневный подарок');
@@ -227,34 +243,9 @@ async function main() {
   await sleep(350);
   await shot('02-intro-luna.png');
 
-  // v1.7: карточка заказа сворачивается вбок стрелочкой сбоку и разворачивается обратно
-  await clickW(1002, 360); // стрелочка-язычок на правом краю карточки
-  s = await waitFor((x) => x.clientCardCollapsed === true, 3000);
-  await sleep(450);
-  const colState = await page.evaluate(() => {
-    const sc = window.__GS_DEBUG__.salon;
-    const right = sc.cameras.main.worldView.right;
-    return { collapsed: sc.clientCardCollapsed, cardVisible: sc.clientCard.visible, cardX: Math.round(sc.clientCard.x), tabX: sc.clientCardTab.x, right: Math.round(right), flip: sc.clientCardTabArrow.flipX };
-  });
-  check(
-    'Карточка заказа сворачивается стрелочкой вбок: остаётся только язычок у правого края',
-    colState.collapsed === true && colState.cardVisible === false && colState.cardX > colState.right + 300 && Math.abs(colState.tabX - (colState.right - 26)) < 2 && colState.flip === true,
-    JSON.stringify(colState),
-  );
-  await shot('02c-intro-collapsed.png');
-  await clickW(colState.tabX, 360); // язычок у края экрана — вернуть карточку
-  s = await waitFor((x) => x.clientCardCollapsed === false, 3000);
-  await sleep(500);
-  const expState = await page.evaluate(() => {
-    const sc = window.__GS_DEBUG__.salon;
-    return { collapsed: sc.clientCardCollapsed, visible: sc.clientCard.visible, x: Math.round(sc.clientCard.x), flip: sc.clientCardTabArrow.flipX };
-  });
-  check(
-    'Карточка заказа разворачивается обратно по стрелочке',
-    expState.collapsed === false && expState.visible === true && expState.x === 640 && expState.flip === false,
-    JSON.stringify(expState),
-  );
-  await shot('02d-intro-expanded-again.png');
+  // пока окно заказа открыто, язычок карточки клиента скрыт (окно его перекрывает)
+  const tabHidden = await page.evaluate(() => window.__GS_DEBUG__.salon.clipTab.visible);
+  check('Язычок карточки клиента скрыт, пока открыто окно заказа', tabHidden === false, `visible=${tabHidden}`);
 
   // окно заказа можно закрыть — игра при этом не останавливается
   const clockBefore = s?.clock ?? 0;
@@ -263,6 +254,41 @@ async function main() {
   s = await snap();
   check('Карточка заказа закрывается по Esc', s?.clientCardOpen === false && !s?.modalOpen, `card=${s?.clientCardOpen}`);
   check('Время идёт с закрытой карточкой заказа', (s?.clock ?? 0) > clockBefore, `clock ${clockBefore.toFixed(1)}→${(s?.clock ?? 0).toFixed(1)}`);
+  // v1.9: карточка клиента слева (клипборд) сворачивается вбок стрелочкой-язычком и разворачивается обратно
+  const clipState0 = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const l = window.__GS_DEBUG__.viewport.layout;
+    return { tabX: sc.clipTab.x, tabY: sc.clipTab.y, clipX: Math.round(sc.clipRoot.x), left: Math.round(l.left), flip: sc.clipTabArrow.flipX };
+  });
+  check('У карточки клиента слева есть стрелочка-язычок сбоку', clipState0.flip === true && clipState0.tabX > clipState0.clipX + 100, JSON.stringify(clipState0));
+  await clickW(clipState0.tabX, clipState0.tabY); // язычок на правом краю карточки клиента
+  s = await waitFor((x) => x.clipboardCollapsed === true, 3000);
+  await sleep(500);
+  const colState = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const l = window.__GS_DEBUG__.viewport.layout;
+    return { collapsed: sc.clipboardCollapsed, clipX: Math.round(sc.clipRoot.x), tabX: Math.round(sc.clipTab.x), tabY: Math.round(sc.clipTab.y), left: Math.round(l.left), flip: sc.clipTabArrow.flipX };
+  });
+  check(
+    'Карточка клиента слева сворачивается влево: остаётся только язычок со стрелочкой у края экрана',
+    colState.collapsed === true && colState.clipX < colState.left - 100 && Math.abs(colState.tabX - (colState.left + 20)) < 2 && colState.flip === false,
+    JSON.stringify(colState),
+  );
+  await shot('02c-clipboard-collapsed.png');
+  await clickW(colState.tabX, colState.tabY); // язычок у края экрана — вернуть карточку
+  s = await waitFor((x) => x.clipboardCollapsed === false, 3000);
+  await sleep(500);
+  const expState = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { collapsed: sc.clipboardCollapsed, clipX: Math.round(sc.clipRoot.x), flip: sc.clipTabArrow.flipX, cardOpen: sc.clientCardOpen };
+  });
+  check(
+    'Карточка клиента слева разворачивается обратно по стрелочке',
+    expState.collapsed === false && expState.clipX === clipState0.clipX && expState.flip === true && expState.cardOpen === false,
+    JSON.stringify(expState),
+  );
+  await shot('02d-clipboard-expanded-again.png');
+
   // повторно открыть — кликом по карточке клиента слева (мировые 200, 500)
   await clickW(200, 500);
   s = await waitFor((x) => x.clientCardOpen === true, 3000);
@@ -537,7 +563,9 @@ async function main() {
     h.showRewarded = () => Promise.resolve(true);
   });
   const coinsBeforeAd = (await snap())?.coins ?? 0;
-  await clickW(640, 360 + 238); // кнопка «×2 монеты за рекламу»
+  const adYResult = await modalBtnY('×2 монеты');
+  check('Кнопка «×2 за рекламу» стоит ниже подписей о бонусах (не перекрывает их)', adYResult !== null && adYResult > 0, `adY=${adYResult}`);
+  await clickW(640, 360 + adYResult); // кнопка «×2 монеты за рекламу»
   await sleep(650);
   s = await snap();
   const adStats = await page.evaluate(() => ({ views: window.__GS_DEBUG__.store.data.stats.adViews }));
@@ -817,7 +845,7 @@ async function main() {
   await clickW(422, 124);
   await sleep(400);
   await shot('31-reno-styles.png');
-  await clickW(640, 344);
+  await clickW(640, 368);
   await sleep(500);
   let r4 = await renoState();
   check('Стиль «Мятный бриз» куплен и применён', r4.style === 'mint' && r4.owned.includes('mint') && r4.coins === r3.coins - 220, `style=${r4.style}, coins ${r3.coins}→${r4.coins}`);
@@ -1092,7 +1120,7 @@ async function main() {
   );
   await shot('35c-decor-space.png');
   let ds0 = await decorState();
-  await clickW(516, 428); // «Расширить · 450» (Просторный зал)
+  await clickW(516, 448); // «Расширить · 450» (Просторный зал)
   await sleep(500);
   let ds1 = await decorState();
   check('Расширение «Просторный зал» куплено за 450 монет (с 5 ур.)', ds1.space === 1 && ds1.coins === ds0.coins - 450, JSON.stringify({ space: ds1.space, coins: `${ds0.coins}→${ds1.coins}` }));
@@ -1107,7 +1135,7 @@ async function main() {
   );
   const maxBlocked = await page.evaluate(() => window.__GS_DEBUG__.store.canHireEmployee('max').reason);
   check('Второй сотрудник недоступен без второго рабочего места', maxBlocked === 'space', String(maxBlocked));
-  await clickW(516, 554); // «Расширить · 850» (Большой салон)
+  await clickW(516, 590); // «Расширить · 850» (Большой салон)
   await sleep(500);
   let ds3 = await decorState();
   check('Расширение «Большой салон» куплено за 850 монет (с 8 ур.)', ds3.space === 2 && ds3.coins === ds2.coins - 850, JSON.stringify({ space: ds3.space, coins: `${ds2.coins}→${ds3.coins}` }));
@@ -1265,7 +1293,8 @@ async function main() {
     h.showRewarded = () => Promise.resolve(true);
   });
   const sumCoins = (await snap())?.coins ?? 0;
-  await clickW(640, 360 + 246); // кнопка «Бонус дня за рекламу»
+  const adYSummary = await modalBtnY('Бонус дня');
+  await clickW(640, 360 + adYSummary); // кнопка «Бонус дня за рекламу»
   await sleep(650);
   const sumAd = await page.evaluate(() => ({ coins: window.__GS_DEBUG__.store.data.coins, avail: window.__GS_DEBUG__.store.dayBonusAvailable() }));
   check('Реклама в итогах дня начисляет бонус (раз в день)', sumAd.coins > sumCoins && sumAd.avail === false, `coins ${sumCoins}→${sumAd.coins}`);

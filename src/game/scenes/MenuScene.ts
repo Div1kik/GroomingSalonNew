@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ensurePetTexture, salonBackgroundView, addSvgTexture } from '../art';
+import { ensurePetTexture, ensurePetTextures, salonBackgroundView, addSvgTexture, preloadSalonTextures } from '../art';
 import { DAILY_GIFT_REWARDS } from '../data/economy';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
@@ -108,6 +108,15 @@ export class MenuScene extends Phaser.Scene {
     this.built = true;
     if (audio.unlocked) audio.startAmbient();
     window.__GS_READY__ = true;
+    // текстуры салона догружаются в фоне по одной, пока игрок в меню: старт больше не «замерзает».
+    // Вслед за ними готовим и текстуры первого клиента дня, чтобы вход в салон был мгновенным.
+    window.setTimeout(() => {
+      if (!this.sys.isActive()) return;
+      void preloadSalonTextures(this).then(() => {
+        const first = this.store.currentSchedule()[0];
+        if (first) void ensurePetTextures(this, first.petId, 'shaggy');
+      });
+    }, 120);
     // «якоря возвращения»: пассивный доход помощников и ежедневный подарок
     window.setTimeout(() => {
       if (this.sys.isActive() && !this.starting) this.showReturnModals();
@@ -836,7 +845,11 @@ export class MenuScene extends Phaser.Scene {
     audio.unlock();
     audio.startAmbient();
     audio.play('click');
-    this.cameras.main.fadeOut(260, 255, 236, 226);
-    this.time.delayedCall(270, () => this.scene.start('Salon'));
+    // фоновые текстуры салона обычно уже готовы; если нет — дожидаемся их, не гася меню
+    void preloadSalonTextures(this).then(() => {
+      if (!this.sys.isActive() || !this.starting) return;
+      this.cameras.main.fadeOut(260, 255, 236, 226);
+      this.time.delayedCall(270, () => this.scene.start('Salon'));
+    });
   }
 }

@@ -53,16 +53,27 @@ export const EQ_SIZE: Record<string, { w: number; h: number }> = {
 };
 
 /**
- * Базовые текстуры (один раз на старте): иконки, частицы, оборудование,
- * инструменты, помощница, логотип, аватары и наложения состояний.
- * Увеличены в 2× относительно дизайна — чёткие на HiDPI и при zoom камеры до 2×.
+ * Текстуры для быстрого старта (BootScene → меню): только иконки интерфейса,
+ * частицы и логотип. Тяжёлые текстуры салона (оборудование, питомцы, мебель)
+ * догружаются в фоне, пока игрок в меню, — запуск перестал «замерзать».
  */
-export function buildBaseTextureDefs(): SvgDef[] {
+export function buildBootTextureDefs(): SvgDef[] {
   const defs: SvgDef[] = [];
-
   for (const d of UI_ICONS) defs.push(hires(d, 2));
   defs.push(...PARTICLE_TEXTURES);
+  // логотип в меню показывается 700×282 — 1,4× запаса достаточно для чёткости и вдвое легче
+  defs.push(hires(LOGO, 1.4));
+  return defs;
+}
 
+/**
+ * Текстуры салона (грузятся в фоне после появления меню): оборудование,
+ * инструменты, помощница, товары, украшения, мебель, аватары и наложения состояний.
+ * Увеличены в 1,25–2× относительно дизайна — чёткие на HiDPI и при zoom камеры до 2×.
+ * Порядок важен: сначала то, что видно сразу при входе в салон.
+ */
+export function buildSalonTextureDefs(): SvgDef[] {
+  const defs: SvgDef[] = [];
   const big: SvgDef[] = [
     EQ_TABLE,
     EQ_MAT,
@@ -79,7 +90,6 @@ export function buildBaseTextureDefs(): SvgDef[] {
     TOOL_SCISSORS,
     TOOL_CARE,
     STAFF,
-    LOGO,
     CALM_BUBBLE,
     HAND_HINT,
   ];
@@ -91,18 +101,60 @@ export function buildBaseTextureDefs(): SvgDef[] {
   }
   // «Лавка мелочей»: иконки товаров и «надеваемые» украшения (в координатах питомца)
   for (const d of ITEM_ICONS) defs.push(hires(d, 2));
-  for (const d of WEAR_TEXTURES) defs.push(hires(d, 1.25));
   // «Обустройство салона»: спрайты мебели и иконки для витрины/обстановки
   for (const it of DECOR_ITEMS) {
     defs.push(hires(decorSprite(it.id), 1.5));
     defs.push(hires(decorIcon(it.id), 2));
   }
+  for (const d of WEAR_TEXTURES) defs.push(hires(d, 1.25));
   defs.push(
     hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, 1.25),
     hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, 1.25),
     hires({ key: 'ov_wet', svg: wetOverlaySVG(), w: 520, h: 520 }, 1.25),
   );
   return defs;
+}
+
+/** Полный список базовых текстур (для отладки и проверок). */
+export function buildBaseTextureDefs(): SvgDef[] {
+  return [...buildBootTextureDefs(), ...buildSalonTextureDefs()];
+}
+
+/** Уступает очередь браузеру: в простое (если есть) или на следующем тике. */
+const yieldForIdle = (): Promise<void> =>
+  new Promise((resolve) => {
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+    if (typeof ric === 'function') ric(() => resolve(), { timeout: 120 });
+    else setTimeout(resolve, 0);
+  });
+
+let salonTexturesPromise: Promise<void> | null = null;
+
+/**
+ * Фоновая догрузка текстур салона (запускается из меню после первого кадра).
+ * Текстуры растеризуются и загружаются в GPU по одной с уступом браузеру,
+ * поэтому меню остаётся отзывчивым, а к нажатию «Играть» всё уже готово.
+ */
+export function preloadSalonTextures(scene: Phaser.Scene): Promise<void> {
+  if (!salonTexturesPromise) {
+    salonTexturesPromise = (async () => {
+      const defs = buildSalonTextureDefs();
+      const total = defs.length;
+      let done = 0;
+      for (const d of defs) {
+        if (!scene.textures.exists(d.key)) await addSvgTexture(scene, d.key, d.svg);
+        done += 1;
+        if (scene.events) scene.events.emit('salon-textures-progress', done / total);
+        await yieldForIdle();
+      }
+    })();
+  }
+  return salonTexturesPromise;
+}
+
+/** Все ли текстуры салона уже в менеджере текстур. */
+export function salonTexturesReady(scene: Phaser.Scene): boolean {
+  return buildSalonTextureDefs().every((d) => scene.textures.exists(d.key));
 }
 
 /** Все ключи текстур одного питомца (2 состояния шерсти × (4 эмоции + моргание)). */

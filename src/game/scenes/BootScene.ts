@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { buildBaseTextureDefs, addSvgTexture } from '../art';
+import { buildBootTextureDefs, addSvgTexture } from '../art';
 import { FONT } from '../ui/widgets';
 
 /**
@@ -48,7 +48,8 @@ export class BootScene extends Phaser.Scene {
       /* шрифт не критичен */
     }
 
-    const defs = buildBaseTextureDefs();
+    // только лёгкий набор для меню: тяжёлые текстуры салона догружаются в фоне уже в меню
+    const defs = buildBootTextureDefs();
     const total = defs.length;
     let done = 0;
     const batch = 8;

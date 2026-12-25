@@ -287,10 +287,11 @@ export class SalonScene extends Phaser.Scene {
   /* --- немодальная карточка заказа --- */
   private clientCard!: Phaser.GameObjects.Container;
   private clientCardOpen = false;
-  /** Карточка заказа свёрнута к правому краю экрана (осталась только стрелочка). */
-  private clientCardCollapsed = false;
-  private clientCardTab!: Phaser.GameObjects.Container;
-  private clientCardTabArrow!: Phaser.GameObjects.Image;
+  /* --- карточка клиента слева (клипборд): сворачивается влево стрелочкой-язычком --- */
+  /** Карточка клиента слева свёрнута за левый край экрана (остался только язычок со стрелочкой). */
+  private clipboardCollapsed = false;
+  private clipTab!: Phaser.GameObjects.Container;
+  private clipTabArrow!: Phaser.GameObjects.Image;
 
   /* --- состояние смены --- */
   private schedule: Slot[] = [];
@@ -403,7 +404,7 @@ export class SalonScene extends Phaser.Scene {
     this.bgToken = 0;
     this.loadedPetId = null;
     this.clientCardOpen = false;
-    this.clientCardCollapsed = false;
+    this.clipboardCollapsed = false;
     this.compact = viewport.layout.compact;
     this.uiScale = viewport.uiScale;
     this.clipStageDots = [];
@@ -967,11 +968,11 @@ export class SalonScene extends Phaser.Scene {
 
     // на телефоне приподнимаем карточку клиента, чтобы она не пересекалась с подсказкой
     const clipLift = this.compact ? 108 : 0;
-    this.clipRoot.setPosition(l.left + 16 + (CLIP_W / 2) * s, l.bottom - 10 - (CLIP_H / 2) * s - clipLift);
+    this.clipRoot.setPosition(this.clipboardExpandedX(), this.clipboardY());
     this.clipRoot.setScale(s);
-    // язычок карточки заказа держится у правого края (свёрнуто) или у края самой карточки (раскрыто)
-    if (this.clientCardTab) {
-      this.clientCardTab.setPosition(this.clientCardCollapsed ? this.clientCardCollapsedTabX() : this.clientCardExpandedTabX(), 360);
+    // язычок карточки клиента: прижат к её правому краю, а в свёрнутом виде — к левому краю экрана
+    if (this.clipTab) {
+      this.clipTab.setPosition(this.clipboardCollapsed ? l.left + 20 : this.clipboardExpandedX() + (CLIP_W / 2) * s + 16, this.clipboardY());
     }
     this.promptRoot.setPosition(640, l.bottom - 8);
     this.promptRoot.setScale(s);
@@ -1137,15 +1138,107 @@ export class SalonScene extends Phaser.Scene {
     this.clipRoot.on('pointerup', () => {
       const c = this.current;
       if (!c || this.modal.isOpen) return;
-      if (c.stage === 'intro') {
-        if (!this.clientCardOpen) {
-          audio.play('click');
-          this.openClientCard();
-        } else if (this.clientCardCollapsed) {
-          this.expandClientCard();
-        }
+      if (c.stage === 'intro' && !this.clientCardOpen) {
+        audio.play('click');
+        this.openClientCard();
       }
     });
+
+    // «язычок»-стрелочка сбоку карточки клиента: сворачивает её влево и возвращает обратно
+    const tab = this.add.container(0, 0).setDepth(1001).setVisible(true);
+    const tg = this.add.graphics();
+    drawPanel(tg, -20, -44, 40, 88, {
+      radius: 20,
+      fill: 0xfff8f2,
+      border: 0xf3b8cb,
+      strokeWidth: 2.5,
+      shadow: true,
+      shadowAlpha: 0.2,
+      highlight: false,
+    });
+    tab.add(tg);
+    this.clipTabArrow = this.add.image(0, 0, 'icon_arrow').setDisplaySize(20, 20).setTint(0xd95f86);
+    tab.add(this.clipTabArrow);
+    tab.setSize(40, 88);
+    tab.setInteractive(new Phaser.Geom.Rectangle(0, 0, 40, 88), Phaser.Geom.Rectangle.Contains);
+    tab.input!.cursor = 'pointer';
+    tab.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+    });
+    tab.on('pointerup', () => {
+      if (this.modal.isOpen || !this.current) return;
+      this.toggleClipboard();
+    });
+    tab.on('pointerover', () => {
+      this.tweens.add({ targets: tab, scale: 1.08, duration: 110 });
+    });
+    tab.on('pointerout', () => {
+      this.tweens.add({ targets: tab, scale: 1, duration: 110 });
+    });
+    this.clipTab = tab;
+    this.refreshClipTab();
+  }
+
+  private clipboardY(): number {
+    const l = viewport.layout;
+    const s = this.uiScale;
+    const clipLift = this.compact ? 108 : 0;
+    return l.bottom - 10 - (CLIP_H / 2) * s - clipLift;
+  }
+
+  private clipboardExpandedX(): number {
+    return viewport.layout.left + 16 + (CLIP_W / 2) * this.uiScale;
+  }
+
+  private clipboardCollapsedX(): number {
+    return viewport.layout.left - (CLIP_W / 2) * this.uiScale - 16;
+  }
+
+  /** Стрелка показывает, куда «уедет» карточка: влево (свернуть) или вправо (развернуть). */
+  private refreshClipTab(): void {
+    this.clipTabArrow.setFlipX(!this.clipboardCollapsed);
+  }
+
+  private toggleClipboard(): void {
+    if (this.clipboardCollapsed) this.expandClipboard();
+    else this.collapseClipboard();
+  }
+
+  /** Свернуть карточку клиента слева вбок: она уезжает за левый край, остаётся аккуратный язычок со стрелочкой. */
+  private collapseClipboard(): void {
+    if (this.clipboardCollapsed) return;
+    this.clipboardCollapsed = true;
+    audio.play('click');
+    this.tweens.killTweensOf(this.clipRoot);
+    this.tweens.killTweensOf(this.clipTab);
+    this.tweens.add({ targets: this.clipRoot, x: this.clipboardCollapsedX(), duration: 230, ease: 'Cubic.easeIn' });
+    this.tweens.add({ targets: this.clipTab, x: viewport.layout.left + 20, scale: 1, duration: 230, ease: 'Cubic.easeOut' });
+    this.refreshClipTab();
+    if (this.current) this.setPromptFor(this.current);
+  }
+
+  /** Развернуть свёрнутую карточку клиента слева обратно. */
+  private expandClipboard(): void {
+    if (!this.clipboardCollapsed) return;
+    this.clipboardCollapsed = false;
+    audio.play('click');
+    this.tweens.killTweensOf(this.clipRoot);
+    this.tweens.killTweensOf(this.clipTab);
+    this.tweens.add({ targets: this.clipRoot, x: this.clipboardExpandedX(), duration: 250, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: this.clipTab, x: this.clipboardExpandedX() + (CLIP_W / 2) * this.uiScale + 16, scale: 1, duration: 230, ease: 'Cubic.easeOut' });
+    this.refreshClipTab();
+    if (this.current) this.setPromptFor(this.current);
+  }
+
+  /** Возвращает карточку клиента слева в развёрнутое положение без анимации (новый клиент, сброс сцены). */
+  private resetClipboardCollapse(showTab: boolean): void {
+    this.clipboardCollapsed = false;
+    this.tweens.killTweensOf(this.clipRoot);
+    this.tweens.killTweensOf(this.clipTab);
+    this.clipRoot.setPosition(this.clipboardExpandedX(), this.clipboardY());
+    this.clipTab.setPosition(this.clipboardExpandedX() + (CLIP_W / 2) * this.uiScale + 16, this.clipboardY());
+    this.clipTab.setVisible(showTab).setScale(1);
+    this.refreshClipTab();
   }
 
   /** Перерисовывает список процедур под маршрут конкретного клиента (2 колонки × до 4 строк). */
@@ -1173,6 +1266,7 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private refreshClipboardEmpty(): void {
+    this.resetClipboardCollapse(true);
     this.clipAvatar.setVisible(false);
     this.clipName.setText('Ждём клиента');
     this.clipBreed.setText('Ждём нового гостя');
@@ -1185,6 +1279,7 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private refreshClipboardFor(def: PetDef, route: StageId[]): void {
+    this.resetClipboardCollapse(true);
     this.clipAvatar.setTexture(avatarKey(def.id)).setDisplaySize(90, 90).setVisible(true);
     this.clipName.setText(def.name);
     this.clipBreed.setText(def.exotic ? `★ Эксклюзив · ${def.breed}` : def.breed);
@@ -1385,8 +1480,8 @@ export class SalonScene extends Phaser.Scene {
     }
     if (c.stage === 'intro') {
       this.setPrompt(
-        this.clientCardCollapsed
-          ? 'Свёрнуто — нажми на стрелку справа'
+        this.clipboardCollapsed
+          ? 'Свёрнуто — нажми на стрелку слева'
           : this.clientCardOpen
             ? 'Нажми «Начать уход» или закрой окно'
             : 'Нажми на карточку клиента слева',
@@ -1436,104 +1531,6 @@ export class SalonScene extends Phaser.Scene {
     this.clientCard.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
       ev.stopPropagation();
     });
-
-    // «язычок»-стрелочка сбоку: сворачивает окно заказа к правому краю и возвращает обратно
-    const tab = this.add.container(this.clientCardExpandedTabX(), 360).setDepth(2001).setVisible(false);
-    const tg = this.add.graphics();
-    drawPanel(tg, -22, -46, 44, 92, {
-      radius: 22,
-      fill: 0xfff8f2,
-      border: 0xf3b8cb,
-      strokeWidth: 2.5,
-      shadow: true,
-      shadowAlpha: 0.2,
-      highlight: false,
-    });
-    tab.add(tg);
-    this.clientCardTabArrow = this.add.image(0, 0, 'icon_arrow').setDisplaySize(22, 22).setTint(0xd95f86);
-    tab.add(this.clientCardTabArrow);
-    tab.setSize(44, 92);
-    tab.setInteractive(new Phaser.Geom.Rectangle(0, 0, 44, 92), Phaser.Geom.Rectangle.Contains);
-    tab.input!.cursor = 'pointer';
-    tab.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
-      ev.stopPropagation();
-    });
-    tab.on('pointerup', () => this.toggleClientCard());
-    tab.on('pointerover', () => {
-      if (this.clientCardOpen) this.tweens.add({ targets: tab, scale: 1.08, duration: 110 });
-    });
-    tab.on('pointerout', () => {
-      this.tweens.add({ targets: tab, scale: 1, duration: 110 });
-    });
-    this.clientCardTab = tab;
-  }
-
-  /** X язычка, когда окно заказа раскрыто: вплотную к правому краю карточки (640 + 340 + 22). */
-  private clientCardExpandedTabX(): number {
-    return 1002;
-  }
-
-  /** X язычка, когда окно свёрнуто: у правого края видимой области. */
-  private clientCardCollapsedTabX(): number {
-    return viewport.layout.right - 26;
-  }
-
-  /** Стрелка показывает, куда «уедет» окно: вправо (свернуть) или влево (развернуть). */
-  private refreshClientCardTab(): void {
-    this.clientCardTabArrow.setFlipX(this.clientCardCollapsed);
-  }
-
-  private toggleClientCard(): void {
-    if (!this.clientCardOpen) return;
-    if (this.clientCardCollapsed) this.expandClientCard();
-    else this.collapseClientCard();
-  }
-
-  /** Свернуть окно заказа вбок: остаётся только аккуратная стрелочка у края экрана. */
-  private collapseClientCard(): void {
-    if (!this.clientCardOpen || this.clientCardCollapsed) return;
-    this.clientCardCollapsed = true;
-    audio.play('click');
-    this.tweens.killTweensOf(this.clientCard);
-    this.tweens.killTweensOf(this.clientCardTab);
-    this.tweens.add({
-      targets: this.clientCard,
-      x: viewport.layout.right + 370,
-      duration: 220,
-      ease: 'Cubic.easeIn',
-      onComplete: () => {
-        if (this.clientCardCollapsed) this.clientCard.setVisible(false);
-      },
-    });
-    this.tweens.add({
-      targets: this.clientCardTab,
-      x: this.clientCardCollapsedTabX(),
-      scale: 1,
-      duration: 220,
-      ease: 'Cubic.easeOut',
-    });
-    this.refreshClientCardTab();
-    if (this.current) this.setPromptFor(this.current);
-  }
-
-  /** Развернуть свёрнутое окно заказа обратно в центр. */
-  private expandClientCard(): void {
-    if (!this.clientCardOpen || !this.clientCardCollapsed) return;
-    this.clientCardCollapsed = false;
-    audio.play('click');
-    this.tweens.killTweensOf(this.clientCard);
-    this.tweens.killTweensOf(this.clientCardTab);
-    this.clientCard.setVisible(true).setAlpha(1).setScale(1).setPosition(viewport.layout.right + 370, 360);
-    this.tweens.add({ targets: this.clientCard, x: 640, duration: 260, ease: 'Back.easeOut' });
-    this.tweens.add({
-      targets: this.clientCardTab,
-      x: this.clientCardExpandedTabX(),
-      scale: 1,
-      duration: 240,
-      ease: 'Cubic.easeOut',
-    });
-    this.refreshClientCardTab();
-    if (this.current) this.setPromptFor(this.current);
   }
 
   /** Отрисовывает содержимое карточки заказа для текущего клиента на этапе intro. */
@@ -1671,13 +1668,12 @@ export class SalonScene extends Phaser.Scene {
     if (!c || c.stage !== 'intro' || this.modal.isOpen) return;
     this.renderClientCard(c.def, c.route);
     this.clientCardOpen = true;
-    this.clientCardCollapsed = false;
+    // пока открыто окно заказа, оно перекрывает язычок карточки клиента — прячем его на время окна
+    // (если карточка уже свёрнута, язычок стоит у левого края экрана и окном не перекрывается)
+    if (!this.clipboardCollapsed) this.clipTab?.setVisible(false);
     this.tweens.killTweensOf(this.clientCard);
-    this.tweens.killTweensOf(this.clientCardTab);
     this.clientCard.setPosition(640, 360).setVisible(true).setScale(0.86).setAlpha(0);
     this.tweens.add({ targets: this.clientCard, scale: 1, alpha: 1, duration: 240, ease: 'Back.easeOut' });
-    this.clientCardTab.setPosition(this.clientCardExpandedTabX(), 360).setScale(1).setAlpha(1).setVisible(true);
-    this.refreshClientCardTab();
     audio.play('open');
     this.setPromptFor(c);
   }
@@ -1686,10 +1682,8 @@ export class SalonScene extends Phaser.Scene {
   private closeClientCard(): void {
     if (!this.clientCardOpen) return;
     this.clientCardOpen = false;
-    this.clientCardCollapsed = false;
+    if (!this.clipboardCollapsed) this.clipTab?.setVisible(true);
     audio.play('close');
-    this.tweens.killTweensOf(this.clientCardTab);
-    this.clientCardTab.setVisible(false).setScale(1);
     this.tweens.killTweensOf(this.clientCard);
     this.clientCard.setVisible(true).setAlpha(1).setScale(1).setPosition(640, 360);
     this.tweens.add({
@@ -1707,12 +1701,9 @@ export class SalonScene extends Phaser.Scene {
 
   private hideClientCardNow(): void {
     this.clientCardOpen = false;
-    this.clientCardCollapsed = false;
+    this.clipTab?.setVisible(true);
     this.tweens.killTweensOf(this.clientCard);
     this.clientCard.setVisible(false).setAlpha(1).setScale(1).setPosition(640, 360);
-    this.tweens.killTweensOf(this.clientCardTab);
-    this.clientCardTab?.setVisible(false).setScale(1);
-    this.refreshClientCardTab();
   }
 
   /* ======================================================================
@@ -1799,7 +1790,7 @@ export class SalonScene extends Phaser.Scene {
     this.setPromptFor(c);
     this.drawCalm(c.calm);
     this.updateHints(c, time);
-    const pulse = c.stage === 'intro' && (!this.clientCardOpen || this.clientCardCollapsed) ? 1 + Math.sin(time / 190) * 0.022 : 1;
+    const pulse = c.stage === 'intro' && !this.clientCardOpen && !this.clipboardCollapsed ? 1 + Math.sin(time / 190) * 0.022 : 1;
     this.clipRoot.setScale(this.uiScale * pulse);
   }
 
@@ -2452,8 +2443,14 @@ export class SalonScene extends Phaser.Scene {
 
   private updateHints(c: ClientRuntime, time: number): void {
     if (c.stage === 'intro') {
-      // окно заказа закрыто или свёрнуто — подсказываем нажать на карточку клиента слева
-      if (!this.clientCardOpen || this.clientCardCollapsed) {
+      // окно заказа закрыто — подсказываем нажать на карточку клиента слева (или на язычок, если она свёрнута)
+      if (this.clipboardCollapsed) {
+        const l = viewport.layout;
+        this.hintHand.setVisible(true);
+        this.hintHand.setTexture('hand_hint').setDisplaySize(72, 72);
+        this.hintHand.setPosition(l.left + 58 + Math.sin(time / 210) * 7, this.clipboardY() + 48);
+        this.hintHand.setFlipX(false);
+      } else if (!this.clientCardOpen) {
         const l = viewport.layout;
         this.hintHand.setVisible(true);
         this.hintHand.setTexture('hand_hint').setDisplaySize(80, 80);
@@ -3411,10 +3408,10 @@ export class SalonScene extends Phaser.Scene {
         // звёзды
         const starY = -h / 2 + 136;
         [-104, 0, 104].forEach((sx, i) => {
-          const base = this.add.image(sx, starY, 'icon_star').setDisplaySize(88, 88).setAlpha(0.32).setTint(0xb9a89e);
+          const base = this.add.image(sx, starY, 'icon_star').setDisplaySize(84, 84).setAlpha(0.32).setTint(0xb9a89e);
           content.add(base);
           if (i < r.stars) {
-            const lit = this.add.image(sx, starY, 'icon_star').setDisplaySize(96, 96);
+            const lit = this.add.image(sx, starY, 'icon_star').setDisplaySize(90, 90);
             const fullScale = lit.scaleX;
             lit.setScale(0);
             content.add(lit);
@@ -3446,9 +3443,9 @@ export class SalonScene extends Phaser.Scene {
         content.add(addText(this, -w / 2 + 204, -h / 2 + 314, statsLine, 15, '#8A6A58', { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
         // отзыв
-        const reviewY = -h / 2 + 352;
+        const reviewY = -h / 2 + 344;
         const box = this.add.graphics();
-        drawPanel(box, -w / 2 + 46, reviewY, w - 92, 88, {
+        drawPanel(box, -w / 2 + 46, reviewY, w - 92, 80, {
           radius: 22,
           fill: 0xfff4ea,
           border: 0xf3d3c0,
@@ -3457,7 +3454,7 @@ export class SalonScene extends Phaser.Scene {
           strokeWidth: 2.5,
         });
         content.add(box);
-        const rev = addText(this, 0, reviewY + 44, `«${r.review}»`, 18, COLORS.brown, {
+        const rev = addText(this, 0, reviewY + 40, `«${r.review}»`, 18, COLORS.brown, {
           fontStyle: 'normal',
           align: 'center',
           wordWrap: { width: w - 140 },
@@ -3466,7 +3463,7 @@ export class SalonScene extends Phaser.Scene {
         content.add(rev);
 
         // награды
-        const rewY = reviewY + 128;
+        const rewY = reviewY + 120;
         const coinIcon = this.add.image(-176, rewY, 'icon_coin').setDisplaySize(44, 44);
         content.add(coinIcon);
         const coinTxt = addText(this, -144, rewY, '+0', 38, '#B0791E').setOrigin(0, 0.5);
@@ -3501,29 +3498,37 @@ export class SalonScene extends Phaser.Scene {
         if (r.careId && r.careId !== 'care_base') bonusBits.push(`уход: ${ITEM_BY_ID[r.careId]?.short ?? r.careId}`);
         if (r.styleId) bonusBits.push(`украшение: ${ITEM_BY_ID[r.styleId]?.short ?? r.styleId}`);
         if ((r.bonusXpPct ?? 0) > 0) bonusBits.push(`+${Math.round((r.bonusXpPct ?? 0) * 100)}% опыта`);
+        let bonusBottom = rewY + 22;
         if (bonusBits.length > 0) {
-          content.add(
-            addText(this, 0, rewY + 34, bonusBits.join(' · '), 14.5, '#3E9F7C', {
-              fontStyle: 'normal',
-              align: 'center',
-              wordWrap: { width: w - 100 },
-              lineSpacing: 1,
-            }).setOrigin(0.5, 0),
-          );
+          const bitsT = addText(this, 0, rewY + 30, bonusBits.join(' · '), 12.5, '#3E9F7C', {
+            fontStyle: 'normal',
+            align: 'center',
+            wordWrap: { width: w - 70 },
+            lineSpacing: 1,
+          }).setOrigin(0.5, 0);
+          content.add(bitsT);
+          bonusBottom = rewY + 30 + bitsT.height;
         }
+
+        // кнопка «Далее» и кнопка рекламы: реклама ставится сразу ПОД подписями о бонусах
+        // (по их фактической высоте) и никогда не перекрывает текст и кнопку «Далее»
+        const nextY = h / 2 - 42;
+        const nextTop = nextY - 31 - 6;
+        const adH = 42;
+        const adY = Math.min(nextTop - 8 - adH / 2, bonusBottom + 12 + adH / 2);
 
         // Rewarded-реклама: ×2 монеты за визит (один раз на клиента)
         if (!c.adDoubled) {
           const adBtn = new UIButton(this, {
             x: 0,
-            y: 238,
+            y: adY,
             w: 360,
-            h: 46,
+            h: adH,
             icon: 'icon_ad',
             label: `×2 монеты: +${r.coins} за рекламу`,
             color: 'gold',
-            fontSize: 18,
-            radius: 24,
+            fontSize: 17,
+            radius: 21,
             onClick: () => {
               if (c.adDoubled) return;
               void this.watchRewarded(AD_PLACEMENTS.resultX2, () => {
@@ -3538,7 +3543,7 @@ export class SalonScene extends Phaser.Scene {
           content.add(adBtn);
         } else {
           content.add(
-            addText(this, 0, 238, `Бонус за рекламу получен: +${r.coins} монет`, 16, '#3E9F7C', { fontStyle: 'normal' }).setOrigin(0.5),
+            addText(this, 0, adY, `Бонус за рекламу получен: +${r.coins} монет`, 16, '#3E9F7C', { fontStyle: 'normal' }).setOrigin(0.5),
           );
         }
 
@@ -3547,9 +3552,9 @@ export class SalonScene extends Phaser.Scene {
         const nextLabel = hasMore && !this.closing ? 'Следующий клиент' : 'Завершить день';
         const btn = new UIButton(this, {
           x: 0,
-          y: h / 2 - 42,
+          y: nextY,
           w: 360,
-          h: 64,
+          h: 62,
           icon: 'icon_arrow',
           label: nextLabel,
           color: 'pink',
@@ -3726,34 +3731,45 @@ export class SalonScene extends Phaser.Scene {
           content.add(addText(this, w / 2 - 90, y, val, 22, COLORS.pinkDeep).setOrigin(1, 0.5));
         });
         const noteY = -h / 2 + 132 + rows.length * 50 + 18;
+        let noteBottom = noteY;
         if (perfect) {
-          content.add(
-            addText(this, 0, noteY, `Идеальный день! Ни одной паники — бонус +${bonus} монет!`, 19, '#3E9F7C', {
-              align: 'center',
-              wordWrap: { width: w - 110 },
-              lineSpacing: 2,
-            }).setOrigin(0.5, 0),
-          );
+          const t = addText(this, 0, noteY, `Идеальный день! Ни одной паники — бонус +${bonus} монет!`, 19, '#3E9F7C', {
+            align: 'center',
+            wordWrap: { width: w - 110 },
+            lineSpacing: 2,
+          }).setOrigin(0.5, 0);
+          content.add(t);
+          noteBottom = noteY + t.height;
         } else {
-          content.add(addText(this, 0, noteY + 4, 'Завтра салон снова откроется в 10:00 и ждёт гостей!', 18, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5, 0));
+          const t = addText(this, 0, noteY + 4, 'Завтра салон снова откроется в 10:00 и ждёт гостей!', 18, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: w - 110 } }).setOrigin(0.5, 0);
+          content.add(t);
+          noteBottom = noteY + 4 + t.height;
         }
         const hint = this.nextUnlockHint();
+        let hintBottom = noteBottom;
         if (hint) {
-          content.add(addText(this, 0, noteY + 40, hint, 16, '#7E68C8', { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 110 } }).setOrigin(0.5, 0));
+          const ht = addText(this, 0, noteBottom + 14, hint, 16, '#7E68C8', { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 110 } }).setOrigin(0.5, 0);
+          content.add(ht);
+          hintBottom = noteBottom + 14 + ht.height;
         }
-        // Rewarded-реклама: дополнительный бонус к итогам дня (раз в день)
+        // Rewarded-реклама: дополнительный бонус к итогам дня (раз в день).
+        // Кнопка ставится под текстом и с зазором от кнопки «Новый день», чтобы ничего не перекрывать.
         const adBonus = dayAdBonus(coins);
+        const newDayY = h / 2 - 46;
+        const newDayTop = newDayY - 32 - 6;
+        const dayAdH = 44;
+        const dayAdY = Math.min(newDayTop - 10 - dayAdH / 2, Math.max(206, hintBottom + 16 + dayAdH / 2));
         if (this.store.dayBonusAvailable()) {
           const adBtn = new UIButton(this, {
             x: 0,
-            y: 246,
+            y: dayAdY,
             w: 350,
-            h: 46,
+            h: dayAdH,
             icon: 'icon_ad',
             label: `Бонус дня +${adBonus} за рекламу`,
             color: 'gold',
             fontSize: 17,
-            radius: 23,
+            radius: 22,
             onClick: () => {
               void this.watchRewarded(AD_PLACEMENTS.dayBonus, () => {
                 if (this.store.grantDayBonus(adBonus)) {
@@ -3768,9 +3784,9 @@ export class SalonScene extends Phaser.Scene {
         }
         const btn = new UIButton(this, {
           x: 0,
-          y: h / 2 - 48,
+          y: newDayY,
           w: 320,
-          h: 64,
+          h: 62,
           icon: 'icon_sun',
           label: 'Новый день',
           color: 'pink',
@@ -4050,11 +4066,12 @@ export class SalonScene extends Phaser.Scene {
   private buildRenoStylesTab(c: Phaser.GameObjects.Container): void {
     const d = this.store.data;
     const cardW = 320;
-    const cardH = 204;
+    // карточка выше: описание стиля (до трёх строк) помещается над кнопкой без наложения
+    const cardH = 236;
     const pos: Array<[number, number]> = [];
     for (let i = 0; i < STYLES.length; i++) {
-      if (i < 3) pos.push([-500 + i * 340, -192]);
-      else pos.push([STYLES.length === 5 ? -330 + (i - 3) * 340 : -500 + (i - 3) * 340, 24]);
+      if (i < 3) pos.push([-500 + i * 340, -196]);
+      else pos.push([STYLES.length === 5 ? -330 + (i - 3) * 340 : -500 + (i - 3) * 340, 50]);
     }
     STYLES.forEach((s, i) => {
       const [x, y] = pos[i];
@@ -4077,16 +4094,16 @@ export class SalonScene extends Phaser.Scene {
       c.add(g);
       c.add(addText(this, x + cardW / 2, y + 110, s.name, 20, COLORS.brown).setOrigin(0.5));
       c.add(
-        addText(this, x + cardW / 2, y + 132, s.desc, 13, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 36 }, lineSpacing: 1 }).setOrigin(0.5, 0),
+        addText(this, x + cardW / 2, y + 130, s.desc, 12.5, COLORS.brownSoft, { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 36 }, lineSpacing: 1 }).setOrigin(0.5, 0),
       );
       const owned = d.stylesOwned.includes(s.id);
       const active = d.style === s.id;
       if (active) {
-        const btn = new UIButton(this, { x: x + cardW / 2, y: y + cardH - 28, w: 210, h: 40, icon: 'icon_check', label: 'Выбран', color: 'gold', fontSize: 18, radius: 20, onClick: () => undefined });
+        const btn = new UIButton(this, { x: x + cardW / 2, y: y + cardH - 32, w: 210, h: 40, icon: 'icon_check', label: 'Выбран', color: 'gold', fontSize: 18, radius: 20, onClick: () => undefined });
         btn.setEnabled(false);
         c.add(btn);
       } else if (owned) {
-        c.add(new UIButton(this, { x: x + cardW / 2, y: y + cardH - 28, w: 210, h: 40, label: 'Выбрать', color: 'mint', fontSize: 18, radius: 20, onClick: () => this.doStyleSelect(s.id) }));
+        c.add(new UIButton(this, { x: x + cardW / 2, y: y + cardH - 32, w: 210, h: 40, label: 'Выбрать', color: 'mint', fontSize: 18, radius: 20, onClick: () => this.doStyleSelect(s.id) }));
       } else {
         const chk = this.store.canBuyStyle(s.id);
         let label = String(s.cost);
@@ -4097,7 +4114,7 @@ export class SalonScene extends Phaser.Scene {
         }
         const btn = new UIButton(this, {
           x: x + cardW / 2,
-          y: y + cardH - 28,
+          y: y + cardH - 32,
           w: 210,
           h: 40,
           icon,
@@ -4213,22 +4230,30 @@ export class SalonScene extends Phaser.Scene {
    */
   private buildRenoItemsTab(c: Phaser.GameObjects.Container): void {
     const d = this.store.data;
-    // шапка: кошелёк слева, подарочный набор за рекламу справа
-    c.add(this.add.image(-508, -190, 'icon_coin').setDisplaySize(28, 28));
-    c.add(addText(this, -486, -190, `${d.coins}`, 22, '#7A5220').setOrigin(0, 0.5));
-    c.add(addText(this, -416, -190, '· Лавка мелочей: выбери уход, угости питомца и укрась его в финале', 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    // шапка: кошелёк слева, подарочный набор за рекламу справа.
+    // Строка шапки опущена ниже вкладок и подобрана так, чтобы кнопка рекламы не наезжала на них.
+    const headY = -181;
+    c.add(this.add.image(-514, headY, 'icon_coin').setDisplaySize(26, 26));
+    c.add(addText(this, -494, headY, `${d.coins}`, 21, '#7A5220').setOrigin(0, 0.5));
+    c.add(
+      addText(this, -424, headY, 'Лавка мелочей: выбери уход, угости питомца и укрась его в финале', 14, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        wordWrap: { width: 560 },
+        lineSpacing: 0,
+      }).setOrigin(0, 0.5),
+    );
 
     const bundleAvail = this.store.adBundleAvailable();
     const adBtn = new UIButton(this, {
-      x: 360,
-      y: -190,
-      w: 360,
-      h: 44,
+      x: 370,
+      y: headY,
+      w: 330,
+      h: 36,
       icon: 'icon_ad',
       label: bundleAvail ? 'Подарочный набор за рекламу (1/день)' : 'Набор на сегодня получен',
       color: bundleAvail ? 'gold' : 'cream',
-      fontSize: 15,
-      radius: 22,
+      fontSize: 14,
+      radius: 18,
       onClick: () => {
         if (!this.store.adBundleAvailable()) return;
         void this.watchRewarded(AD_PLACEMENTS.itemBundle, () => {
@@ -4245,40 +4270,56 @@ export class SalonScene extends Phaser.Scene {
     if (!bundleAvail) adBtn.setEnabled(false);
     c.add(adBtn);
 
-    // витрина: 5 колонок × 3 ряда
+    // витрина: 5 колонок × 3 ряда. Карточка выше (146), а тексты внутри неё
+    // укладываются по фактической высоте: название → эффект → кнопка покупки внизу.
     const cols = 5;
     const cardW = 200;
-    const cardH = 140;
+    const cardH = 146;
     SHOP_ORDER.forEach((id, i) => {
       const def = ITEM_BY_ID[id];
       if (!def) return;
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const x = -514 + col * 206;
-      const y = -148 + row * 146;
+      const x = -512 + col * 206;
+      const y = -152 + row * 150;
       const cx = x + cardW / 2;
       const have = this.store.itemCount(id);
       const chk = this.store.canBuyItem(id);
       addCard(c, this, x, y, cardW, cardH, { fill: have > 0 ? 0xfffdf9 : 0xffffff, fillAlpha: 0.86, border: chk.ok ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
-      c.add(this.add.image(cx, y + 26, def.icon).setDisplaySize(34, 34));
-      c.add(addText(this, cx, y + 44, def.name, 13.5, COLORS.brown, { align: 'center', wordWrap: { width: cardW - 18 }, lineSpacing: 0 }).setOrigin(0.5, 0));
-      c.add(
-        addText(this, cx, y + 64, itemEffectText(def), 11, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cardW - 18 }, lineSpacing: 0 }).setOrigin(0.5, 0),
-      );
-      c.add(addText(this, cx, y + 98, have > 0 ? `В запасе: ${have}` : 'Нет в наличии', 12, have > 0 ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+      c.add(this.add.image(cx, y + 21, def.icon).setDisplaySize(30, 30));
+      const nameT = addText(this, cx, y + 38, def.name, 13, COLORS.brown, { align: 'center', wordWrap: { width: cardW - 20 }, lineSpacing: 0 }).setOrigin(0.5, 0);
+      c.add(nameT);
+      const effT = addText(this, cx, y + 38 + nameT.height + 2, itemEffectText(def), 10.5, '#3E9F7C', {
+        fontStyle: 'normal',
+        align: 'center',
+        wordWrap: { width: cardW - 20 },
+        lineSpacing: 0,
+      }).setOrigin(0.5, 0);
+      c.add(effT);
+      // наличие — компактной плашкой «×N» в правом верхнем углу карточки (не мешает описанию и кнопке)
+      if (have > 0) {
+        const bw = 28 + String(Math.min(have, 99)).length * 8;
+        const bg = this.add.graphics();
+        bg.fillStyle(0xdff5eb, 0.97);
+        bg.fillRoundedRect(x + cardW - bw - 6, y + 6, bw, 18, 9);
+        bg.lineStyle(1.8, 0x63c79c, 0.9);
+        bg.strokeRoundedRect(x + cardW - bw - 6, y + 6, bw, 18, 9);
+        c.add(bg);
+        c.add(addText(this, x + cardW - 6 - bw / 2, y + 15, `×${have}`, 11, '#2F7D62', { fontStyle: 'bold' }).setOrigin(0.5));
+      }
       let label = `Купить · ${def.price}`;
       let enabled = chk.ok;
       if (chk.reason === 'level') label = `С ${chk.reqLevel} ур.`;
       else if (chk.reason === 'coins') label = `Нужно ${def.price}`;
       const btn = new UIButton(this, {
         x: cx,
-        y: y + 120,
-        w: 164,
-        h: 30,
+        y: y + cardH - 19,
+        w: 170,
+        h: 28,
         label,
         color: chk.ok ? 'mint' : 'cream',
-        fontSize: 14,
-        radius: 15,
+        fontSize: 13.5,
+        radius: 14,
         onClick: () => {
           if (!this.store.buyItem(id)) {
             audio.play('error');
@@ -4561,17 +4602,17 @@ export class SalonScene extends Phaser.Scene {
           const elsewhere = this.store.decorSlotOf(it.id);
           const cx = x + cw / 2;
           addCard(c, this, x, y, cw, ch, { fill: here ? 0xfff8e6 : 0xffffff, fillAlpha: 0.9, border: here ? 0xf0c060 : 0xf0d5c6, radius: 14 });
-          c.add(this.add.image(cx, y + 20, it.icon).setDisplaySize(30, 30));
-          c.add(addText(this, cx, y + 36, it.name, 11.5, COLORS.brown, { align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0));
+          c.add(this.add.image(cx, y + 18, it.icon).setDisplaySize(28, 28));
+          c.add(addText(this, cx, y + 34, it.name, 11, COLORS.brown, { align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0));
           c.add(
-            addText(this, cx, y + 64, decorEffectText(it), 9.5, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0),
+            addText(this, cx, y + 58, decorEffectText(it), 9, '#3E9F7C', { fontStyle: 'normal', align: 'center', wordWrap: { width: cw - 12 }, lineSpacing: -1 }).setOrigin(0.5, 0),
           );
           const label = here ? 'Убрать' : elsewhere ? 'Перенести' : 'Поставить';
           const btn = new UIButton(this, {
             x: cx,
-            y: y + 92,
+            y: y + 94,
             w: cw - 22,
-            h: 24,
+            h: 22,
             label,
             color: here ? 'cream' : 'mint',
             fontSize: 12,
@@ -4667,21 +4708,22 @@ export class SalonScene extends Phaser.Scene {
     const colW = 500;
     c.add(addText(this, leftX, -176, `Пространство салона · мест для мебели: ${unlockedSlotCount(d.space)}`, 19, COLORS.brown).setOrigin(0, 0.5));
     SPACE_TIERS.forEach((t, i) => {
-      const y = -148 + i * 126;
+      // карточки выше и с большим шагом: описание (до 4 строк) не заходит под кнопку справа
+      const y = -150 + i * 142;
       const owned = d.space >= t.tier;
       const isNext = d.space + 1 === t.tier;
-      addCard(c, this, leftX, y, colW, 118, { fill: owned ? 0xf1fbf6 : 0xffffff, fillAlpha: 0.86, border: owned ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
+      addCard(c, this, leftX, y, colW, 132, { fill: owned ? 0xf1fbf6 : 0xffffff, fillAlpha: 0.86, border: owned ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
       c.add(addText(this, leftX + 20, y + 24, t.name, 19, COLORS.brown).setOrigin(0, 0.5));
       c.add(
-        addText(this, leftX + 20, y + 44, `${t.workplaces} ${t.workplaces === 1 ? 'рабочее место' : 'рабочих места'}${i > 0 ? ` · с ${t.reqLevel} ур.` : ''}`, 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
+        addText(this, leftX + 20, y + 46, `${t.workplaces} ${t.workplaces === 1 ? 'рабочее место' : 'рабочих места'}${i > 0 ? ` · с ${t.reqLevel} ур.` : ''}`, 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
       );
       c.add(
-        addText(this, leftX + 20, y + 64, t.desc, 12.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: colW - 190 }, lineSpacing: 1 }).setOrigin(0, 0),
+        addText(this, leftX + 20, y + 64, t.desc, 12.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: colW - 240 }, lineSpacing: 1 }).setOrigin(0, 0),
       );
       if (t.tier === 0) {
-        c.add(addText(this, leftX + colW - 20, y + 92, owned ? 'Текущий зал' : '', 15, '#3E9F7C').setOrigin(1, 0.5));
+        c.add(addText(this, leftX + colW - 20, y + 98, owned ? 'Текущий зал' : '', 15, '#3E9F7C').setOrigin(1, 0.5));
       } else if (owned) {
-        c.add(addText(this, leftX + colW - 20, y + 92, 'Расширено', 16, '#3E9F7C').setOrigin(1, 0.5));
+        c.add(addText(this, leftX + colW - 20, y + 98, 'Расширено', 16, '#3E9F7C').setOrigin(1, 0.5));
       } else {
         const chk = this.store.canBuySpace();
         let label = `Расширить · ${t.cost}`;
@@ -4692,7 +4734,7 @@ export class SalonScene extends Phaser.Scene {
         else enabled = true;
         const btn = new UIButton(this, {
           x: leftX + colW - 104,
-          y: y + 90,
+          y: y + 96,
           w: 176,
           h: 34,
           icon: enabled ? 'icon_coin' : undefined,
@@ -4724,16 +4766,17 @@ export class SalonScene extends Phaser.Scene {
     const cap = employeeCapacity(d.space);
     c.add(addText(this, rx, -176, `Штат и пассивный доход · сотрудников: ${d.employees.length} / ${cap}`, 19, COLORS.brown).setOrigin(0, 0.5));
     EMPLOYEES.forEach((e, i) => {
-      const y = -144 + i * 108;
+      // карточка выше; тексты ограничены по ширине левее кнопки найма (её левый край — rx + 339)
+      const y = -146 + i * 118;
       const hired = d.employees.includes(e.id);
       const chk = this.store.canHireEmployee(e.id);
-      addCard(c, this, rx, y, rw, 100, { fill: hired ? 0xf1fbf6 : 0xffffff, fillAlpha: 0.86, border: hired ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
-      this.drawAvatar(c, rx + 42, y + 50, 26, e.color, e.accent, e.letter);
+      addCard(c, this, rx, y, rw, 110, { fill: hired ? 0xf1fbf6 : 0xffffff, fillAlpha: 0.86, border: hired ? 0xa7e0cb : 0xf0d5c6, radius: 18 });
+      this.drawAvatar(c, rx + 42, y + 55, 26, e.color, e.accent, e.letter);
       c.add(addText(this, rx + 80, y + 22, e.name, 18, COLORS.brown).setOrigin(0, 0.5));
-      c.add(addText(this, rx + 80, y + 43, `${e.role} · рабочее место №${e.workplace}`, 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-      c.add(addText(this, rx + 80, y + 66, employeeEffectText(e), 12.5, '#3E9F7C', { fontStyle: 'normal', wordWrap: { width: rw - 250 } }).setOrigin(0, 0.5));
+      c.add(addText(this, rx + 80, y + 43, `${e.role} · место №${e.workplace}`, 12, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 250 } }).setOrigin(0, 0.5));
+      c.add(addText(this, rx + 80, y + 64, employeeEffectText(e), 12, '#3E9F7C', { fontStyle: 'normal', wordWrap: { width: 250 }, lineSpacing: 0 }).setOrigin(0, 0));
       if (hired) {
-        c.add(addText(this, rx + rw - 18, y + 50, 'Работает', 16, '#3E9F7C').setOrigin(1, 0.5));
+        c.add(addText(this, rx + rw - 18, y + 55, 'Работает', 16, '#3E9F7C').setOrigin(1, 0.5));
       } else {
         let label = `Нанять · ${e.hireCost}`;
         if (chk.reason === 'level') label = `С ${chk.reqLevel} ур.`;
@@ -4742,7 +4785,7 @@ export class SalonScene extends Phaser.Scene {
         else if (chk.reason === 'coins') label = `Нужно ${e.hireCost}`;
         const btn = new UIButton(this, {
           x: rx + rw - 86,
-          y: y + 50,
+          y: y + 55,
           w: 150,
           h: 40,
           icon: chk.ok ? 'icon_coin' : undefined,
@@ -4766,8 +4809,8 @@ export class SalonScene extends Phaser.Scene {
       }
     });
     // сводка дохода
-    const sy = -144 + EMPLOYEES.length * 108;
-    addCard(c, this, rx, sy, rw, 104, { fill: 0xfff8e6, fillAlpha: 0.9, border: 0xf0c060, radius: 18 });
+    const sy = -146 + EMPLOYEES.length * 118;
+    addCard(c, this, rx, sy, rw, 116, { fill: 0xfff8e6, fillAlpha: 0.9, border: 0xf0c060, radius: 18 });
     const rate = this.store.passiveRatePerHour();
     const staff = d.upgrades.staff;
     const empRate = this.store.employeeBonuses.rate;
@@ -4785,7 +4828,7 @@ export class SalonScene extends Phaser.Scene {
       ).setOrigin(0, 0),
     );
     c.add(
-      addText(this, rx + 18, sy + 74, 'Доход копится, пока вас нет в игре (до 4 часов, 24/7 — до 8 часов). Рабочие места открываются расширением зала.', 11.5, COLORS.brownSoft, {
+      addText(this, rx + 18, sy + 84, 'Доход копится, пока вас нет в игре (до 4 часов, 24/7 — до 8 часов). Рабочие места открываются расширением зала.', 11.5, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: rw - 36 },
         lineSpacing: 1,
@@ -5133,8 +5176,9 @@ export class SalonScene extends Phaser.Scene {
         content.add(adCoinBtn);
         refreshers.push(() => {
           const left = this.store.adExtraLeft();
-          if (left <= 0) adCoinBtn.setColor('cream').setEnabled(false).setLabel('Бонус за рекламу на сегодня получен');
-          else adCoinBtn.setColor('gold').setEnabled(true).setLabel(`Реклама: +${AD_EXTRA_COINS} монет (${left}/${AD_EXTRA_COINS_PER_DAY})`);
+          // короткая подпись для выключенной кнопки — длинная вылезала за её края
+          if (left <= 0) adCoinBtn.setColor('cream').setEnabled(false).setIconVisible(false).setLabel('Бонус на сегодня получен');
+          else adCoinBtn.setColor('gold').setEnabled(true).setIconVisible(true).setLabel(`Реклама: +${AD_EXTRA_COINS} монет (${left}/${AD_EXTRA_COINS_PER_DAY})`);
         });
 
         const colW = 548;
@@ -5159,7 +5203,8 @@ export class SalonScene extends Phaser.Scene {
           const subT = addText(this, x + 88, y + 36, def.subtitle.toUpperCase(), 11, '#B48C7C', { fontStyle: 'normal' });
           subT.setLetterSpacing(1);
           content.add(subT);
-          const effT = addText(this, x + 88, y + 51, '', 12.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 310 }, lineSpacing: 0 });
+          // ширина текста ограничена так, чтобы он не доходил до кнопки покупки (её левый край — x + 394)
+          const effT = addText(this, x + 88, y + 51, '', 12.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 292 }, lineSpacing: 0 });
           content.add(effT);
           const pips = this.add.graphics();
           content.add(pips);
@@ -5325,13 +5370,15 @@ export class SalonScene extends Phaser.Scene {
           const update = (): void => {
             const qq = this.store.data.quests[idx];
             if (!qq) return;
+            // полоса прогресса заканчивается левее кнопки «Получить» (её левый край — leftX + 327)
+            const barW = colW - 212;
             bar.clear();
             bar.fillStyle(0xf3dcd2, 1);
-            bar.fillRoundedRect(leftX + 20, y + 74, colW - 40, 14, 7);
+            bar.fillRoundedRect(leftX + 20, y + 74, barW, 14, 7);
             const ratio = Phaser.Math.Clamp(qq.progress / qq.target, 0, 1);
             if (ratio > 0) {
               bar.fillStyle(qq.claimed ? 0xa7e0cb : 0xffc24a, 1);
-              bar.fillRoundedRect(leftX + 20, y + 74, Math.max(14, (colW - 40) * ratio), 14, 7);
+              bar.fillRoundedRect(leftX + 20, y + 74, Math.max(14, barW * ratio), 14, 7);
             }
             ptxt.setText(`Прогресс: ${Math.min(qq.progress, qq.target)} / ${qq.target}${qq.claimed ? ' · получено' : ''}`);
             btn.setVisible(!qq.claimed);
@@ -5428,7 +5475,7 @@ export class SalonScene extends Phaser.Scene {
       queueLeft: Math.max(0, this.schedule.length - this.slotIndex),
       modalOpen: this.modal.isOpen,
       clientCardOpen: this.clientCardOpen,
-      clientCardCollapsed: this.clientCardCollapsed,
+      clipboardCollapsed: this.clipboardCollapsed,
       route: c ? [...c.route] : [],
       routeIdx: c ? c.routeIdx : 0,
       stepProgress: c ? this.stepProgress(c) : 0,
