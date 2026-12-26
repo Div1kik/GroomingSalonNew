@@ -132,3 +132,23 @@ export const AD_EXTRA_COINS_PER_DAY = 3;
 export function dayAdBonus(dayCoins: number): number {
   return Math.max(40, Math.round(dayCoins * 0.4));
 }
+
+/* ============================ Набор мастера (VK Votes) ============================ */
+
+/**
+ * Необязательный виртуальный набор за голоса VK (VKWebAppShowOrderBox, товар `groomer_kit`).
+ * Доступен только в VK Mini Apps; покупатель получает монеты и расходные товары.
+ * Цена задаётся в панели управления приложением VK (в игре не показывается).
+ */
+export const VK_KIT = {
+  id: 'groomer_kit',
+  name: 'Набор мастера',
+  desc: 'Монеты и запас товаров для идеального визита',
+  coins: 250,
+  items: {
+    care_balm: 3,
+    treat_biscuit: 3,
+    bow_pink: 2,
+  } as Record<string, number>,
+  note: 'Покупка за голоса VK (VK Votes) — необязательна и ни на что не влияет: всё в игре можно получить бесплатно.',
+};

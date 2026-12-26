@@ -8,8 +8,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode/versionName должны совпадать с src/game/version.ts (от них зависит обновление «поверх»)
-        versionCode 23
-        versionName "1.13.0"
+        versionCode 24
+        versionName "1.14.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -27,6 +27,24 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        // Релизная подпись для RuStore / Google Play: ключ и пароли передаются переменными
+        // окружения в CI (секреты ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+        // ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Без них release-сборка подписывается
+        // тестовым ключом — чтобы её можно было собрать локально и проверить.
+        release {
+            def ksFile = System.getenv("ANDROID_KEYSTORE_FILE")
+            if (ksFile && file(ksFile).exists()) {
+                storeFile file(ksFile)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ''
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: ''
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: ''
+            } else {
+                storeFile file('../debug.keystore')
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
     }
     buildTypes {
         debug {
@@ -35,6 +53,7 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
         }
     }
 }

@@ -1,6 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">Лапки и бантики</string>
+    <string name="copyright">© Easy Dopamine Games</string>
     <string name="title_activity_main">Лапки и бантики</string>
     <string name="package_name">ru.div1kik.groomingsalon</string>
     <string name="custom_url_scheme">ru.div1kik.groomingsalon</string>

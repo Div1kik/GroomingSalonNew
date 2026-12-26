@@ -83,6 +83,31 @@ export const MG_ICONS: SvgDef[] = [
     '',
     `<path d="M20 14 L32 26 L44 14 M20 32 L32 44 L44 32" fill="none" stroke="#7A5A48" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>`,
   ),
+  // соц. механики площадок (v1.14): друзья и «поделиться»
+  I(
+    'icon_friends',
+    `${lin('fr', [
+      [0, '#FFE3EC'],
+      [1, '#FF9EBC'],
+    ])}${SH}`,
+    `<g filter="url(#sh)">
+      <circle cx="24" cy="26" r="10" fill="#FFD6E1" stroke="#E06A8E" stroke-width="2.6"/>
+      <circle cx="24" cy="24" r="6.4" fill="#FFF8F4"/>
+      <path d="M8 56 C8 44 16 39 24 39 C32 39 40 44 40 56 Z" fill="url(#fr)" stroke="#E06A8E" stroke-width="2.6" stroke-linejoin="round"/>
+      <circle cx="43" cy="30" r="8.6" fill="#D9ECFF" stroke="#6FA8D8" stroke-width="2.6"/>
+      <circle cx="43" cy="28.4" r="5.4" fill="#FFFBF7"/>
+      <path d="M31 58 C31 48 37 44 43 44 C49 44 56 48 56 58 Z" fill="#D9ECFF" stroke="#6FA8D8" stroke-width="2.6" stroke-linejoin="round"/>
+    </g>`,
+  ),
+  I(
+    'icon_share',
+    `${SH}`,
+    `<g filter="url(#sh)">
+      <path d="M30 36 L52 18" stroke="#7E68C8" stroke-width="6" stroke-linecap="round"/>
+      <path d="M40 14 H54 V28" fill="none" stroke="#7E68C8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M46 36 V46 C46 50 44 52 40 52 H16 C12 52 10 50 10 46 V22 C10 18 12 16 16 16 H26" fill="none" stroke="#B39BEA" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>`,
+  ),
   I(
     'icon_replay',
     '',

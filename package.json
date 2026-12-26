@@ -1,8 +1,10 @@
 {
   "name": "grooming-salon",
   "private": true,
-  "version": "1.13.0",
-  "description": "Груминг-салон «Лапки и бантики» — уютная 2D-игра на Phaser 3 + TypeScript + Vite",
+  "version": "1.14.0",
+  "description": "Груминг-салон «Лапки и бантики» — уютная 2D-игра на Phaser 3 + TypeScript + Vite от Easy Dopamine Games",
+  "author": "Easy Dopamine Games",
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +19,7 @@
     "@capacitor/cli": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "@fontsource/nunito": "^5.3.1",
+    "@vkontakte/vk-bridge": "^2.15.1",
     "phaser": "^3.90.0"
   },
   "devDependencies": {

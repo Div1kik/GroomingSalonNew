@@ -129,13 +129,11 @@ export function buildBaseTextureDefs(): SvgDef[] {
   return [...buildBootTextureDefs(), ...buildSalonTextureDefs()];
 }
 
-/** Уступает очередь браузеру: в простое (если есть) или на следующем тике. */
-const yieldForIdle = (): Promise<void> =>
-  new Promise((resolve) => {
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
-    if (typeof ric === 'function') ric(() => resolve(), { timeout: 120 });
-    else setTimeout(resolve, 0);
-  });
+/**
+ * Уступает очередь браузеру на следующем тике: кадр успевает отрисоваться, а фоновая
+ * догрузка ~100 текстур не растягивается на 120-мс таймаут requestIdleCallback для каждой.
+ */
+const yieldForIdle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 let salonTexturesPromise: Promise<void> | null = null;
 

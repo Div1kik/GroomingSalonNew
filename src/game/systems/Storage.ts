@@ -6,10 +6,11 @@
  *  - Яндекс Игры (window.YaGames → player.setData/getData, с фолбэком в localStorage);
  *  - VK Mini Apps (window.vkBridge → VKWebAppStorageSet/Get).
  *
- * Чтобы подключить площадку, достаточно добавить её SDK в index.html —
- * игра сама обнаружит его при старте. Интерфейс StorageAdapter намеренно
- * минимальный, чтобы позже добавить облачные сейвы и рекламу без правок геймплея.
+ * VK Bridge подключается сам (npm-пакет @vkontakte/vk-bridge), когда игра открыта
+ * внутри VK / Одноклассников; SDK Яндекс Игр догружается только на доменах Яндекса.
+ * На обычном сайте и в приложении RuStore используется localStorage — интернет не нужен.
  */
+import { VK_CHUNK_BYTES, VK_CHUNK_PREFIX, VK_SAVE_KEY, chunkUtf8, detectVKEnv, initVKBridge, isChunkedMarker, subscribeVKBridge } from './vk';
 
 export interface StorageAdapter {
   readonly name: 'local' | 'memory' | 'yandex' | 'vk';
@@ -112,21 +113,46 @@ class YandexStorageAdapter implements StorageAdapter {
   }
 }
 
-/** VK Mini Apps: VKWebAppStorageSet/Get (лимит 4096 байт на ключ). */
-class VKStorageAdapter implements StorageAdapter {
+/**
+ * VK Mini Apps: VKWebAppStorageGet/Set. Один ключ хранилища VK вмещает 4096 байт,
+ * поэтому большое сохранение режется на куски (<= 3600 байт) под ключами gs_c0..gs_cN,
+ * а в ключ save пишется маркер {"chunks":N}. Старые сохранения (одна строка в save)
+ * читаются как раньше.
+ */
+export class VKStorageAdapter implements StorageAdapter {
   readonly name = 'vk' as const;
   private local = new LocalStorageAdapter();
 
   constructor(private bridge: AnySdk) {}
 
+  private async kvSet(key: string, value: string): Promise<void> {
+    await this.bridge.send('VKWebAppStorageSet', { key, value });
+  }
+
+  private async kvGet(keys: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    if (keys.length === 0) return out;
+    const res = await this.bridge.send('VKWebAppStorageGet', { keys });
+    const list: Array<{ key: string; value: string }> = res?.keys ?? [];
+    for (const k of list) out[k.key] = typeof k.value === 'string' ? k.value : '';
+    return out;
+  }
+
   async load(): Promise<string | null> {
     try {
-      const res = await this.bridge.send('VKWebAppStorageGet', { keys: ['save'] });
-      const keys: Array<{ key: string; value: string }> = res?.keys ?? [];
-      const found = keys.find((k) => k.key === 'save');
-      if (found && found.value) return found.value;
+      const one = await this.kvGet([VK_SAVE_KEY]);
+      const raw = one[VK_SAVE_KEY] ?? '';
+      const chunks = isChunkedMarker(raw);
+      if (chunks === null) {
+        if (raw) return raw;
+      } else {
+        const keys = Array.from({ length: chunks }, (_, i) => `${VK_CHUNK_PREFIX}${i}`);
+        const parts = await this.kvGet(keys);
+        const joined = keys.map((k) => parts[k] ?? '').join('');
+        if (joined) return joined;
+      }
     } catch {
-      /* offline */
+      /* offline или нет доступа к хранилищу VK — берём локальную копию */
     }
     return this.local.load();
   }
@@ -134,15 +160,58 @@ class VKStorageAdapter implements StorageAdapter {
   async save(data: string): Promise<void> {
     await this.local.save(data);
     try {
-      await this.bridge.send('VKWebAppStorageSet', { key: 'save', value: data.slice(0, 4000) });
+      const parts = chunkUtf8(data, VK_CHUNK_BYTES);
+      if (parts.length <= 1) {
+        await this.kvSet(VK_SAVE_KEY, data);
+        return;
+      }
+      for (let i = 0; i < parts.length; i++) await this.kvSet(`${VK_CHUNK_PREFIX}${i}`, parts[i]);
+      await this.kvSet(VK_SAVE_KEY, JSON.stringify({ chunks: parts.length }));
     } catch {
-      /* ignore */
+      /* попробуем в следующий раз */
     }
   }
 
   async flush(): Promise<void> {
     /* VK сохраняет сразу */
   }
+}
+
+/** На доменах Яндекс Игр SDK подключается скриптом; в остальных сборках интернет не нужен. */
+function loadYandexSdk(): Promise<void> {
+  return new Promise((resolve) => {
+    const w = window as AnySdk;
+    if (w.YaGames) {
+      resolve();
+      return;
+    }
+    let looksYandex = false;
+    try {
+      const host = window.location.hostname;
+      looksYandex = /(^|\.)yandex\.(ru|com|net|by|kz)$/i.test(host) || /games\.s3\.yandex/i.test(host);
+    } catch {
+      looksYandex = false;
+    }
+    if (!looksYandex) {
+      resolve();
+      return;
+    }
+    try {
+      const sc = document.createElement('script');
+      sc.src = 'https://yandex.ru/games/sdk/v2';
+      sc.async = true;
+      const done = (): void => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(done, 5000);
+      sc.onload = done;
+      sc.onerror = done;
+      document.head.appendChild(sc);
+    } catch {
+      resolve();
+    }
+  });
 }
 
 export interface PlatformInfo {
@@ -158,6 +227,21 @@ export interface PlatformInfo {
 export async function initPlatform(): Promise<PlatformInfo> {
   const w = window as AnySdk;
 
+  // VK Mini Apps / Одноклассники: VK Bridge (внешний скрипт или npm-пакет — определяется в vk.ts)
+  if (detectVKEnv() || w.vkBridge) {
+    try {
+      const bridge = await initVKBridge();
+      if (bridge) {
+        subscribeVKBridge(bridge);
+        return { platform: 'vk', adapter: new VKStorageAdapter(bridge), sdk: bridge };
+      }
+    } catch {
+      /* мост не поднялся — работаем как обычный сайт */
+    }
+  }
+
+  // Яндекс Игры: SDK догружается только на доменах Яндекса
+  await loadYandexSdk();
   if (w.YaGames && typeof w.YaGames.init === 'function') {
     try {
       const sdk = await w.YaGames.init();
@@ -167,15 +251,6 @@ export async function initPlatform(): Promise<PlatformInfo> {
       }
     } catch {
       /* SDK есть, но не инициализировался (например, открыто вне площадки) */
-    }
-  }
-
-  if (w.vkBridge && typeof w.vkBridge.send === 'function') {
-    try {
-      await w.vkBridge.send('VKWebAppInit');
-      return { platform: 'vk', adapter: new VKStorageAdapter(w.vkBridge), sdk: w.vkBridge };
-    } catch {
-      /* ignore */
     }
   }
 
@@ -189,11 +264,52 @@ export async function initPlatform(): Promise<PlatformInfo> {
  * Хуки жизненного цикла площадок (пригодятся для Яндекс Игр / VK):
  * сообщают, что игра готова и что идёт активный геймплей.
  */
+export interface PurchaseResult {
+  ok: boolean;
+  /** Идентификатор заказа площадки (для защиты от повторного начисления). */
+  orderId: string;
+  reason: 'ok' | 'cancel' | 'fail' | 'unsupported';
+}
+
 export class PlatformHooks {
-  constructor(private info: PlatformInfo) {}
+  private bannerClosedByUser = false;
+  private bannerOn = false;
+  private lastInterstitialAt = 0;
+  private pendingScore = 0;
+
+  constructor(private info: PlatformInfo) {
+    try {
+      window.addEventListener('gs-banner-closed', () => {
+        this.bannerClosedByUser = true;
+        this.bannerOn = false;
+      });
+    } catch {
+      /* ignore */
+    }
+  }
 
   get platform(): PlatformInfo['platform'] {
     return this.info.platform;
+  }
+
+  /** Игра открыта внутри VK Mini Apps / Одноклассников. */
+  get isVK(): boolean {
+    return this.info.platform === 'vk' && !!this.info.sdk;
+  }
+
+  /** Первый запуск во VK: нужно показать экран согласия с правилами (требование VK Mini Apps). */
+  get needsConsent(): boolean {
+    return this.info.platform === 'vk';
+  }
+
+  /** Покупка виртуальных ценностей за голоса VK (только во VK Mini Apps). */
+  get paymentsAvailable(): boolean {
+    return this.info.platform === 'vk' && !!this.info.sdk?.send;
+  }
+
+  /** Социальные механики VK: рекорды, приглашение друзей, «поделиться». */
+  get socialAvailable(): boolean {
+    return this.info.platform === 'vk' && !!this.info.sdk?.send;
   }
 
   ready(): void {
@@ -282,12 +398,16 @@ export class PlatformHooks {
 
   /**
    * Межстраничная реклама (только в естественных паузах — итоги дня).
+   * Не чаще раза в 60 секунд (требование VK: не чаще раза в 30 с и не подряд).
    * Возвращает управление после закрытия ролика; в браузере — сразу.
    */
   showInterstitial(): Promise<void> {
     const sdk = this.info.sdk;
+    const now = Date.now();
+    if (now - this.lastInterstitialAt < 60000) return Promise.resolve();
     try {
       if (this.info.platform === 'yandex' && sdk?.adv?.showFullscreenAdv) {
+        this.lastInterstitialAt = now;
         return new Promise<void>((resolve) => {
           let settled = false;
           const done = (): void => {
@@ -300,6 +420,7 @@ export class PlatformHooks {
         });
       }
       if (this.info.platform === 'vk' && sdk?.send) {
+        this.lastInterstitialAt = now;
         return sdk
           .send('VKWebAppShowNativeAds', { ad_format: 'interstitial' })
           .then(() => undefined)
@@ -311,19 +432,129 @@ export class PlatformHooks {
     return Promise.resolve();
   }
 
-  /**
-   * Таблица лидеров и «гости» других игроков (заглушка): сюда придёт отправка
-   * результата в лидерборд площадки (например, выручка за день / мастерство).
-   * Локальный рекорд уже копится в save.stats.bestDayCoins.
-   */
-  submitLeaderboardScore(_score: number, _meta?: Record<string, unknown>): Promise<void> {
-    return Promise.resolve();
+  /* ------------------------- Баннер в меню ------------------------- */
+
+  /** Можно ли показать баннер (есть реклама на площадке и игрок его не закрывал). */
+  get canShowBanner(): boolean {
+    return this.adsAvailable && !this.bannerClosedByUser;
+  }
+
+  get bannerVisible(): boolean {
+    return this.bannerOn;
   }
 
   /**
-   * Чтение таблицы лидеров площадки (заглушка). Пока возвращает null —
-   * игра показывает локальную таблицу недели из data/social.ts; после
-   * подключения SDK Яндекс Игр / VK сюда придёт реальный рейтинг игроков.
+   * Баннер площадки внизу экрана (только в главном меню, вне геймплея).
+   * VK: VKWebAppShowBannerAd с layout_type «resize» — площадка сама подгоняет высоту под игру.
+   */
+  async showBanner(): Promise<boolean> {
+    if (!this.canShowBanner || this.bannerOn) return false;
+    const sdk = this.info.sdk;
+    try {
+      if (this.info.platform === 'vk' && sdk?.send) {
+        const res = await sdk.send('VKWebAppShowBannerAd', {
+          banner_location: 'bottom',
+          layout_type: 'resize',
+          can_close: true,
+          height_type: 'compact',
+        });
+        this.bannerOn = Boolean(res?.result);
+        return this.bannerOn;
+      }
+      if (this.info.platform === 'yandex' && sdk?.adv?.showBannerAdv) {
+        await sdk.adv.showBannerAdv();
+        this.bannerOn = true;
+        return true;
+      }
+    } catch {
+      /* баннера нет — просто не показываем */
+    }
+    return false;
+  }
+
+  async hideBanner(): Promise<void> {
+    if (!this.bannerOn) return;
+    this.bannerOn = false;
+    const sdk = this.info.sdk;
+    try {
+      if (this.info.platform === 'vk' && sdk?.send) await sdk.send('VKWebAppHideBannerAd');
+      else if (this.info.platform === 'yandex' && sdk?.adv?.hideBannerAdv) await sdk.adv.hideBannerAdv();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /* ------------------------- Соц. механики VK ------------------------- */
+
+  /** «Поделиться» (VKWebAppShare). Без бонусов и навязчивых окон. */
+  async share(): Promise<boolean> {
+    const sdk = this.info.sdk;
+    if (this.info.platform !== 'vk' || !sdk?.send) return false;
+    try {
+      await sdk.send('VKWebAppShare', {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Пригласить друзей в игру (VKWebAppShowInviteBox). */
+  async inviteFriends(): Promise<boolean> {
+    const sdk = this.info.sdk;
+    if (this.info.platform !== 'vk' || !sdk?.send) return false;
+    try {
+      const res = await sdk.send('VKWebAppShowInviteBox', {});
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Родная таблица рекордов VK (VKWebAppShowLeaderBoardBox) с результатом игрока. */
+  async showLeaderboard(score?: number): Promise<boolean> {
+    const sdk = this.info.sdk;
+    if (this.info.platform !== 'vk' || !sdk?.send) return false;
+    const value = Math.max(0, Math.round(score ?? this.pendingScore));
+    try {
+      const res = await sdk.send('VKWebAppShowLeaderBoardBox', { user_result: value });
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Покупка виртуального набора за голоса VK (VKWebAppShowOrderBox).
+   * Товар настраивается в панели управления приложением VK (ключ товара = item).
+   */
+  async purchaseItem(item: string): Promise<PurchaseResult> {
+    const sdk = this.info.sdk;
+    if (this.info.platform !== 'vk' || !sdk?.send) return { ok: false, orderId: '', reason: 'unsupported' };
+    try {
+      const res = await sdk.send('VKWebAppShowOrderBox', { type: 'item', item });
+      if (res?.status === 'success') return { ok: true, orderId: String(res.order_id ?? ''), reason: 'ok' };
+      return { ok: false, orderId: '', reason: res?.status === 'cancel' ? 'cancel' : 'fail' };
+    } catch {
+      return { ok: false, orderId: '', reason: 'fail' };
+    }
+  }
+
+  /**
+   * Лучший результат игрока для рекордов (VKWebAppShowLeaderBoardBox получает его при показе).
+   * Локальный рекорд — save.stats.bestDayCoins.
+   */
+  submitLeaderboardScore(score: number, _meta?: Record<string, unknown>): Promise<void> {
+    if (Number.isFinite(score)) this.pendingScore = Math.max(this.pendingScore, Math.round(score));
+    return Promise.resolve();
+  }
+
+  get bestScore(): number {
+    return this.pendingScore;
+  }
+
+  /**
+   * Чтение таблицы лидеров площадки. Во VK рейтинг показывается родным окном
+   * (см. showLeaderboard), поэтому здесь null — игра рисует локальную таблицу недели.
    */
   fetchLeaderboard(): Promise<Array<{ id: string; name: string; score: number }> | null> {
     return Promise.resolve(null);

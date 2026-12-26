@@ -9,7 +9,8 @@ import {
   routineText,
   type WorkStageId,
 } from '../data/routine';
-import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, AD_PLACEMENTS, dayAdBonus, type AdPlacementId } from '../data/economy';
+import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, AD_PLACEMENTS, VK_KIT, dayAdBonus, type AdPlacementId } from '../data/economy';
+import { AGE_RATING, COMPANY_NAME } from '../company';
 import {
   AD_BUNDLE,
   AD_BUNDLE_IDS,
@@ -434,6 +435,7 @@ export class SalonScene extends Phaser.Scene {
 
   /* --- прочее --- */
   private dayPanics = 0;
+  private kitBusy = false;
   private pendingLevel: { from: number; to: number } | null = null;
   private lastReward: RewardResult | null = null;
   private workLoop: LoopName | null = null;
@@ -481,6 +483,7 @@ export class SalonScene extends Phaser.Scene {
     this.moveAccum = 0;
     this.workingNow = false;
     this.dayPanics = 0;
+    this.kitBusy = false;
     this.pendingLevel = null;
     this.lastReward = null;
     this.workLoop = null;
@@ -585,6 +588,8 @@ export class SalonScene extends Phaser.Scene {
     audio.setIntensity(0);
     if (audio.unlocked) audio.startAmbient();
     this.hooks.gameplayStart();
+    // баннер площадки живёт только в главном меню
+    void this.hooks.hideBanner();
 
     if (window.__GS_DEBUG__) window.__GS_DEBUG__.salon = this;
 
@@ -1215,7 +1220,7 @@ export class SalonScene extends Phaser.Scene {
       if (ev.key === 'Escape') {
         if (this.modal.isOpen) {
           const n = this.modal.name;
-          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation' || n === 'decor' || n === 'games') this.modal.close();
+          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation' || n === 'decor' || n === 'games' || n === 'kit') this.modal.close();
         } else if (this.clientCardOpen) {
           this.closeClientCard();
         } else {
@@ -6437,6 +6442,97 @@ export class SalonScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * Окно покупки «Набора мастера» за голоса VK (VKWebAppShowOrderBox).
+   * Открывается поверх окна улучшений (которое при этом закрывается), а после
+   * покупки, отмены или закрытия окно «Улучшения» открывается заново.
+   */
+  private openKitModal(): void {
+    const w = 620;
+    const h = 480;
+    this.modal.open({
+      name: 'kit',
+      w,
+      h,
+      dismissible: true,
+      onClose: () => {
+        if (this.scene.isActive() && !this.closing) this.openShop();
+      },
+      build: (content) => {
+        addModalHeader(content, this, w, h, VK_KIT.name, 'Необязательный набор за голоса VK');
+        addCloseButton(content, this, w, h, () => this.modal.close());
+        const rows: Array<[string, string]> = [
+          ['icon_coin', `+${VK_KIT.coins} монет`],
+          ...Object.entries(VK_KIT.items).map(([id, n]) => [ITEM_BY_ID[id]?.icon ?? 'icon_gift', `${ITEM_BY_ID[id]?.name ?? id} ×${n}`] as [string, string]),
+        ];
+        rows.forEach(([icon, label], i) => {
+          const y = -h / 2 + 128 + i * 40;
+          addCard(content, this, -w / 2 + 70, y - 18, w - 140, 36, { fill: 0xffffff, fillAlpha: 0.85, radius: 14 });
+          content.add(this.add.image(-w / 2 + 98, y, icon).setDisplaySize(26, 26));
+          content.add(addText(this, -w / 2 + 122, y, label, 17, COLORS.brown).setOrigin(0, 0.5));
+        });
+        content.add(
+          addText(this, 0, h / 2 - 122, VK_KIT.note, 13, COLORS.brownSoft, {
+            fontStyle: 'normal',
+            align: 'center',
+            wordWrap: { width: w - 90 },
+            lineSpacing: 2,
+          }).setOrigin(0.5),
+        );
+        const buy = (): void => {
+          if (this.kitBusy) return;
+          this.kitBusy = true;
+          void this.hooks.purchaseItem(VK_KIT.id).then((res) => {
+            this.kitBusy = false;
+            if (!this.scene.isActive()) return;
+            this.modal.closeSilent();
+            if (res.ok) {
+              const grant = this.store.grantKit(res.orderId || `vk-${Date.now()}`);
+              if (grant) {
+                audio.play('coin');
+                showToast(this, `Набор мастера получен: +${grant.coins} монет и товары!`, { icon: 'icon_gift', color: 'gold', y: 92, duration: 2800 });
+              } else {
+                showToast(this, 'Этот заказ уже был получен ранее', { icon: 'icon_check', y: 92 });
+              }
+              this.refreshTopBar();
+              this.refreshHudBadges();
+            } else if (res.reason === 'cancel') {
+              showToast(this, 'Покупка отменена', { icon: 'icon_info', y: 92 });
+            } else {
+              showToast(this, 'Покупка сейчас недоступна — попробуйте позже', { icon: 'icon_warning', y: 92 });
+            }
+          });
+        };
+        content.add(
+          new UIButton(this, {
+            x: -116,
+            y: h / 2 - 54,
+            w: 200,
+            h: 50,
+            label: 'Отмена',
+            color: 'cream',
+            fontSize: 19,
+            onClick: () => this.modal.close(),
+          }),
+        );
+        content.add(
+          new UIButton(this, {
+            x: 116,
+            y: h / 2 - 54,
+            w: 220,
+            h: 50,
+            icon: 'icon_coin',
+            label: 'Купить',
+            color: 'gold',
+            fontSize: 20,
+            onClick: buy,
+          }),
+        );
+        this.modal.primaryAction = null;
+      },
+    });
+  }
+
   /* ======================================================================
    *  ПАУЗА И «КАК ИГРАТЬ»
    * ==================================================================== */
@@ -6511,7 +6607,7 @@ export class SalonScene extends Phaser.Scene {
         // настройки звука: громкость музыки и эффектов + mute
         const ctl = addSoundControls(this, this.store, { y: 34, onMute: () => this.toggleSoundIconRefresh() });
         content.add(ctl.root);
-        const note = addText(this, 0, h / 2 - 30, 'Прогресс сохраняется автоматически', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
+        const note = addText(this, 0, h / 2 - 30, `Прогресс сохраняется автоматически · © ${COMPANY_NAME} · ${AGE_RATING}`, 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
         content.add(note);
         this.modal.primaryAction = () => this.modal.close();
       },
@@ -6579,6 +6675,26 @@ export class SalonScene extends Phaser.Scene {
           },
         });
         content.add(adCoinBtn);
+        // «Набор мастера» — необязательная покупка за голоса VK (только во VK Mini Apps)
+        if (this.hooks.paymentsAvailable) {
+          content.add(
+            new UIButton(this, {
+              x: 272,
+              y: -h / 2 + 44,
+              w: 196,
+              h: 40,
+              icon: 'icon_gift',
+              label: 'Набор мастера',
+              color: 'lavender',
+              fontSize: 15,
+              radius: 20,
+              onClick: () => {
+                audio.play('click');
+                this.openKitModal();
+              },
+            }),
+          );
+        }
         refreshers.push(() => {
           const left = this.store.adExtraLeft();
           // короткая подпись для выключенной кнопки — длинная вылезала за её края

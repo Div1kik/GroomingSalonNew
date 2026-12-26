@@ -1,8 +1,10 @@
 {
   "name": "Груминг-салон «Лапки и бантики»",
   "short_name": "Лапки и бантики",
-  "description": "Уютная 2D-игра о груминг-салоне: стрижка, мытьё, сушка и забота о питомцах.",
+  "description": "Уютная 2D-игра о груминг-салоне от Easy Dopamine Games: стрижка, мытьё, сушка и забота о питомцах.",
   "lang": "ru",
+  "categories": ["games"],
+  "developer": { "name": "Easy Dopamine Games" },
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

@@ -6,7 +6,8 @@ import type { GameStore } from '../systems/Save';
 import type { PlatformHooks } from '../systems/Storage';
 import { applyCamera, isTouchDevice, requestFullscreen, resetOverlay, toggleFullscreen, viewport, type Layout } from '../systems/Viewport';
 import { addText, COLORS, drawPanel, FONT, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
-import { addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
+import { addCloseButton, addModalHeader, openAboutModal, openHowToModal } from '../ui/infoModals';
+import { AGE_RATING, COMPANY_NAME, GAME_NAME, LEGAL_SHORT, SUPPORT_URL } from '../company';
 import { addSoundControls } from '../ui/soundPanel';
 import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, type NativeUpdater, type UpdateInfo } from '../version';
 
@@ -47,6 +48,10 @@ export class MenuScene extends Phaser.Scene {
   private playBtn!: UIButton;
   private howBtn!: UIButton;
   private resetBtn!: UIButton;
+  private aboutBtn!: Phaser.GameObjects.Container;
+  private vkRow: Phaser.GameObjects.Container | null = null;
+  /** Запрашивали ли уже показ баннера площадки в этом заходе в меню. */
+  private bannerAsked = false;
   private playPulse: Phaser.Tweens.Tween | null = null;
 
   constructor() {
@@ -80,8 +85,11 @@ export class MenuScene extends Phaser.Scene {
     this.cameras.main.fadeIn(340, 255, 236, 226);
 
     this.events.on('layout-changed', (_next: Layout, _prev: Layout) => this.onLayoutChanged());
+    this.vkRow = null;
+    this.bannerAsked = false;
     this.events.once('shutdown', () => {
       if (this.bgKey && this.textures.exists(this.bgKey)) this.textures.remove(this.bgKey);
+      void this.hooks?.hideBanner();
     });
 
     this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => {
@@ -93,7 +101,7 @@ export class MenuScene extends Phaser.Scene {
           this.onPrimary();
         }
       } else if (ev.key === 'Escape' && this.modal.isOpen) {
-        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update') this.modal.close();
+        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update' || this.modal.name === 'about') this.modal.close();
       }
     });
 
@@ -284,12 +292,90 @@ export class MenuScene extends Phaser.Scene {
   private showReturnModals(): void {
     if (this.returnShown || this.modal.isOpen) return;
     this.returnShown = true;
+    this.continueReturnModals();
+  }
+
+  /**
+   * Продолжение цепочки стартовых окон: во VK сначала согласие с правилами
+   * (требование VK Mini Apps), затем офлайн-доход и ежедневный подарок.
+   */
+  private continueReturnModals(): void {
+    if (this.modal.isOpen) return;
+    if (this.hooks.needsConsent && !this.store.data.flags.consentSeen) {
+      this.openConsentModal();
+      return;
+    }
     const off = this.store.pendingOffline();
     if (off && off.coins > 0) {
       this.openOfflineModal();
       return;
     }
     this.maybeOpenDailyGift();
+  }
+
+  /** Экран согласия при первом запуске во VK Mini Apps. */
+  private openConsentModal(): void {
+    const w = 680;
+    const h = 540;
+    this.modal.open({
+      name: 'consent',
+      w,
+      h,
+      dismissible: false,
+      build: (content) => {
+        addModalHeader(content, this, w, h, 'Добро пожаловать!');
+        content.add(addText(this, 0, -h / 2 + 100, GAME_NAME, 21, COLORS.brown).setOrigin(0.5));
+        content.add(addText(this, 0, -h / 2 + 128, `Разработчик — ${COMPANY_NAME} · возрастной рейтинг ${AGE_RATING}`, 15, '#7E68C8').setOrigin(0.5));
+        const body = `${LEGAL_SHORT.privacy}\n\n${LEGAL_SHORT.ads}\n\n${LEGAL_SHORT.consent}`;
+        content.add(
+          addText(this, 0, -h / 2 + 154, body, 13.5, COLORS.brownSoft, {
+            fontStyle: 'normal',
+            align: 'left',
+            wordWrap: { width: w - 100 },
+            lineSpacing: 2,
+          }).setOrigin(0.5, 0),
+        );
+        const accept = (): void => {
+          this.store.data.flags.consentSeen = true;
+          this.store.requestSave();
+          audio.play('click');
+          this.modal.closeSilent();
+          this.continueReturnModals();
+        };
+        content.add(
+          new UIButton(this, {
+            x: 0,
+            y: h / 2 - 114,
+            w: 330,
+            h: 56,
+            icon: 'icon_check',
+            label: 'Принять и играть',
+            color: 'pink',
+            fontSize: 22,
+            radius: 28,
+            onClick: accept,
+          }),
+        );
+        content.add(
+          new UIButton(this, {
+            x: 0,
+            y: h / 2 - 46,
+            w: 330,
+            h: 44,
+            icon: 'icon_info',
+            label: 'Об игре и документах',
+            color: 'cream',
+            fontSize: 17,
+            radius: 22,
+            onClick: () => {
+              this.modal.closeSilent();
+              this.openAbout(true);
+            },
+          }),
+        );
+        this.modal.primaryAction = accept;
+      },
+    });
   }
 
   private openOfflineModal(): void {
@@ -653,11 +739,87 @@ export class MenuScene extends Phaser.Scene {
     this.soundBtn.setDepth(40);
     this.fsBtn = iconButton(this, 1172, 44, 'icon_fullscreen', () => toggleFullscreen(), { size: 54, silent: true });
     this.fsBtn.setDepth(40);
+    // «Об игре»: издатель Easy Dopamine Games, версия, рейтинг, конфиденциальность
+    this.aboutBtn = iconButton(this, 1108, 44, 'icon_info', () => {
+      audio.unlock();
+      audio.startAmbient();
+      this.openAbout(false);
+    }, { size: 54 });
+    this.aboutBtn.setDepth(40);
 
-    this.footer = addText(this, 640, 704, `Груминг-салон «Лапки и бантики» · v${APP_VERSION} · уютная 2D-игра`, 14, '#8A6A58', { fontStyle: 'normal' });
-    this.footer.setOrigin(0.5).setAlpha(0.78).setDepth(30);
+    // подпись компании-разработчика и возрастной рейтинг (v1.14)
+    this.footer = addText(this, 640, 704, `${GAME_NAME} · v${APP_VERSION} · © ${COMPANY_NAME} · ${AGE_RATING}`, 14, '#8A6A58', { fontStyle: 'normal' });
+    this.footer.setOrigin(0.5).setAlpha(0.8).setDepth(30);
+
+    // соц. механики VK (рекорды, приглашение друзей) — только внутри VK Mini Apps
+    this.vkRow = this.buildVkRow();
 
     this.relayout();
+  }
+
+  /**
+   * Баннер площадки: показываем один раз в меню, когда закрыты стартовые окна
+   * (согласие, подарок, офлайн-доход) и игрок не закрывал баннер сам.
+   */
+  override update(): void {
+    if (!this.built || this.starting || this.bannerAsked || this.modal.isOpen) return;
+    if (!this.hooks.canShowBanner || this.hooks.bannerVisible) return;
+    this.bannerAsked = true;
+    void this.hooks.showBanner();
+  }
+
+  /** Ряд кнопок соц. механик VK под основными кнопками меню (только на площадке VK). */
+  private buildVkRow(): Phaser.GameObjects.Container | null {
+    if (!this.hooks.socialAvailable) return null;
+    const c = this.add.container(640, 612).setDepth(30);
+    const lb = new UIButton(this, {
+      x: -112,
+      y: 0,
+      w: 212,
+      h: 44,
+      icon: 'icon_trophy',
+      label: 'Рекорды VK',
+      color: 'gold',
+      fontSize: 17,
+      radius: 22,
+      onClick: () => {
+        audio.unlock();
+        void this.hooks.showLeaderboard(Math.max(this.hooks.bestScore, this.store.data.stats.bestDayCoins));
+      },
+    });
+    const inv = new UIButton(this, {
+      x: 112,
+      y: 0,
+      w: 212,
+      h: 44,
+      icon: 'icon_friends',
+      label: 'Позвать друзей',
+      color: 'lavender',
+      fontSize: 17,
+      radius: 22,
+      onClick: () => {
+        audio.unlock();
+        void this.hooks.inviteFriends();
+      },
+    });
+    c.add([lb, inv]);
+    return c;
+  }
+
+  /** Окно «Об игре» (из меню или с экрана согласия). */
+  private openAbout(backToConsent: boolean): void {
+    openAboutModal(this.modal, this, {
+      onBack: backToConsent ? () => this.openConsentModal() : undefined,
+      onSupport: SUPPORT_URL
+        ? () => {
+            try {
+              window.open(SUPPORT_URL, '_blank', 'noopener');
+            } catch {
+              /* ignore */
+            }
+          }
+        : undefined,
+    });
   }
 
   private buildStatsCard(): Phaser.GameObjects.Container {
@@ -730,6 +892,8 @@ export class MenuScene extends Phaser.Scene {
     this.statsCard.setPosition(left + 22, top + 22);
     this.soundBtn.setPosition(right - 44, top + 44);
     this.fsBtn.setPosition(right - 108, top + 44);
+    this.aboutBtn.setPosition(right - 172, top + 44);
+    this.vkRow?.setPosition(640, l.compact ? 638 : 620);
     this.footer.setPosition(640, bottom - 14);
 
     this.luna.setPosition(left + 176, bottom + 30);
@@ -842,6 +1006,8 @@ export class MenuScene extends Phaser.Scene {
   private startGame(): void {
     if (this.starting || !this.built) return;
     this.starting = true;
+    // баннер площадки — только в меню, перед входом в салон прячем
+    void this.hooks.hideBanner();
     // на телефоне сразу разворачиваем игру на весь экран (в пределах жеста пользователя)
     if (isTouchDevice()) requestFullscreen();
     audio.unlock();

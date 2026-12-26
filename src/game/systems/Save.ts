@@ -15,6 +15,7 @@ import {
 import { GUESTS_PER_DAY } from '../data/social';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
+import { VK_KIT } from '../data/economy';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
 import { GAME_INFO, MG_DAILY_LIMIT, defaultMinigames, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
 import {
@@ -104,7 +105,9 @@ export interface SaveData {
   musicVolume: number;
   /** Громкость эффектов и голосов питомцев, 0..1. */
   sfxVolume: number;
-  flags: { dryChoiceSeen: boolean; calmTipSeen: boolean };
+  flags: { dryChoiceSeen: boolean; calmTipSeen: boolean; consentSeen?: boolean };
+  /** Идентификаторы заказов площадки (VK), уже начисленных в игру — защита от повтора. */
+  orders?: string[];
   stats: {
     totalPets: number;
     totalStars: number;
@@ -171,7 +174,8 @@ export function createDefaultSave(muted = false): SaveData {
     muted,
     musicVolume: 0.7,
     sfxVolume: 0.8,
-    flags: { dryChoiceSeen: false, calmTipSeen: false },
+    flags: { dryChoiceSeen: false, calmTipSeen: false, consentSeen: false },
+    orders: [],
     stats: {
       totalPets: 0,
       totalStars: 0,
@@ -253,7 +257,9 @@ export function sanitizeSave(raw: unknown): SaveData {
     flags: {
       dryChoiceSeen: Boolean((r.flags as SaveData['flags'] | undefined)?.dryChoiceSeen),
       calmTipSeen: Boolean((r.flags as SaveData['flags'] | undefined)?.calmTipSeen),
+      consentSeen: Boolean((r.flags as SaveData['flags'] | undefined)?.consentSeen),
     },
+    orders: Array.isArray(r.orders) ? r.orders.filter((x): x is string => typeof x === 'string').slice(-50) : [],
     stats: { ...def.stats },
   };
   if (r.upgrades && typeof r.upgrades === 'object') {
@@ -931,6 +937,29 @@ export class GameStore {
   recordAdView(): void {
     this.data.stats.adViews += 1;
     this.requestSave();
+  }
+
+  /* ------------------------- Покупки за голоса VK (v1.14) ------------------------- */
+
+  /**
+   * Начисляет «Набор мастера» за заказ площадки. Повторный вызов с тем же
+   * идентификатором заказа ничего не начисляет (защита от повторной выдачи).
+   */
+  grantKit(orderId: string): { granted: boolean; coins: number; items: Record<string, number> } | null {
+    const id = String(orderId || '').slice(0, 64);
+    if (!id) return null;
+    const orders = (this.data.orders ??= []);
+    if (orders.includes(id)) return null;
+    orders.push(id);
+    if (orders.length > 50) orders.splice(0, orders.length - 50);
+    const coins = VK_KIT.coins;
+    this.data.coins = Math.max(0, this.data.coins + coins);
+    this.data.stats.totalCoins += coins;
+    for (const [itemId, n] of Object.entries(VK_KIT.items)) {
+      if (ITEM_BY_ID[itemId]) this.addItem(itemId, n);
+    }
+    this.requestSave();
+    return { granted: true, coins, items: { ...VK_KIT.items } };
   }
 
   /* ------------------------- Мини-игры (v1.13) ------------------------- */

@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { addText, COLORS, drawPanel, UIButton, type ModalHost } from './widgets';
+import { AGE_RATING, COMPANY_NAME, COMPANY_TAGLINE, GAME_NAME, LEGAL_SHORT } from '../company';
+import { APP_VERSION } from '../version';
 
 interface HowToRow {
   icon: string;
@@ -171,4 +173,125 @@ export function addCard(
   });
   content.add(g);
   return g;
+}
+
+/* =========================================================================
+ *  Окно «Об игре» (v1.14, Этап 4): издатель Easy Dopamine Games, рейтинг,
+ *  конфиденциальность, реклама и покупки, поддержка.
+ * ========================================================================= */
+
+export interface AboutOptions {
+  /** Кнопка «Назад» (например, возврат к экрану согласия при первом запуске во VK). */
+  onBack?: () => void;
+  /** Показать кнопку «Сообщество игры», если задана ссылка поддержки. */
+  onSupport?: () => void;
+}
+
+export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: AboutOptions = {}): void {
+  const w = 780;
+  const h = 690;
+  modal.open({
+    name: 'about',
+    w,
+    h,
+    dismissible: true,
+    // закрытие любым способом (крестик, Esc, клик по фону, кнопка) возвращает на экран согласия
+    onClose: () => opts.onBack?.(),
+    build: (content) => {
+      addModalHeader(content, scene, w, h, 'Об игре');
+      addCloseButton(content, scene, w, h, () => modal.close());
+      const left = -w / 2 + 44;
+      const full = w - 88;
+
+      // шапка: эмблема-лапка, название, версия и возрастной рейтинг
+      const badge = scene.add.graphics();
+      badge.fillStyle(0xffd6e1, 1);
+      badge.fillCircle(left + 34, -h / 2 + 128, 34);
+      badge.lineStyle(3, 0xffffff, 0.95);
+      badge.strokeCircle(left + 34, -h / 2 + 128, 34);
+      content.add(badge);
+      content.add(scene.add.image(left + 34, -h / 2 + 128, 'icon_paw').setDisplaySize(40, 40));
+      content.add(addText(scene, left + 84, -h / 2 + 114, GAME_NAME, 22, COLORS.brown).setOrigin(0, 0.5));
+      content.add(
+        addText(scene, left + 84, -h / 2 + 142, `Версия ${APP_VERSION} · возрастной рейтинг ${AGE_RATING}`, 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
+      );
+
+      // разработчик
+      const dy = -h / 2 + 176;
+      const g = scene.add.graphics();
+      g.fillStyle(0xf3efff, 0.95);
+      g.fillRoundedRect(left, dy, full, 62, 16);
+      g.lineStyle(2.5, 0xd3c6f2, 1);
+      g.strokeRoundedRect(left, dy, full, 62, 16);
+      content.add(g);
+      content.add(addText(scene, left + 18, dy + 20, `Разработчик: ${COMPANY_NAME}`, 18, '#6A54B0').setOrigin(0, 0.5));
+      content.add(addText(scene, left + 18, dy + 44, COMPANY_TAGLINE, 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+
+      // разделы-пояснения
+      const blocks: Array<{ title: string; text: string }> = [
+        {
+          title: 'Что это за игра',
+          text: 'Уютная 2D-игра про груминг-салон: стригите, мойте и наряжайте питомцев, обустраивайте зал, играйте в мини-игры и собирайте коллекцию. Работает без интернета, прогресс сохраняется автоматически.',
+        },
+        { title: 'Конфиденциальность', text: LEGAL_SHORT.privacy },
+        { title: 'Реклама и покупки', text: `${LEGAL_SHORT.ads} ${LEGAL_SHORT.purchases}` },
+        {
+          title: 'Поддержка',
+          text: opts.onSupport
+            ? 'Вопросы, идеи и сообщения об ошибках — в официальном сообществе игры (кнопка ниже).'
+            : 'Вопросы, идеи и сообщения об ошибках — в официальном сообществе игры на площадке, где вы играете.',
+        },
+      ];
+      let y = dy + 84;
+      for (const b of blocks) {
+        content.add(addText(scene, left + 4, y, b.title, 16, COLORS.brown).setOrigin(0, 0));
+        const t = addText(scene, left + 4, y + 22, b.text, 13.5, COLORS.brownSoft, {
+          fontStyle: 'normal',
+          wordWrap: { width: full - 8 },
+          lineSpacing: 2,
+        });
+        content.add(t);
+        y += 22 + Math.ceil(t.height) + 10;
+      }
+      content.add(
+        addText(scene, 0, h / 2 - 100, `© ${COMPANY_NAME} · ${AGE_RATING} · ${LEGAL_SHORT.consent}`, 11.5, '#9A7C6A', {
+          fontStyle: 'normal',
+          align: 'center',
+          wordWrap: { width: full - 20 },
+          lineSpacing: 1,
+        }).setOrigin(0.5, 0),
+      );
+
+      const btn = new UIButton(scene, {
+        x: opts.onSupport ? -130 : 0,
+        y: h / 2 - 40,
+        w: opts.onSupport ? 220 : 260,
+        h: 46,
+        label: opts.onBack ? 'Назад' : 'Понятно',
+        color: opts.onBack ? 'cream' : 'pink',
+        fontSize: 21,
+        onClick: () => modal.close(),
+      });
+      content.add(btn);
+      if (opts.onSupport) {
+        content.add(
+          new UIButton(scene, {
+            x: 120,
+            y: h / 2 - 40,
+            w: 250,
+            h: 46,
+            icon: 'icon_friends',
+            label: 'Сообщество',
+            color: 'lavender',
+            fontSize: 19,
+            onClick: () => {
+              modal.close();
+              opts.onSupport?.();
+            },
+          }),
+        );
+      }
+      modal.primaryAction = () => modal.close();
+    },
+  });
 }

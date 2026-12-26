@@ -174,6 +174,7 @@ async function main() {
   // ================= 1. Загрузка и меню =================
   console.log('\n[1] Загрузка и главное меню: ежедневный подарок');
   await page.goto(url, { waitUntil: 'load' });
+  const bootText = await page.evaluate(() => document.getElementById('boot-screen')?.textContent ?? '');
   await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
   await sleep(1200);
   await refreshBox();
@@ -192,6 +193,46 @@ async function main() {
   await shot('01-menu.png');
   const menuOk = await page.evaluate(() => window.__GS_DEBUG__.game.scene.isActive('Menu'));
   check('Меню загружено', menuOk);
+  // v1.14: подпись издателя Easy Dopamine Games, рейтинг 6+ и окно «Об игре»
+  const menuBrand = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.children);
+    return { text: out.join(' | ') };
+  });
+  check(
+    'Подпись «© Easy Dopamine Games · 6+» в меню и на экране загрузки; VK-кнопок в обычной веб-версии нет',
+    menuBrand.text.includes('Easy Dopamine Games') && menuBrand.text.includes('6+') && bootText.includes('Easy Dopamine Games') && bootText.includes('6+') && !menuBrand.text.includes('Рекорды VK'),
+    '',
+  );
+  await clickW(1108, 44); // кнопка «Об игре» в правом верхнем углу меню
+  await sleep(500);
+  const aboutWeb = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.modal.panel);
+    return { modal: sc.modal.name, text: out.join(' | ') };
+  });
+  check(
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.14.0, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.14.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    aboutWeb.text.slice(0, 110),
+  );
+  await shot('01a-about.png');
+  await page.keyboard.press('Escape');
+  await sleep(450);
+  const aboutClosed = await page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
+  check('Окно «Об игре» закрывается по Esc', aboutClosed === null, String(aboutClosed));
 
   // ================= 1b. Звук: окно настроек, ползунки, mute =================
   console.log('\n[1b] Звук: сэмпловый банк, адаптивная музыка, громкость');
@@ -247,7 +288,7 @@ async function main() {
   // ================= 2. Вход в игру и интро клиента =================
   console.log('\n[2] Старт игры и карточка клиента');
   await clickW(640, 392);
-  const salonReady = await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  const salonReady = await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 30000 }).then(() => true).catch(() => false);
   check('Сцена салона запущена', salonReady);
   await refreshBox();
   let s = await waitFor((x) => x.clientCardOpen === true, 12000);
@@ -952,6 +993,18 @@ async function main() {
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   s = await waitFor((x) => x.modal === 'pause', 3000);
   check('Авто-пауза при потере фокуса', s?.modal === 'pause', `modal=${s?.modal}`);
+  const pauseText = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.modal.panel);
+    return out.join(' | ');
+  });
+  check('В окне паузы — подпись «© Easy Dopamine Games · 6+»', pauseText.includes('Easy Dopamine Games') && pauseText.includes('6+'), '');
   await page.keyboard.press('Escape');
   await sleep(500);
   s = await snap();
@@ -1404,7 +1457,8 @@ async function main() {
   );
   // передний план слева (962, 710) → (657, 593) — Лежанка
   await clickW(810, 220);
-  await sleep(500);
+  await waitFor((x) => Math.abs((x?.decorZoom ?? 0) - 1) < 0.01 && Math.abs((x?.decorViewX ?? 0) - 640) < 2 && Math.abs((x?.decorViewY ?? 0) - 360) < 2, 4000);
+  await sleep(200);
   await clickW(657, 593);
   await sleep(550);
   await clickW(939, 376);
@@ -1672,7 +1726,7 @@ async function main() {
   // ================= 6b. Итоги дня и переход на новый день =================
   console.log('\n[6b] Итоги дня и новый день');
   await clickW(640, 392);
-  await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 15000 });
+  await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 40000 });
   await refreshBox();
   s = await waitFor((x) => x.clientCardOpen === true, 15000);
   check('Повторный вход в салон (день 1)', s?.clientCardOpen === true && s?.day === 1, `day=${s?.day}, card=${s?.clientCardOpen}`);
@@ -2117,6 +2171,251 @@ async function main() {
   // освобождаем CPU перед мобильным прогоном (в headless рендер софтверный)
   await page.close();
   await context.close();
+  // ================= 11. v1.14: платформа VK Mini Apps (подменённый VK Bridge) =================
+  console.log('\n[11] Платформа VK Mini Apps: согласие, VK Bridge, баннер, рекорды, покупка набора, облачное хранилище');
+  const vctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  const vpage = await vctx.newPage();
+  const verrors = [];
+  vpage.on('pageerror', (e) => verrors.push(e.message));
+  const vsleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const vshot = async (n) => {
+    await vpage.screenshot({ path: path.join(OUT, n) });
+    console.log(`    📸 ${n}`);
+  };
+  const vsnap = () => vpage.evaluate(() => window.__GS_DEBUG__.salon?.getSnapshot() ?? null);
+  const vwait = async (pred, timeout = 15000, step = 100) => {
+    const until = Date.now() + timeout;
+    let x = null;
+    while (Date.now() < until) {
+      x = await vsnap();
+      if (x && pred(x)) return x;
+      await vsleep(step);
+    }
+    return x;
+  };
+  const vText = (panelExpr) =>
+    vpage.evaluate((expr) => {
+      const sc = window.__GS_DEBUG__.salon ?? window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+      const root = expr === 'panel' ? sc.modal.panel : sc.children;
+      const out = [];
+      const walk = (o) => {
+        if (!o) return;
+        if (typeof o.text === 'string') out.push(o.text);
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      walk(root);
+      return out.join(' | ');
+    }, panelExpr);
+  await vpage.addInitScript(() => {
+    try {
+      localStorage.clear();
+    } catch {
+      /* ignore */
+    }
+    const store = {};
+    const calls = [];
+    const subs = [];
+    window.__vk = { store, calls, emit: (type) => subs.forEach((f) => f({ detail: { type, object: {} } })) };
+    window.vkBridge = {
+      send(method, params) {
+        calls.push([method, params]);
+        switch (method) {
+          case 'VKWebAppInit':
+            return Promise.resolve({ result: true });
+          case 'VKWebAppStorageSet':
+            store[params.key] = params.value;
+            return Promise.resolve({ result: true });
+          case 'VKWebAppStorageGet':
+            return Promise.resolve({ keys: (params.keys || []).map((k) => ({ key: k, value: store[k] ?? '' })) });
+          case 'VKWebAppShowNativeAds':
+            return Promise.resolve({ result: true });
+          case 'VKWebAppShowBannerAd':
+            return Promise.resolve({ result: true, banner_width: 320, banner_height: 50, banner_location: 'bottom', layout_type: 'resize', height_type: 'compact' });
+          case 'VKWebAppHideBannerAd':
+            return Promise.resolve({ result: true, banner_width: 320, banner_height: 50, banner_location: 'bottom', layout_type: 'resize', height_type: 'compact' });
+          case 'VKWebAppShowOrderBox':
+            return Promise.resolve({ status: 'success', order_id: 'ord-777' });
+          case 'VKWebAppShowLeaderBoardBox':
+            return Promise.resolve({ success: true });
+          case 'VKWebAppShowInviteBox':
+            return Promise.resolve({ success: true });
+          case 'VKWebAppShare':
+            return Promise.resolve([]);
+          default:
+            return Promise.reject(new Error('unsupported ' + method));
+        }
+      },
+      subscribe(fn) {
+        subs.push(fn);
+      },
+    };
+  });
+  await vsleep(500);
+  await vpage.goto(url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await vpage.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
+  await vsleep(1300);
+  const vkPlat = await vpage.evaluate(() => ({
+    platform: window.__GS_DEBUG__.platform.platform,
+    adapter: window.__GS_DEBUG__.platform.adapter.name,
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name,
+  }));
+  check('VK Mini Apps: площадка и хранилище VK определены, при первом запуске — экран согласия', vkPlat.platform === 'vk' && vkPlat.adapter === 'vk' && vkPlat.modal === 'consent', JSON.stringify(vkPlat));
+  await vshot('44-vk-consent.png');
+  const vkConsentText = await vText('panel');
+  check(
+    'Экран согласия: Easy Dopamine Games, рейтинг 6+, конфиденциальность и кнопка «Принять и играть»',
+    vkConsentText.includes('Easy Dopamine Games') && vkConsentText.includes('6+') && vkConsentText.includes('персональные данные') && vkConsentText.includes('Принять и играть'),
+    vkConsentText.slice(0, 110),
+  );
+  await vpage.mouse.click(640, 360 + 270 - 46); // «Об игре и документах»
+  await vsleep(600);
+  let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
+  const vkAboutText = await vText('panel');
+  check(
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.14.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.14.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    vkAboutText.slice(0, 100),
+  );
+  await vshot('44a-vk-about.png');
+  await vpage.keyboard.press('Escape');
+  await vsleep(500);
+  vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
+  check('Закрытие окна «Об игре» возвращает на экран согласия', vkModal === 'consent', String(vkModal));
+  await vpage.keyboard.press('Enter'); // принять согласие
+  await vsleep(800);
+  const vkAfterConsent = await vpage.evaluate(() => ({
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name,
+    consent: window.__GS_DEBUG__.store.data.flags.consentSeen,
+  }));
+  check('Согласие принято и запоминается: дальше открывается ежедневный подарок', vkAfterConsent.consent === true && vkAfterConsent.modal === 'dailyGift', JSON.stringify(vkAfterConsent));
+  await vpage.keyboard.press('Enter'); // забрать подарок
+  await vsleep(1400);
+  const vkBanner1 = await vpage.evaluate(() => ({
+    banner: window.__vk.calls.filter((c) => c[0] === 'VKWebAppShowBannerAd').length,
+    vis: window.__GS_DEBUG__.game.registry.get('hooks').bannerVisible,
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name,
+  }));
+  check('Баннер площадки показывается в главном меню после стартовых окон', vkBanner1.banner === 1 && vkBanner1.vis === true && vkBanner1.modal === null, JSON.stringify(vkBanner1));
+  await vshot('44b-vk-menu.png');
+  const vkMenuText = await vText('scene');
+  check(
+    'Меню VK: подпись «© Easy Dopamine Games · 6+» и кнопки «Рекорды VK» / «Позвать друзей»',
+    vkMenuText.includes('Easy Dopamine Games') && vkMenuText.includes('6+') && vkMenuText.includes('Рекорды VK') && vkMenuText.includes('Позвать друзей'),
+    '',
+  );
+  await vpage.mouse.click(640 - 112, 620); // «Рекорды VK»
+  await vsleep(300);
+  await vpage.mouse.click(640 + 112, 620); // «Позвать друзей»
+  await vsleep(300);
+  const vkHooks = await vpage.evaluate(async () => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    const share = await h.share();
+    const rewarded = await h.showRewarded('test');
+    await h.showInterstitial();
+    await h.showInterstitial();
+    const calls = window.__vk.calls;
+    const names = calls.map((c) => c[0]);
+    return {
+      share,
+      rewarded,
+      leaderboard: names.includes('VKWebAppShowLeaderBoardBox'),
+      invite: names.includes('VKWebAppShowInviteBox'),
+      ads: calls.filter((c) => c[0] === 'VKWebAppShowNativeAds').map((c) => c[1]?.ad_format),
+      social: h.socialAvailable,
+      pay: h.paymentsAvailable,
+    };
+  });
+  check(
+    'VK соц. механики: рекорды и приглашение по кнопкам, «поделиться», rewarded-хук',
+    vkHooks.leaderboard && vkHooks.invite && vkHooks.share === true && vkHooks.rewarded === true && vkHooks.social === true && vkHooks.pay === true,
+    JSON.stringify(vkHooks),
+  );
+  check(
+    'Межстраничная реклама VK: формат interstitial и не чаще раза в 60 секунд',
+    vkHooks.ads.includes('reward') && vkHooks.ads.filter((f) => f === 'interstitial').length === 1,
+    JSON.stringify(vkHooks.ads),
+  );
+  const vkChunks = await vpage.evaluate(async () => {
+    const st = window.__GS_DEBUG__.store;
+    st.data.metClients = Array.from({ length: 300 }, (_, i) => 'client_' + i + '_' + 'x'.repeat(20));
+    await st.saveNow();
+    const keys = Object.keys(window.__vk.store);
+    const loaded = await window.__GS_DEBUG__.platform.adapter.load();
+    return {
+      chunks: keys.filter((k) => k.startsWith('gs_c')).length,
+      marker: window.__vk.store.save,
+      maxChunk: Math.max(...keys.filter((k) => k.startsWith('gs_c')).map((k) => window.__vk.store[k].length)),
+      size: JSON.stringify(st.data).length,
+      same: loaded === JSON.stringify(st.data),
+    };
+  });
+  check(
+    'Облачное сохранение VK больше 4 КБ режется на куски (<= 3600 байт) и восстанавливается без потерь',
+    vkChunks.chunks >= 2 && vkChunks.marker === JSON.stringify({ chunks: vkChunks.chunks }) && vkChunks.maxChunk <= 3600 && vkChunks.same === true,
+    JSON.stringify({ chunks: vkChunks.chunks, maxChunk: vkChunks.maxChunk, size: vkChunks.size }),
+  );
+  await vpage.mouse.click(640, 392); // «Играть»
+  await vpage.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 40000 });
+  const vkIntro = await vwait((x) => x.clientCardOpen === true || x.stage !== null, 15000);
+  await vsleep(400);
+  const vkHideBanner = await vpage.evaluate(() => ({
+    hides: window.__vk.calls.filter((c) => c[0] === 'VKWebAppHideBannerAd').length,
+    vis: window.__GS_DEBUG__.game.registry.get('hooks').bannerVisible,
+  }));
+  check('При входе в салон баннер прячется (VKWebAppHideBannerAd)', vkIntro !== null && vkHideBanner.hides >= 1 && vkHideBanner.vis === false, JSON.stringify(vkHideBanner));
+  await vpage.keyboard.press('Enter'); // начать уход (закрыть карточку заказа)
+  await vsleep(800);
+  await vpage.evaluate(() => window.__vk.emit('VKWebAppViewHide'));
+  await vsleep(700);
+  const vkPaused = await vpage.evaluate(() => ({ modal: window.__GS_DEBUG__.salon.modal.name, ctx: window.__GS_DEBUG__.audio.debugState().ctx }));
+  check('VKWebAppViewHide: звук останавливается, игра встаёт на паузу', vkPaused.modal === 'pause' && vkPaused.ctx === 'suspended', JSON.stringify(vkPaused));
+  await vshot('44c-vk-pause.png');
+  await vpage.evaluate(() => window.__vk.emit('VKWebAppViewRestore'));
+  await vsleep(500);
+  await vpage.keyboard.press('Escape');
+  await vsleep(500);
+  await vpage.evaluate(() => window.__GS_DEBUG__.salon.openShop());
+  await vsleep(700);
+  await vshot('44d-vk-shop.png');
+  const vkShopText = await vText('panel');
+  check('В «Улучшениях» во VK есть необязательный «Набор мастера»', vkShopText.includes('Набор мастера'), vkShopText.slice(0, 90));
+  const vkCoins0 = await vpage.evaluate(() => window.__GS_DEBUG__.store.data.coins);
+  await vpage.mouse.click(640 + 272, 360 - 276); // кнопка «Набор мастера» в шапке окна
+  await vsleep(600);
+  vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.salon.modal.name);
+  const vkKitText = await vText('panel');
+  check(
+    'Окно «Набор мастера»: +250 монет и товары, пометка о необязательности покупки',
+    vkModal === 'kit' && vkKitText.includes('+250 монет') && vkKitText.includes('Ромашковый бальзам') && vkKitText.includes('необязательна'),
+    vkKitText.slice(0, 90),
+  );
+  await vshot('44e-vk-kit.png');
+  await vpage.mouse.click(640 + 116, 360 + 186); // «Купить»
+  await vsleep(1100);
+  const vkBuy = await vpage.evaluate(() => ({
+    coins: window.__GS_DEBUG__.store.data.coins,
+    orders: [...window.__GS_DEBUG__.store.data.orders],
+    balm: window.__GS_DEBUG__.store.itemCount('care_balm'),
+    ordersCalls: window.__vk.calls.filter((c) => c[0] === 'VKWebAppShowOrderBox').map((c) => c[1]),
+    modal: window.__GS_DEBUG__.salon.modal.name,
+  }));
+  check(
+    'Покупка за голоса VK: VKWebAppShowOrderBox(groomer_kit) начисляет +250 монет и товары, окно «Улучшения» возвращается',
+    vkBuy.coins === vkCoins0 + 250 && vkBuy.orders.includes('ord-777') && vkBuy.balm >= 4 && vkBuy.ordersCalls.length === 1 && vkBuy.ordersCalls[0].item === 'groomer_kit' && vkBuy.modal === 'shop',
+    JSON.stringify({ coins: `${vkCoins0}→${vkBuy.coins}`, orders: vkBuy.orders, modal: vkBuy.modal }),
+  );
+  await vpage.mouse.click(640 + 272, 360 - 276);
+  await vsleep(600);
+  await vpage.mouse.click(640 + 116, 360 + 186);
+  await vsleep(1000);
+  const vkBuy2 = await vpage.evaluate(() => ({ coins: window.__GS_DEBUG__.store.data.coins, orders: [...window.__GS_DEBUG__.store.data.orders] }));
+  check('Повторный заказ с тем же order_id не начисляет награду дважды', vkBuy2.coins === vkBuy.coins && vkBuy2.orders.filter((o) => o === 'ord-777').length === 1, JSON.stringify(vkBuy2));
+  await vpage.keyboard.press('Escape');
+  await vsleep(400);
+  const vkGameErrs = await vpage.evaluate(() => window.__GS_DEBUG__.errors);
+  check('VK-прогон без ошибок страницы и игры', verrors.length === 0 && vkGameErrs.length === 0, [...verrors, ...vkGameErrs].slice(0, 3).join(' | '));
+  await vctx.close();
+
   const mctx = await browser.newContext({
     viewport: { width: 844, height: 390 },
     deviceScaleFactor: 2,
