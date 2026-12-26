@@ -37,9 +37,10 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     icon: 'icon_ears',
     tool: 'tool_cotton',
     station: 'table',
-    baseSec: 4.8,
+    // v1.15: быстрее (было 4.8 с) — протираем только мордочку, а не всю шёрстку
+    baseSec: 3.0,
     color: 0x8fd0f0,
-    prompt: () => 'Води ватным диском по шёрстке',
+    prompt: () => 'Води ватным диском по мордочке',
   },
   nails: {
     short: 'Коготки',
@@ -83,8 +84,8 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     icon: 'icon_care',
     tool: 'tool_care',
     station: 'mat',
-    // короче (было 6 с): нанесение средства — приятный финал, а не рутина
-    baseSec: 4.5,
+    // короче (было 6 с, затем 4.5 с): в v1.15 ускорено ещё — нанесение средства не рутина
+    baseSec: 3.0,
     color: 0xa9d99a,
     prompt: () => 'Води флаконом — наноси уход',
   },

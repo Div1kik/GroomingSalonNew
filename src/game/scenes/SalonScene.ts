@@ -108,6 +108,17 @@ const TOOL_ANCHOR: Record<string, { x: number; y: number }> = {
 const BUBBLE_RADIUS = 60;
 /** Зона, в которой «работает» инструмент (питомец в центре сцены). */
 const WORK_RECT = new Phaser.Geom.Rectangle(516, 170, 250, 440);
+/**
+ * Зона ватного диска (v1.15): чистим мордочку, а не всю шерсть.
+ * Голова питомца на столике (STAGE_X, TABLE_FEET_Y) занимает примерно 584..696 × 224..338 —
+ * овальная зона с запасом на щёчки и ушки.
+ */
+const FACE_ZONE = { x: STAGE_X, y: 292, rx: 72, ry: 66 };
+function inFaceZone(x: number, y: number): boolean {
+  const dx = (x - FACE_ZONE.x) / FACE_ZONE.rx;
+  const dy = (y - FACE_ZONE.y) / FACE_ZONE.ry;
+  return dx * dx + dy * dy <= 1;
+}
 /** Точки лапок для стрижки когтей: смещения от «ног» питомца на столике. */
 const PAW_OFFSETS: Array<{ x: number; y: number }> = [
   { x: -46, y: -44 },
@@ -413,6 +424,8 @@ export class SalonScene extends Phaser.Scene {
 
   /* --- коготки и реклама --- */
   private pawMarkers: Phaser.GameObjects.Container[] = [];
+  /** Мягкое кольцо-подсказка вокруг мордочки на этапе глазок и ушек (v1.15). */
+  private faceMarker: Phaser.GameObjects.Container | null = null;
   private prevPointerDown = false;
   private adBusy = false;
   private lastPawAt = 0;
@@ -626,14 +639,18 @@ export class SalonScene extends Phaser.Scene {
       if (window.__GS_DEBUG__?.salon === this) window.__GS_DEBUG__.salon = null;
     });
 
-    // старт первого дня: сначала рисуем адаптивный фон, затем приглашаем клиента
+    // старт первого дня: сначала рисуем адаптивный фон, затем — свободная минутка
+    // (v1.15: гостя приглашает сам игрок, поэтому мини-игры и обустройство доступны сразу)
     this.started = true;
     const d = this.store.data;
     showToast(this, `День ${d.day} · ${formatDate(d.day)} — салон открыт!`, { icon: 'icon_calendar', y: 96 });
     void this.refreshBg(this.theme, true).then(() => {
       const token = ++this.flowToken;
       if (!this.started || token !== this.flowToken) return;
-      this.time.delayedCall(600, () => void this.startNextClient(token));
+      this.time.delayedCall(600, () => {
+        if (!this.started || token !== this.flowToken || this.modal.isOpen) return;
+        this.enterIdle();
+      });
     });
   }
 
@@ -1292,6 +1309,7 @@ export class SalonScene extends Phaser.Scene {
     const c = this.current;
     const stage = c?.stage;
     const isWork = !!c && isWorkStage(stage) && !(stage === 'dry' && c.dryMethod === 'cabinet');
+    // панораму не начинаем по всей рабочей зоне (в т.ч. по шёрстке рядом с мордочкой на этапе глазок/ушек)
     if (isWork && WORK_RECT.contains(wx, wy)) return;
     if (stage === 'nails' && c && !this.transitioning && !c.panicked) {
       for (let i = 0; i < 4; i++) {
@@ -2194,7 +2212,8 @@ export class SalonScene extends Phaser.Scene {
     this.promptRoot.add(this.promptHint);
     this.promptBarFill = this.add.graphics();
     this.promptRoot.add(this.promptBarFill);
-    this.promptPct = addText(this, 272, -37, '', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    // v1.15: «100%» не должно упираться в край панели — индикатор сдвинут левее
+    this.promptPct = addText(this, 252, -37, '', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
     this.promptRoot.add(this.promptPct);
   }
 
@@ -2215,15 +2234,15 @@ export class SalonScene extends Phaser.Scene {
       const g = this.promptBarFill;
       g.clear();
       g.fillStyle(0xf3dcd2, 1);
-      g.fillRoundedRect(122, -46, 132, 18, 9);
+      g.fillRoundedRect(110, -46, 132, 18, 9);
       if (p > 0.005) {
         g.fillStyle(color, 1);
-        g.fillRoundedRect(122, -46, Math.max(14, 132 * p), 18, 9);
+        g.fillRoundedRect(110, -46, Math.max(14, 132 * p), 18, 9);
         g.fillStyle(0xffffff, 0.42);
-        g.fillRoundedRect(128, -43, Math.max(4, 132 * p - 12), 5, 2.5);
+        g.fillRoundedRect(116, -43, Math.max(4, 132 * p - 12), 5, 2.5);
       }
       g.lineStyle(2, 0xe6c5b8, 1);
-      g.strokeRoundedRect(122, -46, 132, 18, 9);
+      g.strokeRoundedRect(110, -46, 132, 18, 9);
     }
     if (pctStr !== this.lastPromptPct) {
       this.lastPromptPct = pctStr;
@@ -2301,7 +2320,7 @@ export class SalonScene extends Phaser.Scene {
       } else {
         // если игрок просто зажал кнопку и не двигает — мягко подсказываем, что инструмент нужно водить
         const p = this.input.activePointer;
-        const holding = p.isDown && WORK_RECT.contains(p.worldX, p.worldY) && !this.petHold && !c.panicked && !this.camDragging;
+        const holding = p.isDown && this.workZoneContains(c.stage, p.worldX, p.worldY) && !this.petHold && !c.panicked && !this.camDragging;
         const hint = holding && !this.workingNow ? 'Двигай инструментом!' : info.prompt(c.def);
         this.setPrompt(hint, this.stepProgress(c), info.icon, info.color);
       }
@@ -2663,6 +2682,12 @@ export class SalonScene extends Phaser.Scene {
     this.clipRoot.setScale((this.uiScale / this.camZ) * pulse);
   }
 
+  /** Куда попадает инструмент: ватный диск работает только по мордочке, остальные — по всей рабочей зоне. */
+  private workZoneContains(stage: StageId | null | undefined, x: number, y: number): boolean {
+    if (stage === 'ears') return inFaceZone(x, y);
+    return WORK_RECT.contains(x, y);
+  }
+
   private updateWorkStage(c: ClientRuntime, dt: number): void {
     const p = this.input.activePointer;
     // pointer.x/y — экранные пиксели буфера; в мир переводим через камеру (zoom/scroll)
@@ -2672,7 +2697,7 @@ export class SalonScene extends Phaser.Scene {
     const dist = Phaser.Math.Distance.Between(wx, wy, this.lastPtrX, this.lastPtrY);
     this.lastPtrX = wx;
     this.lastPtrY = wy;
-    const inZone = WORK_RECT.contains(wx, wy);
+    const inZone = this.workZoneContains(c.stage, wx, wy);
     const down = p.isDown && inZone && !this.petHold && !c.panicked && !this.modal.isOpen && !this.camDragging;
     // Процедура идёт, только пока инструментом реально водят: «зажать и держать» не работает.
     // Скользящее окно накапливает пройденный путь и затухает, если палец/мышь замерли.
@@ -2728,8 +2753,8 @@ export class SalonScene extends Phaser.Scene {
       this.fxTimer -= dt;
       if (this.fxTimer <= 0) {
         this.fxTimer = 0.08;
-        const px = Phaser.Math.Clamp(wx, 560, 720);
-        const py = Phaser.Math.Clamp(wy, 290, 480);
+        const px = stage === 'ears' ? Phaser.Math.Clamp(wx, 580, 700) : Phaser.Math.Clamp(wx, 560, 720);
+        const py = stage === 'ears' ? Phaser.Math.Clamp(wy, 236, 350) : Phaser.Math.Clamp(wy, 290, 480);
         if (stage === 'cut') {
           this.fx.fur(px, py, 3);
           if (Math.random() < 0.3) audio.play('snip');
@@ -2826,6 +2851,27 @@ export class SalonScene extends Phaser.Scene {
   private hidePawTargets(): void {
     for (const m of this.pawMarkers) m.destroy();
     this.pawMarkers = [];
+  }
+
+  /** Мягкое пульсирующее колечко вокруг мордочки: подсказывает, где работать ватным диском. */
+  private showFaceMarker(): void {
+    this.hideFaceMarker();
+    const m = this.add.container(FACE_ZONE.x, FACE_ZONE.y).setDepth(361);
+    const g = this.add.graphics();
+    g.lineStyle(5, 0xffffff, 0.7);
+    g.strokeEllipse(0, 0, FACE_ZONE.rx * 2, FACE_ZONE.ry * 2);
+    g.lineStyle(3, 0xf59bb0, 0.65);
+    g.strokeEllipse(0, 0, FACE_ZONE.rx * 2 - 9, FACE_ZONE.ry * 2 - 9);
+    m.add(g);
+    this.faceMarker = m;
+    this.tweens.add({ targets: m, scale: { from: 0.9, to: 1.02 }, duration: 480, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  private hideFaceMarker(): void {
+    if (!this.faceMarker) return;
+    this.tweens.killTweensOf(this.faceMarker);
+    this.faceMarker.destroy();
+    this.faceMarker = null;
   }
 
   private loopForStage(c: ClientRuntime): LoopName | null {
@@ -3009,6 +3055,8 @@ export class SalonScene extends Phaser.Scene {
       case 'wash':
         c.dirt = 0;
         c.wet = 1;
+        // питомец помыт — маску загрязнения снимаем сразу, без плавного затухания (v1.15)
+        this.pet.setOverlays({ dirt: 0, foam: 0 }, false);
         break;
       case 'care':
         c.care = 0;
@@ -3025,6 +3073,7 @@ export class SalonScene extends Phaser.Scene {
       this.store.requestSave();
     }
     this.hidePawTargets();
+    this.hideFaceMarker();
     this.setStageStates(c.routeIdx + 1);
     const next = this.nextStageOf(c);
     this.time.delayedCall(430, () => {
@@ -3073,6 +3122,7 @@ export class SalonScene extends Phaser.Scene {
     this.stationBack.setVisible(false);
     this.stationFront.setVisible(false);
     this.matImg.setVisible(false);
+    this.hideFaceMarker();
   }
 
   private showStation(backKey: string, bottomY: number, withFront: boolean): void {
@@ -3120,6 +3170,7 @@ export class SalonScene extends Phaser.Scene {
         this.pet.moveTo(STAGE_X, TABLE_FEET_Y, 380, 'Back.easeOut');
         this.showTool(STAGE_INFO[stage].tool);
         if (stage === 'nails') this.showPawTargets(c);
+        if (stage === 'ears') this.showFaceMarker();
         break;
       case 'wash':
         this.showStation('eq_tub_back', TUB_BOTTOM_Y, true);
@@ -3175,10 +3226,11 @@ export class SalonScene extends Phaser.Scene {
     if (c.stage === 'ears' || c.stage === 'nails' || c.stage === 'cut' || c.stage === 'scissors') {
       wet = 0;
     } else if (c.stage === 'care') {
-      // после мытья: чистый, влажный, покрыт уходовым средством (блеск)
+      // после мытья: чистый, слегка влажный, покрыт уходовым средством (блеск);
+      // маски грязи и остатков пены на чистом питомце нет (v1.15)
       dirt = 0;
       wet = 1;
-      foam = 0.25;
+      foam = 0;
     } else if (c.stage === 'towel') {
       dirt = 0;
       wet = c.wet;
@@ -3279,7 +3331,7 @@ export class SalonScene extends Phaser.Scene {
       this.input.setDefaultCursor('none');
       this.cursorHidden = true;
     }
-    const working = p.isDown && WORK_RECT.contains(wx, wy) && !this.petHold && !this.camDragging;
+    const working = p.isDown && this.workZoneContains(stage, wx, wy) && !this.petHold && !this.camDragging;
     // лёгкий наклон по направлению движения (вокруг точки касания)
     let angle = Phaser.Math.Clamp(vx * 0.9, -10, 10);
     if (working) angle += Math.sin(this.time.now / 34) * 4;
@@ -4802,9 +4854,11 @@ export class SalonScene extends Phaser.Scene {
     }
     audio.play('open');
     void this.store.saveNow();
+    // v1.15: новый день тоже начинается со свободной минутки — гостя приглашает игрок
     const token = ++this.flowToken;
     this.time.delayedCall(700, () => {
-      if (!this.modal.isOpen) void this.startNextClient(token);
+      if (token !== this.flowToken || this.modal.isOpen) return;
+      this.enterIdle();
     });
   }
 

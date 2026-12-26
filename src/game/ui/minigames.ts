@@ -45,8 +45,9 @@ import type { PetId } from '../types';
 import { addCard, addCloseButton, addModalHeader } from './infoModals';
 import { addText, COLORS, drawPanel, UIButton, type ModalHost } from './widgets';
 
-const MW = 1060;
-const MH = 660;
+// v1.15: окно «Игрового уголка» почти во весь экран (1280×720) — поля и интерфейс крупнее
+const MW = 1250;
+const MH = 704;
 /** Размер текстуры мордочки (96×96, загружена в 2× — 192 px). */
 const FACE_TEX = 192;
 const GOLD_TEXT = '#B0791E';
@@ -207,44 +208,44 @@ export class MinigamesUI {
     const mg = this.store.data.minigames;
     const left = this.store.mgRewardsLeft();
     c.add(
-      addText(this.scene, 0, -206, `Оплачиваемых побед сегодня: ${left} из ${MG_DAILY_LIMIT} · всего побед: ${mg.totalWins}`, 16, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
+      addText(this.scene, 0, -224, `Оплачиваемых побед сегодня: ${left} из ${MG_DAILY_LIMIT} · всего побед: ${mg.totalWins}`, 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
         fontStyle: 'normal',
       }).setOrigin(0.5),
     );
 
-    const cw = 300;
-    const ch = 362;
-    const gap = 24;
+    const cw = 356;
+    const ch = 420;
+    const gap = 30;
     const x0 = -(cw * 3 + gap * 2) / 2;
-    const top = -186;
+    const top = -194;
     GAMES_ORDER.forEach((id, i) => {
       const info = GAME_INFO[id];
       const x = x0 + i * (cw + gap);
       const cx = x + cw / 2;
-      addCard(c, sc, x, top, cw, ch, { fill: 0xffffff, fillAlpha: 0.88, radius: 24 });
+      addCard(c, sc, x, top, cw, ch, { fill: 0xffffff, fillAlpha: 0.88, radius: 26 });
       // цветная «шапка» с иконкой
       const head = sc.add.graphics();
       head.fillStyle(info.color, 0.9);
-      head.fillRoundedRect(x + 12, top + 12, cw - 24, 142, 20);
+      head.fillRoundedRect(x + 12, top + 12, cw - 24, 160, 22);
       head.fillStyle(0xffffff, 0.35);
-      head.fillRoundedRect(x + 26, top + 18, cw - 52, 16, 8);
+      head.fillRoundedRect(x + 28, top + 18, cw - 56, 18, 9);
       c.add(head);
       const coin = sc.add.graphics();
       coin.fillStyle(0xffffff, 0.9);
-      coin.fillCircle(cx, top + 84, 46);
+      coin.fillCircle(cx, top + 96, 50);
       coin.lineStyle(3, 0xffffff, 1);
-      coin.strokeCircle(cx, top + 84, 46);
+      coin.strokeCircle(cx, top + 96, 50);
       c.add(coin);
-      c.add(sc.add.image(cx, top + 84, info.icon).setDisplaySize(62, 62));
-      c.add(addText(sc, cx, top + 178, info.name, 26, COLORS.brown).setOrigin(0.5));
-      const tag = addText(sc, cx, top + 203, info.tag.toUpperCase(), 11, '#B48C7C', { fontStyle: 'normal' }).setOrigin(0.5);
+      c.add(sc.add.image(cx, top + 96, info.icon).setDisplaySize(72, 72));
+      c.add(addText(sc, cx, top + 200, info.name, 29, COLORS.brown).setOrigin(0.5));
+      const tag = addText(sc, cx, top + 228, info.tag.toUpperCase(), 12, '#B48C7C', { fontStyle: 'normal' }).setOrigin(0.5);
       tag.setLetterSpacing(1);
       c.add(tag);
       c.add(
-        addText(sc, cx, top + 220, info.desc, 13.5, COLORS.brownSoft, {
+        addText(sc, cx, top + 246, info.desc, 15, COLORS.brownSoft, {
           fontStyle: 'normal',
           align: 'center',
-          wordWrap: { width: cw - 36 },
+          wordWrap: { width: cw - 40 },
           lineSpacing: 2,
         }).setOrigin(0.5, 0),
       );
@@ -256,29 +257,29 @@ export class MinigamesUI {
           : id === 'puzzle'
             ? `Рекорд: ${best} ${best === 1 ? 'ход' : best < 5 ? 'хода' : 'ходов'}`
             : `Рекорд: ${best} очков`;
-      c.add(addText(sc, cx, top + 292, bestText, 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
-      c.add(sc.add.image(cx - 66, top + 318, 'icon_coin').setDisplaySize(20, 20));
-      c.add(addText(sc, cx - 52, top + 318, `+${info.reward} монет за победу`, 14.5, GOLD_TEXT).setOrigin(0, 0.5));
+      c.add(addText(sc, cx, top + 306, bestText, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+      c.add(sc.add.image(cx - 74, top + 334, 'icon_coin').setDisplaySize(22, 22));
+      c.add(addText(sc, cx - 60, top + 334, `+${info.reward} монет за победу`, 16, GOLD_TEXT).setOrigin(0, 0.5));
       c.add(
         new UIButton(sc, {
           x: cx,
-          y: top + ch - 34,
-          w: 186,
-          h: 46,
+          y: top + ch - 36,
+          w: 222,
+          h: 48,
           icon: 'icon_play',
           label: 'Играть',
           color: id === 'match3' ? 'pink' : id === 'tetris' ? 'sky' : 'lavender',
-          fontSize: 19,
-          radius: 23,
+          fontSize: 20,
+          radius: 24,
           onClick: () => this.startGame(id),
         }),
       );
     });
 
     // мордочки зверят внизу — настроение игрового уголка
-    const facesY = 270;
+    const facesY = 286;
     for (let i = 0; i < 7; i++) {
-      c.add(sc.add.image(-198 + i * 66, facesY, mgFaceKey(i)).setDisplaySize(46, 46).setAngle(((i % 3) - 1) * 5));
+      c.add(sc.add.image(-210 + i * 70, facesY, mgFaceKey(i)).setDisplaySize(52, 52).setAngle(((i % 3) - 1) * 5));
     }
   }
 
@@ -334,25 +335,25 @@ export class MinigamesUI {
     const shade = sc.add.rectangle(0, 0, o.w, o.h, 0x3a2636, 0.3).setInteractive();
     shade.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => ev.stopPropagation());
     ov.add(shade);
-    const pw = Math.min(410, Math.max(o.w - 16, 360));
-    const ph = 268;
+    const pw = Math.min(450, Math.max(o.w - 16, 400));
+    const ph = 286;
     const g = sc.add.graphics();
     drawPanel(g, -pw / 2, -ph / 2, pw, ph, { radius: 28, fill: 0xfffdf9, border: o.win ? 0xf0c060 : 0xf0c7b6, shadow: true, shadowAlpha: 0.24, highlight: false });
     ov.add(g);
     // белая «шапка»-конфетти на панели
     const cap = sc.add.graphics();
     cap.fillStyle(o.win ? 0xfff3d0 : 0xfde8ef, 0.9);
-    cap.fillRoundedRect(-pw / 2 + 10, -ph / 2 + 10, pw - 20, 60, 22);
+    cap.fillRoundedRect(-pw / 2 + 10, -ph / 2 + 10, pw - 20, 64, 22);
     ov.add(cap);
-    const title = addText(sc, 0, -ph / 2 + 40, o.title, 28, o.win ? '#D95F86' : COLORS.brown).setOrigin(0.5);
+    const title = addText(sc, 0, -ph / 2 + 42, o.title, 30, o.win ? '#D95F86' : COLORS.brown).setOrigin(0.5);
     ov.add(title);
-    ov.add(addText(sc, 0, -ph / 2 + 92, o.subtitle, 18, COLORS.brown).setOrigin(0.5));
+    ov.add(addText(sc, 0, -ph / 2 + 98, o.subtitle, 19, COLORS.brown).setOrigin(0.5));
     if (o.rewardPaid) {
-      ov.add(sc.add.image(-62, -ph / 2 + 130, 'icon_coin').setDisplaySize(26, 26));
-      ov.add(addText(sc, -44, -ph / 2 + 130, o.reward, 20, GOLD_TEXT).setOrigin(0, 0.5));
+      ov.add(sc.add.image(-66, -ph / 2 + 138, 'icon_coin').setDisplaySize(28, 28));
+      ov.add(addText(sc, -46, -ph / 2 + 138, o.reward, 22, GOLD_TEXT).setOrigin(0, 0.5));
     } else {
       ov.add(
-        addText(sc, 0, -ph / 2 + 130, o.reward, 14, COLORS.brownSoft, {
+        addText(sc, 0, -ph / 2 + 138, o.reward, 15, COLORS.brownSoft, {
           fontStyle: 'normal',
           align: 'center',
           wordWrap: { width: pw - 48 },
@@ -361,28 +362,28 @@ export class MinigamesUI {
     }
     ov.add(
       new UIButton(sc, {
-        x: -88,
-        y: ph / 2 - 50,
-        w: 160,
-        h: 48,
+        x: -98,
+        y: ph / 2 - 52,
+        w: 178,
+        h: 52,
         icon: 'icon_replay',
         label: 'Ещё раз',
         color: 'pink',
-        fontSize: 18,
-        radius: 24,
+        fontSize: 19,
+        radius: 26,
         onClick: () => o.onRestart(),
       }),
     );
     ov.add(
       new UIButton(sc, {
-        x: 88,
-        y: ph / 2 - 50,
-        w: 160,
-        h: 48,
+        x: 98,
+        y: ph / 2 - 52,
+        w: 178,
+        h: 52,
         label: 'К играм',
         color: 'cream',
-        fontSize: 18,
-        radius: 24,
+        fontSize: 19,
+        radius: 26,
         onClick: () => {
           audio.play('click');
           this.goLobby();
@@ -401,10 +402,14 @@ export class MinigamesUI {
  *  «Три в ряд»: 8×8 зверят, 20 ходов, цель 460 очков
  * ========================================================================= */
 
-const M3_CELL = 56;
-const M3_BX = -150;
+// v1.15: поле «Трёх в ряд» крупнее (было 56 px) — плитки удобно нажимать пальцем
+const M3_CELL = 68;
+const M3_BX = -288;
 const M3_BY = 42;
 const M3_BOARD = M3_COLS * M3_CELL;
+/** Левая кромка правой панели и её ширина (x0..x0+w = 18..578 при окне 1250). */
+const M3_PX = 18;
+const M3_PW = 560;
 
 export class Match3Game {
   readonly id: GameId = 'match3';
@@ -473,22 +478,22 @@ export class Match3Game {
 
   private buildPanel(): void {
     const sc = this.scene;
-    const x0 = 104;
-    const w = 396;
-    addCard(this.root, sc, x0, -186, w, 112, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
-    this.root.add(addText(sc, x0 + 20, -168, 'Очки', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textScore = addText(sc, x0 + 20, -144, '0', 36, COLORS.brown).setOrigin(0, 0);
+    const x0 = M3_PX;
+    const w = M3_PW;
+    addCard(this.root, sc, x0, -190, w, 128, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -168, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textScore = addText(sc, x0 + 22, -140, '0', 42, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.root.add(addText(sc, x0 + w - 20, -156, `Цель: ${M3_TARGET}`, 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    this.root.add(addText(sc, x0 + w - 22, -160, `Цель: ${M3_TARGET}`, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     this.barG = sc.add.graphics();
     this.root.add(this.barG);
 
-    addCard(this.root, sc, x0, -62, w, 92, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
-    this.root.add(addText(sc, x0 + 20, -44, 'Ходы', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textMoves = addText(sc, x0 + 20, -22, String(M3_MOVES), 36, COLORS.brown).setOrigin(0, 0);
+    addCard(this.root, sc, x0, -48, w, 108, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -28, 'Ходы', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textMoves = addText(sc, x0 + 22, -2, String(M3_MOVES), 42, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textMoves);
     this.root.add(
-      addText(sc, x0 + w - 20, -30, 'Нажмите зверька,\nзатем соседнего', 13.5, COLORS.brownSoft, {
+      addText(sc, x0 + w - 22, -14, 'Нажмите зверька,\nзатем соседнего', 15, COLORS.brownSoft, {
         fontStyle: 'normal',
         align: 'right',
         lineSpacing: 2,
@@ -496,42 +501,42 @@ export class Match3Game {
     );
 
     this.root.add(
-      addText(sc, x0 + 4, 44, GAME_INFO.match3.rules, 13.5, COLORS.brownSoft, {
+      addText(sc, x0 + 6, 80, GAME_INFO.match3.rules, 15.5, COLORS.brownSoft, {
         fontStyle: 'normal',
-        wordWrap: { width: w - 8 },
+        wordWrap: { width: w - 12 },
         lineSpacing: 3,
       }).setOrigin(0, 0),
     );
 
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 98,
-        y: 152,
-        w: 180,
-        h: 46,
+        x: x0 + 152,
+        y: 198,
+        w: 232,
+        h: 54,
         icon: 'icon_sparkle',
         label: 'Подсказка',
         color: 'gold',
-        fontSize: 17,
-        radius: 23,
+        fontSize: 20,
+        radius: 27,
         onClick: () => this.hint(),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 298,
-        y: 152,
-        w: 180,
-        h: 46,
+        x: x0 + 412,
+        y: 198,
+        w: 232,
+        h: 54,
         icon: 'icon_replay',
         label: 'Заново',
         color: 'cream',
-        fontSize: 17,
-        radius: 23,
+        fontSize: 20,
+        radius: 27,
         onClick: () => this.ui.startGame('match3'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 200, '', 13.5, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.textReward = addText(sc, x0 + w / 2, 260, '', 15.5, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
     this.root.add(this.textReward);
   }
 
@@ -818,17 +823,17 @@ export class Match3Game {
     this.textMoves?.setText(String(Math.max(0, this.movesLeft)));
     const g = this.barG;
     if (g) {
-      const x0 = 124;
-      const w = 356;
+      const x0 = M3_PX + 22;
+      const w = M3_PW - 44;
       g.clear();
       g.fillStyle(0xf3dcd2, 1);
-      g.fillRoundedRect(x0, -106, w, 16, 8);
+      g.fillRoundedRect(x0, -94, w, 18, 9);
       const ratio = Phaser.Math.Clamp(this.score / M3_TARGET, 0, 1);
       if (ratio > 0.01) {
         g.fillStyle(ratio >= 1 ? 0x6fc9a8 : 0xffc24a, 1);
-        g.fillRoundedRect(x0, -106, Math.max(16, w * ratio), 16, 8);
+        g.fillRoundedRect(x0, -94, Math.max(18, w * ratio), 18, 9);
         g.fillStyle(0xffffff, 0.45);
-        g.fillRoundedRect(x0 + 5, -103, Math.max(6, w * ratio - 10), 4, 2);
+        g.fillRoundedRect(x0 + 5, -91, Math.max(6, w * ratio - 10), 5, 2.5);
       }
     }
     if (this.textReward) {
@@ -890,11 +895,14 @@ export class Match3Game {
  *  «Тетрис»: поле 10×16 из зверят, цель — 4 полных ряда
  * ========================================================================= */
 
-const T_CELL = 27;
-const T_BX = -170;
-const T_BY = 40;
+// v1.15: стакан «Тетриса» крупнее (было 27 px) и правая панель шире
+const T_CELL = 34;
+const T_BX = -306;
+const T_BY = 36;
 const T_BOARD_W = T_COLS * T_CELL;
 const T_BOARD_H = T_ROWS * T_CELL;
+const T_PX = -103;
+const T_PW = 590;
 
 export class TetrisGame {
   readonly id: GameId = 'tetris';
@@ -977,60 +985,60 @@ export class TetrisGame {
 
   private buildPanel(): void {
     const sc = this.scene;
-    const x0 = -10;
-    const w = 490;
-    addCard(this.root, sc, x0, -186, w, 104, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
-    this.root.add(addText(sc, x0 + 20, -168, 'Линии', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textLines = addText(sc, x0 + 20, -146, `0 / ${T_GOAL_LINES}`, 34, COLORS.brown).setOrigin(0, 0);
+    const x0 = T_PX;
+    const w = T_PW;
+    addCard(this.root, sc, x0, -190, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -168, 'Линии', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textLines = addText(sc, x0 + 22, -142, `0 / ${T_GOAL_LINES}`, 38, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textLines);
     this.pipsG = sc.add.graphics();
     this.root.add(this.pipsG);
 
-    addCard(this.root, sc, x0, -74, w, 86, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
-    this.root.add(addText(sc, x0 + 20, -56, 'Очки', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textScore = addText(sc, x0 + 20, -38, '0', 30, COLORS.brown).setOrigin(0, 0);
+    addCard(this.root, sc, x0, -58, w, 98, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -38, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textScore = addText(sc, x0 + 22, -12, '0', 34, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.root.add(addText(sc, x0 + w - 86, -56, 'Следующая', 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
-    const nx = x0 + w - 48;
+    this.root.add(addText(sc, x0 + w - 98, -38, 'Следующая', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    const nx = x0 + w - 54;
     const ring = sc.add.graphics();
     ring.fillStyle(0xffffff, 0.9);
-    ring.fillCircle(nx, -32, 26);
+    ring.fillCircle(nx, -10, 30);
     ring.lineStyle(2.5, 0xd9c7bb, 1);
-    ring.strokeCircle(nx, -32, 26);
+    ring.strokeCircle(nx, -10, 30);
     this.root.add(ring);
-    this.nextImg = sc.add.image(nx, -32, mgFaceKey(0)).setDisplaySize(36, 36);
+    this.nextImg = sc.add.image(nx, -10, mgFaceKey(0)).setDisplaySize(42, 42);
     this.root.add(this.nextImg);
 
     this.root.add(
-      addText(sc, x0 + 4, 26, GAME_INFO.tetris.rules, 13, COLORS.brownSoft, {
+      addText(sc, x0 + 6, 62, GAME_INFO.tetris.rules, 15, COLORS.brownSoft, {
         fontStyle: 'normal',
-        wordWrap: { width: w - 8 },
+        wordWrap: { width: w - 12 },
         lineSpacing: 3,
       }).setOrigin(0, 0),
     );
 
     // кнопки управления (работают мышью, пальцем и с клавиатуры)
     const mkBtn = (x: number, y: number, ww: number, icon: string, color: 'lavender' | 'sky' | 'cream' | 'pink', fn: () => void, silent = true): void => {
-      this.root.add(new UIButton(sc, { x, y, w: ww, h: 56, icon, color, radius: 20, silent, onClick: fn }));
+      this.root.add(new UIButton(sc, { x, y, w: ww, h: 60, icon, color, radius: 22, silent, onClick: fn }));
     };
-    mkBtn(104, 104, 112, 'icon_left', 'lavender', () => this.move(-1));
-    mkBtn(232, 104, 112, 'icon_down', 'lavender', () => this.softDrop());
-    mkBtn(360, 104, 112, 'icon_right', 'lavender', () => this.move(1));
-    mkBtn(140, 170, 160, 'icon_rot', 'pink', () => this.rotate());
-    mkBtn(306, 170, 160, 'icon_drop', 'sky', () => this.hardDrop());
+    mkBtn(x0 + 102, 148, 132, 'icon_left', 'lavender', () => this.move(-1));
+    mkBtn(x0 + 295, 148, 132, 'icon_down', 'lavender', () => this.softDrop());
+    mkBtn(x0 + 488, 148, 132, 'icon_right', 'lavender', () => this.move(1));
+    mkBtn(x0 + 130, 224, 180, 'icon_rot', 'pink', () => this.rotate());
+    mkBtn(x0 + 325, 224, 180, 'icon_drop', 'sky', () => this.hardDrop());
     this.root.add(
       new UIButton(sc, {
-        x: 438,
-        y: 170,
-        w: 84,
-        h: 56,
+        x: x0 + 492,
+        y: 224,
+        w: 110,
+        h: 60,
         icon: 'icon_replay',
         color: 'cream',
-        radius: 20,
+        radius: 22,
         onClick: () => this.ui.startGame('tetris'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 226, '', 13.5, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.textReward = addText(sc, x0 + w / 2, 280, '', 15, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
     this.root.add(this.textReward);
   }
 
@@ -1300,17 +1308,18 @@ export class TetrisGame {
     this.textScore?.setText(String(this.score));
     const g = this.pipsG;
     if (g) {
-      const x0 = -10 + 490 - 20 - (T_GOAL_LINES - 1) * 34 - 12;
+      g.clear();
+      const x0 = T_PX + T_PW - 22 - (T_GOAL_LINES - 1) * 38 - 12;
       for (let i = 0; i < T_GOAL_LINES; i++) {
-        const cx = x0 + i * 34 + 14;
-        const cy = -140;
+        const cx = x0 + i * 38 + 14;
+        const cy = -138;
         g.fillStyle(i < this.lines ? 0xffc24a : 0xf3dcd2, 1);
-        g.fillCircle(cx, cy, 14);
+        g.fillCircle(cx, cy, 15);
         g.lineStyle(2.5, i < this.lines ? 0xe09a22 : 0xe3cfc4, 1);
-        g.strokeCircle(cx, cy, 14);
+        g.strokeCircle(cx, cy, 15);
         if (i < this.lines) {
           g.fillStyle(0xffffff, 0.6);
-          g.fillCircle(cx - 4, cy - 4, 4.5);
+          g.fillCircle(cx - 4, cy - 4, 5);
         }
       }
     }
@@ -1344,7 +1353,7 @@ export class TetrisGame {
       root: this.root,
       x: T_BX,
       y: T_BY,
-      w: 384,
+      w: T_BOARD_W + 24,
       h: T_BOARD_H + 24,
       win,
       title: win ? 'Ура, победа!' : 'Стакан переполнен',
@@ -1383,14 +1392,17 @@ export class TetrisGame {
  *  «Пазл»: портрет питомца 3×3, кусочки на подносе справа
  * ========================================================================= */
 
-const PZ_CELL = 118;
-const PZ_BX = -180;
-const PZ_BY = 40;
+// v1.15: картина и поднос «Пазла» крупнее (клетка 118→150, поднос 78→96)
+const PZ_CELL = 150;
+const PZ_BX = -306;
+const PZ_BY = 36;
 const PZ_BOARD = PZ_CELL * PZ_N;
-const PZ_TRAY_CELL = 78;
-const PZ_TX = 245;
-const PZ_TY = 12;
+const PZ_TRAY_CELL = 96;
+const PZ_TX = 244;
+const PZ_TY = 20;
 const PZ_FRAME = 208;
+const PZ_PX = -56;
+const PZ_PW = 600;
 
 export class PuzzleGame {
   readonly id: GameId = 'puzzle';
@@ -1463,12 +1475,12 @@ export class PuzzleGame {
     this.root.add(this.boardLayer);
 
     // правая панель
-    const x0 = 18;
-    const w = 468;
-    addCard(this.root, sc, x0, -186, w, 74, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
+    const x0 = PZ_PX;
+    const w = PZ_PW;
+    addCard(this.root, sc, x0, -190, w, 56, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
     const def = getPetDef(this.petId);
-    this.root.add(addText(sc, x0 + 20, -166, `Портрет: ${def?.name ?? 'любимец'}`, 22, COLORS.brown).setOrigin(0, 0.5));
-    this.root.add(addText(sc, x0 + 20, -140, 'Выберите кусочек справа и нажмите на его место на картине', 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.root.add(addText(sc, x0 + 22, -174, `Портрет: ${def?.name ?? 'любимец'}`, 24, COLORS.brown).setOrigin(0, 0.5));
+    this.root.add(addText(sc, x0 + 22, -148, 'Выберите кусочек справа и нажмите на его место на картине', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
     // поднос 3×3
     const trayBg = sc.add.graphics();
@@ -1493,41 +1505,41 @@ export class PuzzleGame {
     this.hintG = sc.add.graphics();
     this.root.add(this.hintG);
 
-    addCard(this.root, sc, x0, 150, w, 52, { fill: 0xffffff, fillAlpha: 0.9, radius: 18 });
-    this.textMoves = addText(sc, x0 + 20, 176, 'Ходы: 0', 18, COLORS.brown).setOrigin(0, 0.5);
+    addCard(this.root, sc, x0, 186, w, 58, { fill: 0xffffff, fillAlpha: 0.9, radius: 18 });
+    this.textMoves = addText(sc, x0 + 22, 215, 'Ходы: 0', 20, COLORS.brown).setOrigin(0, 0.5);
     this.root.add(this.textMoves);
-    this.textTime = addText(sc, x0 + w - 20, 176, 'Время: 0:00', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5);
+    this.textTime = addText(sc, x0 + w - 22, 215, 'Время: 0:00', 18, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5);
     this.root.add(this.textTime);
 
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 96,
-        y: 236,
-        w: 176,
-        h: 44,
+        x: x0 + 160,
+        y: 280,
+        w: 220,
+        h: 52,
         icon: 'icon_sparkle',
         label: 'Подсказка',
         color: 'gold',
-        fontSize: 16,
-        radius: 22,
+        fontSize: 19,
+        radius: 26,
         onClick: () => this.hint(),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 288,
-        y: 236,
-        w: 176,
-        h: 44,
+        x: x0 + 420,
+        y: 280,
+        w: 220,
+        h: 52,
         icon: 'icon_replay',
         label: 'Заново',
         color: 'cream',
-        fontSize: 16,
-        radius: 22,
+        fontSize: 19,
+        radius: 26,
         onClick: () => this.ui.startGame('puzzle'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 278, '', 13.5, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.textReward = addText(sc, x0 + w / 2, 324, '', 15, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
     this.root.add(this.textReward);
 
     this.loadingText = addText(sc, PZ_BX, PZ_BY, 'Рисуем портрет…', 22, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
@@ -1799,8 +1811,8 @@ export class PuzzleGame {
       root: this.root,
       x: PZ_BX,
       y: PZ_BY,
-      w: 384,
-      h: PZ_BOARD + 26,
+      w: PZ_BOARD + 24,
+      h: PZ_BOARD + 24,
       win,
       title: win ? 'Портрет собран!' : 'Почти получилось!',
       subtitle: `Ходов: ${this.moves}${win && res.best ? ' · новый рекорд!' : ''}`,
