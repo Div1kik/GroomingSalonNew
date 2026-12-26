@@ -1187,6 +1187,11 @@ async function main() {
     ds2.employees.includes('liza') && !ds2.employees.includes('max') && ds2.coins === ds1.coins - 400 && rate1 >= 24,
     JSON.stringify({ employees: ds2.employees, coins: `${ds1.coins}→${ds2.coins}`, rate: rate1 }),
   );
+  const emp1 = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { ids: sc.empActors.map((a) => a.id), vis: sc.empActors.every((a) => a.img.visible && a.img.alpha > 0.9 && a.label.visible), liza: sc.textures.exists('staff_liza') };
+  });
+  check('Нанятый сотрудник появился в зале: Мастер Лиза стоит на своём месте с подписью', emp1.ids.join(',') === 'liza' && emp1.vis && emp1.liza, JSON.stringify(emp1));
   const maxBlocked = await page.evaluate(() => window.__GS_DEBUG__.store.canHireEmployee('max').reason);
   check('Второй сотрудник недоступен без второго рабочего места', maxBlocked === 'space', String(maxBlocked));
   await clickW(516, 590); // «Расширить · 850» (Большой салон)
@@ -1203,6 +1208,11 @@ async function main() {
     JSON.stringify({ employees: ds4.employees, coins: `${ds3.coins}→${ds4.coins}`, rate: `${rate1}→${rate2}` }),
   );
   await shot('35d-decor-space-after.png');
+  const emp2 = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { ids: sc.empActors.map((a) => a.id), vis: sc.empActors.every((a) => a.img.visible && a.img.alpha > 0.9 && a.label.visible), tex: sc.textures.exists('staff_liza') && sc.textures.exists('staff_max') };
+  });
+  check('В зале оба сотрудника: Мастер Лиза и Грумер Макс (отдельные спрайты и подписи)', emp2.ids.join(',') === 'liza,max' && emp2.vis && emp2.tex, JSON.stringify(emp2));
   // подвесные места открылись после второго расширения
   const hangOk = await page.evaluate(() => window.__GS_DEBUG__.store.canPlaceDecor('h_left', null).ok);
   check('После второго расширения открылись подвесные места под потолком', hangOk === true);
@@ -1218,6 +1228,13 @@ async function main() {
 
   // ================= 5d. Камера салона: панорама, масштаб, кнопки =================
   console.log('\n[5d] Камера салона: панорама, масштаб, кнопки');
+  const empInView = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const wv = sc.cameras.main.worldView;
+    return sc.empActors.map((a) => ({ id: a.id, inView: a.img.x > wv.x + 40 && a.img.x < wv.right - 40 && a.img.y < wv.bottom && a.img.y - a.img.displayHeight > wv.y }));
+  });
+  check('Сотрудники видны в общем обзоре салона без панорамы', empInView.length === 2 && empInView.every((e) => e.inView), JSON.stringify(empInView));
+  await shot('35e-employees.png');
   let cs = await snap();
   // колесо мыши приближает камеру
   await page.mouse.move(640, 420);

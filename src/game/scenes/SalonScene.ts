@@ -70,6 +70,11 @@ const CAB_BOTTOM_Y = 670;
 const CAB_FEET_Y = 640;
 const STAFF_X = 452;
 const STAFF_FEET_Y = 664;
+/** Рабочие места наёмных сотрудников в зале: справа от столика, чуть глубже переднего плана. */
+const EMPLOYEE_SPOTS: Record<string, { x: number; feetY: number; scale: number; depth: number }> = {
+  liza: { x: 952, feetY: 606, scale: 0.6, depth: 258 },
+  max: { x: 1225, feetY: 614, scale: 0.63, depth: 259 },
+};
 const CALM_X = 842;
 const CALM_Y = 336;
 /** Смещение рабочей части инструмента от центра его картинки 160×160 (в единицах текстуры). */
@@ -258,6 +263,10 @@ export class SalonScene extends Phaser.Scene {
   private stationFront!: Phaser.GameObjects.Image;
   private matImg!: Phaser.GameObjects.Image;
   private staffImg: Phaser.GameObjects.Image | null = null;
+  /** Наёмные сотрудники в зале (спрайт + подпись с именем). */
+  private empActors: Array<{ id: string; img: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; baseScaleX: number; baseScaleY: number }> = [];
+  private empFxTimer = 0;
+  private empRetry = 0;
 
   /* --- инструмент и подсказки --- */
   private toolBox!: Phaser.GameObjects.Container;
@@ -454,6 +463,9 @@ export class SalonScene extends Phaser.Scene {
     this.lastPtrX = -999;
     this.lastPtrY = -999;
     this.staffImg = null;
+    this.empActors = [];
+    this.empFxTimer = 0;
+    this.empRetry = 0;
     this.bgImg = null;
     this.bgImgKey = '';
     this.bgFadeImg = null;
@@ -547,6 +559,7 @@ export class SalonScene extends Phaser.Scene {
       audio.stopAllLoops();
       // возвращаем «экранную подложку» в исходное состояние (меню и другие сцены не панорамируют)
       resetOverlay();
+      this.empActors = [];
       this.dropDecorPvBg();
       this.decorMaskG?.destroy();
       this.decorMaskG = null;
@@ -991,6 +1004,82 @@ export class SalonScene extends Phaser.Scene {
       const sz = EQ_SIZE.staff;
       this.staffImg.setVisible(true).setDisplaySize(sz.w * 0.8, sz.h * 0.8);
     }
+    this.refreshEmployees();
+  }
+
+  /** Показывает/прячет наёмных сотрудников в зале: каждый стоит на своём рабочем месте. */
+  private refreshEmployees(): void {
+    const hired = this.store.data.employees;
+    const sz = EQ_SIZE.staff;
+    for (const e of EMPLOYEES) {
+      const spot = EMPLOYEE_SPOTS[e.id];
+      if (!spot) continue;
+      const present = hired.includes(e.id);
+      const idx = this.empActors.findIndex((a) => a.id === e.id);
+      if (present && idx < 0) {
+        const key = `staff_${e.id}`;
+        if (!this.textures.exists(key)) continue;
+        const img = this.add.image(spot.x, spot.feetY, key).setOrigin(0.5, 1).setDepth(spot.depth).setFlipX(true);
+        img.setDisplaySize(sz.w * spot.scale, sz.h * spot.scale);
+        const baseScaleX = img.scaleX;
+        const baseScaleY = img.scaleY;
+        // подпись с именем над головой (в стиле подписи «Погладить»)
+        const label = addText(this, spot.x, spot.feetY - sz.h * spot.scale + 12, e.name, 12.5, COLORS.brown, {
+          stroke: '#FFFFFF',
+          strokeThickness: 4,
+        })
+          .setOrigin(0.5)
+          .setDepth(345);
+        img.setAlpha(0).setScale(baseScaleX * 0.86, baseScaleY * 0.86);
+        label.setAlpha(0);
+        // появление с лёгким «подскоком», затем спокойное дыхание
+        this.tweens.add({
+          targets: img,
+          scaleX: baseScaleX,
+          scaleY: baseScaleY,
+          alpha: 1,
+          duration: 340,
+          ease: 'Back.easeOut',
+          onComplete: () => {
+            if (!img.active) return;
+            this.tweens.add({ targets: img, scaleY: baseScaleY * 1.03, duration: 1500 + this.empActors.length * 260, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+          },
+        });
+        this.tweens.add({ targets: label, alpha: 1, duration: 340 });
+        this.empActors.push({ id: e.id, img, label, baseScaleX, baseScaleY });
+      } else if (!present && idx >= 0) {
+        const a = this.empActors[idx];
+        this.tweens.killTweensOf(a.img);
+        this.tweens.killTweensOf(a.label);
+        a.img.destroy();
+        a.label.destroy();
+        this.empActors.splice(idx, 1);
+      }
+    }
+  }
+
+  /** Изредка роняет искорку/сердечко над наёмным сотрудником — зал выглядит живым. */
+  private updateEmployeesFx(dt: number): void {
+    if (this.empActors.length === 0) {
+      // если текстуры сотрудников догрузились позже — повторяем попытку
+      if (this.store.data.employees.length > 0 && !this.modal.isOpen) {
+        this.empRetry -= dt;
+        if (this.empRetry <= 0) {
+          this.empRetry = 0.5;
+          this.refreshEmployees();
+        }
+      }
+      return;
+    }
+    if (this.modal.isOpen) return;
+    this.empFxTimer -= dt;
+    if (this.empFxTimer > 0) return;
+    this.empFxTimer = 2.8 + Math.random() * 1.8;
+    const a = this.empActors[Math.floor(Math.random() * this.empActors.length)];
+    const top = a.img.y - a.img.displayHeight + 26;
+    const dx = Phaser.Math.Between(-34, 34);
+    if (Math.random() < 0.45) this.fx.hearts(a.img.x + dx, top, 1);
+    else this.fx.sparkles(a.img.x + dx, top, 1);
   }
 
   private applyEqSize(img: Phaser.GameObjects.Image, key: string): void {
@@ -2319,6 +2408,7 @@ export class SalonScene extends Phaser.Scene {
       return;
     }
     if (!this.started) return;
+    this.updateEmployeesFx(rawDt);
 
     // «свободная минутка» между клиентами: время на обустройство салона
     if (this.idleActive) {
@@ -5394,6 +5484,19 @@ export class SalonScene extends Phaser.Scene {
     frame.strokeRoundedRect(PV_X0, PV_Y0, PV_W, PV_H, 14);
     c.add(frame);
 
+    // наёмные сотрудники на своих рабочих местах (на плане видно, кто уже в команде)
+    for (const e of EMPLOYEES) {
+      const spot = EMPLOYEE_SPOTS[e.id];
+      const key = `staff_${e.id}`;
+      if (!spot || !d.employees.includes(e.id) || !this.textures.exists(key)) continue;
+      pvRoot.add(
+        this.add
+          .image(spot.x - 640, spot.feetY - 360, key)
+          .setOrigin(0.5, 1)
+          .setDisplaySize(EQ_SIZE.staff.w * spot.scale, EQ_SIZE.staff.h * spot.scale)
+          .setFlipX(true),
+      );
+    }
     // слой маркеров: поверх вьюпорта и рамки, не обрезается маской (клик — выбрать место и приблизить его)
     const mkRoot = this.add.container(0, 0);
     c.add(mkRoot);
@@ -5783,6 +5886,7 @@ export class SalonScene extends Phaser.Scene {
             }
             audio.play('upgrade');
             this.decorMsg = `${e.name} — в команде! Пассивный доход: ${this.store.passiveRatePerHour()} монет/ч`;
+            this.refreshEmployees();
             this.refreshTopBar();
             this.buildDecorTab();
           },

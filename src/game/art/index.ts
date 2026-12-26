@@ -18,6 +18,8 @@ import {
   TOOL_SCISSORS,
   TOOL_CARE,
   STAFF,
+  STAFF_LIZA,
+  STAFF_MAX,
   LOGO,
   CALM_BUBBLE,
   HAND_HINT,
@@ -90,6 +92,8 @@ export function buildSalonTextureDefs(): SvgDef[] {
     TOOL_SCISSORS,
     TOOL_CARE,
     STAFF,
+    STAFF_LIZA,
+    STAFF_MAX,
     CALM_BUBBLE,
     HAND_HINT,
   ];

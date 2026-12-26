@@ -608,6 +608,187 @@ export const STAFF: SvgDef = {
   ),
 };
 
+/* ============================ Мастер Лиза (стилист-парикмахер) ============================ */
+
+export const STAFF_LIZA: SvgDef = {
+  key: 'staff_liza',
+  w: 260,
+  h: 420,
+  svg: svgDoc(
+    260,
+    420,
+    `
+    <ellipse cx="130" cy="406" rx="88" ry="13" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
+    <!-- ноги и туфельки -->
+    <rect x="98" y="330" width="24" height="62" rx="10" fill="#FFF3E6" stroke="#E2B79E" stroke-width="3"/>
+    <rect x="138" y="330" width="24" height="62" rx="10" fill="#FFF3E6" stroke="#E2B79E" stroke-width="3"/>
+    <path d="M90 384 H130 C134 384 136 388 136 396 V398 H86 V392 C86 388 88 384 90 384 Z" fill="url(#shoesL)" stroke="#D95A84" stroke-width="3"/>
+    <path d="M170 384 H130 C126 384 124 388 124 396 V398 H174 V392 C174 388 172 384 170 384 Z" fill="url(#shoesL)" stroke="#D95A84" stroke-width="3"/>
+    <!-- платье -->
+    <path d="M92 190 C72 220 58 290 54 352 C80 366 180 366 206 352 C202 290 188 220 168 190 Z" fill="url(#dressL)" stroke="#E2B79E" stroke-width="3.5"/>
+    <!-- розовый фартук -->
+    <path d="M104 214 C96 250 92 300 92 346 C114 356 146 356 168 346 C168 300 164 250 156 214 Z" fill="url(#apronL)" stroke="#D95A84" stroke-width="3.5"/>
+    <path d="M100 230 C90 244 86 256 86 264 M160 230 C170 244 174 256 174 264" stroke="#D95A84" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <rect x="108" y="292" width="40" height="32" rx="9" fill="#FFFFFF" opacity="0.6" stroke="#D95A84" stroke-width="2.5"/>
+    <!-- ножнички на кармане -->
+    <g stroke="#D95A84" stroke-width="2.6" fill="none" stroke-linecap="round">
+      <path d="M121 302 L139 314 M139 302 L121 314"/>
+      <circle cx="120" cy="299" r="3.6" fill="#FFFFFF"/><circle cx="140" cy="299" r="3.6" fill="#FFFFFF"/>
+    </g>
+    <path d="M112 268 H148" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+    <!-- правая рука с ножницами (приподнята) -->
+    <path d="M168 200 C196 192 214 164 212 132" stroke="url(#dressL)" stroke-width="28" fill="none" stroke-linecap="round"/>
+    <circle cx="211" cy="124" r="15" fill="url(#skinL)" stroke="#E2A684" stroke-width="3"/>
+    <g transform="rotate(-26 216 116)">
+      <path d="M194 94 L238 128" stroke="#C9D3DE" stroke-width="7" stroke-linecap="round"/>
+      <path d="M238 94 L194 128" stroke="#E9EFF4" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="234" cy="138" r="8" fill="none" stroke="#E58AA8" stroke-width="5"/>
+      <circle cx="198" cy="138" r="8" fill="none" stroke="#E58AA8" stroke-width="5"/>
+    </g>
+    <!-- левая рука с расчёской -->
+    <path d="M92 200 C70 216 56 240 52 262" stroke="url(#dressL)" stroke-width="28" fill="none" stroke-linecap="round"/>
+    <circle cx="50" cy="268" r="15" fill="url(#skinL)" stroke="#E2A684" stroke-width="3"/>
+    <g transform="rotate(-18 44 292)">
+      <rect x="14" y="276" width="60" height="20" rx="8" fill="url(#combL)" stroke="#D95A84" stroke-width="3"/>
+      <path d="M24 296 V306 M35 296 V306 M46 296 V306 M57 296 V306 M66 296 V306" stroke="#D95A84" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <!-- бант на шее -->
+    <rect x="112" y="180" width="36" height="12" rx="6" fill="#FFFFFF" stroke="#E2B79E" stroke-width="2.5"/>
+    <path d="M130 188 L108 178 V200 Z" fill="#FF9EBC" stroke="#E06A8E" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M130 188 L152 178 V200 Z" fill="#FF9EBC" stroke="#E06A8E" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="130" cy="188" r="6" fill="#FFD35C" stroke="#E0A02A" stroke-width="2.5"/>
+    <!-- голова -->
+    <circle cx="130" cy="126" r="48" fill="url(#skinL)" stroke="#E2A684" stroke-width="3.5"/>
+    <!-- волосы: каштановые с хвостиком и розовым ободком -->
+    <path d="M82 128 C78 82 108 64 134 66 C172 68 188 96 178 132 C170 104 150 94 130 96 C108 98 92 110 82 128 Z" fill="url(#hairL)" stroke="#7C463C" stroke-width="2.5"/>
+    <path d="M172 94 C196 98 208 120 202 150 C196 172 182 180 170 176 C180 158 180 132 166 114 Z" fill="url(#hairL)" stroke="#7C463C" stroke-width="2.5"/>
+    <circle cx="173" cy="99" r="7" fill="#FFD35C" stroke="#E0A02A" stroke-width="2.5"/>
+    <path d="M84 116 C92 76 126 60 156 68" stroke="#E58AA8" stroke-width="6.5" fill="none" stroke-linecap="round"/>
+    <path d="M156 68 L170 58 V82 Z" fill="#FF9EBC" stroke="#E06A8E" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M156 70 L142 60 V84 Z" fill="#FF9EBC" stroke="#E06A8E" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="156" cy="71" r="5" fill="#FFD35C" stroke="#E0A02A" stroke-width="2.5"/>
+    <path d="M100 96 C108 86 122 82 134 84" stroke="#FFFFFF" stroke-width="4" fill="none" opacity="0.25" stroke-linecap="round"/>
+    <!-- лицо -->
+    <g fill="#5B3A28"><ellipse cx="111" cy="128" rx="5.6" ry="7"/><ellipse cx="149" cy="128" rx="5.6" ry="7"/></g>
+    <g fill="#FFFFFF"><circle cx="109" cy="125" r="2.2"/><circle cx="147" cy="125" r="2.2"/></g>
+    <g stroke="#7C463C" stroke-width="3" fill="none" stroke-linecap="round"><path d="M102 114 C106 110 114 110 118 113"/><path d="M142 113 C146 110 154 110 158 114"/></g>
+    <g stroke="#5B3A28" stroke-width="2.4" stroke-linecap="round"><path d="M102 127 l-5 -3 M104 131 l-5 1 M158 127 l5 -3 M156 131 l5 1"/></g>
+    <ellipse cx="98" cy="143" rx="8" ry="4.6" fill="#FF9BB5" opacity="0.55"/>
+    <ellipse cx="162" cy="143" rx="8" ry="4.6" fill="#FF9BB5" opacity="0.55"/>
+    <path d="M119 144 C125 153 137 153 143 144" stroke="#C96A6A" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M130 136 C128 139 128 141 130 142 C132 141 132 139 130 136 Z" fill="#F0A684"/>
+    `,
+    `${rad('skinL', [
+      [0, '#FFECDD'],
+      [1, '#F6C2A0'],
+    ])}${lin('hairL', [
+      [0, '#E8A58E'],
+      [1, '#B4685A'],
+    ])}${lin('dressL', [
+      [0, '#FFFBF8'],
+      [1, '#FFE8EC'],
+    ])}${lin('apronL', [
+      [0, '#FFD9E6'],
+      [1, '#F29DBA'],
+    ])}${lin('shoesL', [
+      [0, '#FFB3C8'],
+      [1, '#E4708F'],
+    ])}${lin('combL', [
+      [0, '#FFE3EC'],
+      [1, '#F7A9C0'],
+    ])}${blurFilter('soft', 7)}`,
+  ),
+};
+
+/* ============================ Грумер Макс (стрижка и уход) ============================ */
+
+export const STAFF_MAX: SvgDef = {
+  key: 'staff_max',
+  w: 260,
+  h: 420,
+  svg: svgDoc(
+    260,
+    420,
+    `
+    <ellipse cx="130" cy="406" rx="88" ry="13" fill="#5A3A4A" opacity="0.2" filter="url(#soft)"/>
+    <!-- брюки и кроссовки -->
+    <rect x="96" y="312" width="30" height="80" rx="12" fill="url(#pantsM)" stroke="#4E86B8" stroke-width="3"/>
+    <rect x="134" y="312" width="30" height="80" rx="12" fill="url(#pantsM)" stroke="#4E86B8" stroke-width="3"/>
+    <path d="M88 384 H132 C136 384 138 388 138 396 V398 H84 V390 C84 386 86 384 88 384 Z" fill="url(#shoesM)" stroke="#3F78AA" stroke-width="3"/>
+    <path d="M172 384 H128 C124 384 122 388 122 396 V398 H176 V390 C176 386 174 384 172 384 Z" fill="url(#shoesM)" stroke="#3F78AA" stroke-width="3"/>
+    <path d="M94 393 H128 M132 393 H166" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.75"/>
+    <!-- туника-рубашка -->
+    <path d="M92 190 C74 222 62 282 58 338 C84 350 176 350 202 338 C198 282 186 222 168 190 Z" fill="url(#shirtM)" stroke="#7FA9CF" stroke-width="3.5"/>
+    <!-- синий фартук с лямками -->
+    <path d="M106 214 L104 192 M154 214 L156 192" stroke="#4E86B8" stroke-width="5" stroke-linecap="round"/>
+    <path d="M106 212 C100 250 96 294 96 334 C118 344 142 344 164 334 C164 294 160 250 154 212 Z" fill="url(#apronM)" stroke="#4E86B8" stroke-width="3.5"/>
+    <rect x="108" y="292" width="44" height="32" rx="9" fill="#FFFFFF" opacity="0.55" stroke="#4E86B8" stroke-width="2.5"/>
+    ${paw(130, 306, 22, '#4E86B8', 'opacity="0.75"')}
+    <path d="M112 268 H148" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+    <!-- правая рука с машинкой для стрижки -->
+    <path d="M168 200 C196 194 212 168 212 138" stroke="url(#shirtM)" stroke-width="28" fill="none" stroke-linecap="round"/>
+    <circle cx="211" cy="130" r="15" fill="url(#skinM)" stroke="#E2A684" stroke-width="3"/>
+    <g transform="rotate(-22 216 126)">
+      <rect x="196" y="112" width="48" height="24" rx="10" fill="url(#clipM)" stroke="#3F78AA" stroke-width="3"/>
+      <rect x="201" y="117" width="17" height="12" rx="5" fill="#FFFFFF" opacity="0.75"/>
+      <path d="M246 116 H256 M246 124 H256 M246 132 H256" stroke="#9FB4C6" stroke-width="4" stroke-linecap="round"/>
+      <rect x="204" y="134" width="18" height="20" rx="6" fill="#8FC4EE" stroke="#3F78AA" stroke-width="3"/>
+    </g>
+    <!-- левая рука с полотенцем -->
+    <path d="M92 200 C70 216 56 240 52 262" stroke="url(#shirtM)" stroke-width="28" fill="none" stroke-linecap="round"/>
+    <circle cx="50" cy="268" r="15" fill="url(#skinM)" stroke="#E2A684" stroke-width="3"/>
+    <g transform="rotate(-14 44 290)">
+      <rect x="14" y="272" width="62" height="26" rx="11" fill="url(#towelM)" stroke="#4E86B8" stroke-width="3"/>
+      <path d="M24 285 H66" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+    </g>
+    <!-- синий бантик-бабочка у шеи -->
+    <rect x="112" y="180" width="36" height="12" rx="6" fill="#FFFFFF" stroke="#7FA9CF" stroke-width="2.5"/>
+    <path d="M130 188 L108 178 V200 Z" fill="#8FC4EE" stroke="#4E86B8" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M130 188 L152 178 V200 Z" fill="#8FC4EE" stroke="#4E86B8" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="130" cy="188" r="6" fill="#FFD35C" stroke="#E0A02A" stroke-width="2.5"/>
+    <!-- голова -->
+    <circle cx="130" cy="126" r="48" fill="url(#skinM)" stroke="#E2A684" stroke-width="3.5"/>
+    <!-- короткие тёмные волосы с чубчиком -->
+    <path d="M82 126 C78 84 106 62 134 64 C172 66 190 96 178 132 C170 104 150 92 130 94 C108 96 92 108 82 126 Z" fill="url(#hairM)" stroke="#4E3B2E" stroke-width="2.5"/>
+    <path d="M110 68 C122 50 148 50 160 64 C146 58 126 60 110 68 Z" fill="url(#hairM)" stroke="#4E3B2E" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M102 94 C110 84 122 80 134 82" stroke="#FFFFFF" stroke-width="4" fill="none" opacity="0.22" stroke-linecap="round"/>
+    <!-- лицо -->
+    <g fill="#5B3A28"><ellipse cx="111" cy="128" rx="5.6" ry="7"/><ellipse cx="149" cy="128" rx="5.6" ry="7"/></g>
+    <g fill="#FFFFFF"><circle cx="109" cy="125" r="2.2"/><circle cx="147" cy="125" r="2.2"/></g>
+    <g stroke="#4E3B2E" stroke-width="3.4" fill="none" stroke-linecap="round"><path d="M101 113 C106 109 114 109 119 112"/><path d="M141 112 C146 109 154 109 159 113"/></g>
+    <ellipse cx="98" cy="143" rx="8" ry="4.6" fill="#FF9BB5" opacity="0.5"/>
+    <ellipse cx="162" cy="143" rx="8" ry="4.6" fill="#FF9BB5" opacity="0.5"/>
+    <path d="M119 144 C125 153 137 153 143 144" stroke="#C96A6A" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M130 136 C128 139 128 141 130 142 C132 141 132 139 130 136 Z" fill="#F0A684"/>
+    `,
+    `${rad('skinM', [
+      [0, '#FFECDD'],
+      [1, '#F6C2A0'],
+    ])}${lin('hairM', [
+      [0, '#8E6E56'],
+      [1, '#5A4638'],
+    ])}${lin('shirtM', [
+      [0, '#FFFFFF'],
+      [1, '#E4F1FC'],
+    ])}${lin('apronM', [
+      [0, '#A9D6F6'],
+      [1, '#6FA8D8'],
+    ])}${lin('pantsM', [
+      [0, '#C9DFF4'],
+      [1, '#8EB9DF'],
+    ])}${lin('shoesM', [
+      [0, '#8FC4EE'],
+      [1, '#4E86B8'],
+    ])}${lin('clipM', [
+      [0, '#BFE3FF'],
+      [1, '#6FA8D8'],
+    ])}${lin('towelM', [
+      [0, '#FFFFFF'],
+      [1, '#BFE0FA'],
+    ])}${blurFilter('soft', 7)}`,
+  ),
+};
+
 /* ============================ Логотип и подсказки ============================ */
 
 export const LOGO: SvgDef = {
