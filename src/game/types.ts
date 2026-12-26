@@ -135,6 +135,19 @@ export interface RewardResult {
   bonusXpPct?: number;
   /** Дополнительный бонус к репутации за средства и украшения. */
   repExtra?: number;
+  /** Пожелания гостя этого визита и выполнены ли они (v1.12). */
+  wishes?: Array<{ id: string; label: string; done: boolean; icon: string }>;
+  wishesDone?: number;
+  wishesTotal?: number;
+  /** VIP-гость: два пожелания и +30% к награде. */
+  vip?: boolean;
+  vipBonus?: boolean;
+  /** Событие дня и его вклад (монеты за пожелания). */
+  eventId?: string;
+  wishCoins?: number;
+  /** Интерес клиентов: сколько прибавилось за визит и итоговое значение. */
+  interestGain?: number;
+  interest?: number;
 }
 
 export interface QuestState {
@@ -201,6 +214,13 @@ export interface Snapshot {
   /** Эксклюзивный ли клиент и его особенности характера. */
   exotic: boolean;
   triggers: TriggerId[];
+  /** v1.12: интерес клиентов салона, событие дня, VIP-гость и его пожелания. */
+  interest: number;
+  interestTier: string;
+  eventId: string;
+  eventName: string;
+  vip: boolean;
+  wishes: Array<{ id: string; short: string; label: string; done: boolean }>;
   /** Свобода выбора: средство на этапе ухода, украшение в финале, лакомство/игрушка. */
   careId: string | null;
   styleId: string | null;

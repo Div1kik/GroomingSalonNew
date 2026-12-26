@@ -2,6 +2,8 @@ import type { PetId, ThemeId } from '../types';
 import { genClientId, genExoticId } from './generator';
 import { EXOTIC_ORDER, PET_ORDER } from './pets';
 import { seededRandom } from './quests';
+import { interestTier } from './interest';
+import { DAY_EVENTS, eventForDay } from './events';
 
 /** Доля «старых знакомых» (фиксированные питомцы) среди обычных клиентов дня. */
 const FIXED_CHANCE = 0.35;
@@ -11,6 +13,8 @@ export interface Slot {
   minute: number;
   petId: PetId;
   night: boolean;
+  /** VIP-гость (v1.12): два пожелания, +30% монет, больше опыта и репутации. */
+  vip?: boolean;
 }
 
 export const OPEN_MINUTE = 10 * 60; // 10:00
@@ -36,8 +40,12 @@ export function reputationTip(rep: number): number {
   return -0.04;
 }
 
-/** Расписание клиентов на день: детерминировано для дня, уровня и репутации. */
-export function buildDaySchedule(day: number, level: number, mode247: boolean, reputation = 3): Slot[] {
+/**
+ * Расписание клиентов на день: детерминировано для дня, уровня, репутации
+ * и интереса клиентов (v1.12: высокий интерес добавляет гостя, эксклюзивов и VIP).
+ */
+export function buildDaySchedule(day: number, level: number, mode247: boolean, reputation = 3, interest = 20): Slot[] {
+  const iTier = interestTier(interest);
   const rnd = seededRandom(day * 104729 + 7);
   const slots: Slot[] = [];
 
@@ -53,7 +61,8 @@ export function buildDaySchedule(day: number, level: number, mode247: boolean, r
   if (level >= 2) count += 1;
   if (reputation >= 3.6) count += 1; // высокая репутация приводит дополнительного клиента
   if (level >= 4 && day % 3 === 0) count += 1;
-  count = Math.min(count, 7);
+  if (iTier.extraClient) count += 1; // «Мода на салон» и выше: +1 гость в день
+  count = Math.min(count, 8);
 
   const gap = count > 1 ? (DAY_LAST_SLOT - DAY_START) / (count - 1) : 0;
   let prev: PetId | null = null;
@@ -66,7 +75,10 @@ export function buildDaySchedule(day: number, level: number, mode247: boolean, r
   }
 
   // эксклюзивные экзотические клиенты — с 3 уровня, не в первый день
-  slots.push(...exoticSlotsForDay(day, level));
+  // VIP-гость: гарантирован в «День VIP-гостя», иначе — шанс от интереса клиентов
+  assignVipSlot(slots, day, level, iTier.vipChance);
+
+  slots.push(...exoticSlotsForDay(day, level, interest));
 
   if (mode247) {
     const nightPets = nightShiftPets(day);
@@ -85,10 +97,10 @@ export const EXOTIC_MIN_LEVEL = 3;
  * Появляются с 3 уровня: шанс растёт с уровнем (45% → 80%), с 6 уровня может прийти второй.
  * Детерминированы днём и уровнем.
  */
-export function exoticSlotsForDay(day: number, level: number): Slot[] {
+export function exoticSlotsForDay(day: number, level: number, interest = 20): Slot[] {
   if (day < 2 || level < EXOTIC_MIN_LEVEL) return [];
   const rnd = seededRandom(day * 4099 + 31);
-  const chance = Math.min(0.8, 0.45 + 0.1 * (level - EXOTIC_MIN_LEVEL));
+  const chance = Math.min(0.9, 0.45 + 0.1 * (level - EXOTIC_MIN_LEVEL) + interestTier(interest).exoticBonus);
   if (rnd() > chance) return [];
   const out: Slot[] = [];
   // экзотика генерируется (енота, агамы, свинки, кролики, ежи) — изредка заглядывают и старые знакомые
@@ -106,6 +118,19 @@ export function exoticSlotsForDay(day: number, level: number): Slot[] {
     out.push({ minute: minutes[1], petId: pickExotic(1), night: false });
   }
   return out;
+}
+
+/** Помечает одного обычного гостя дня как VIP (не трогая порядок остальных клиентов). */
+function assignVipSlot(slots: Slot[], day: number, level: number, vipChance: number): void {
+  if (day < 2 || slots.length === 0) return;
+  let idx = -1;
+  if (DAY_EVENTS[eventForDay(day)].vipGuaranteed) {
+    idx = Math.floor(slots.length / 2);
+  } else if (level >= 2 && vipChance > 0) {
+    const rnd = seededRandom(day * 7919 + 53);
+    if (rnd() < vipChance) idx = Math.floor(rnd() * slots.length) % slots.length;
+  }
+  if (idx >= 0 && slots[idx]) slots[idx].vip = true;
 }
 
 function pickPet(rnd: () => number, prev: PetId | null): PetId {

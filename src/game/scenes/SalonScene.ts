@@ -46,6 +46,19 @@ import {
 } from '../data/decor';
 import { OPEN_MINUTE, formatClock, formatDate, reputationTier, reputationTip, themeForClock, type Slot } from '../data/schedule';
 import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, levelProgress } from '../data/upgrades';
+import { interestTier } from '../data/interest';
+import { DAY_EVENTS, eventDefForDay, eventForDay, type DayEventId } from '../data/events';
+import {
+  WISHES,
+  WISH_REWARD_INTEREST,
+  WISH_REWARD_TIP,
+  WISH_REWARD_XP,
+  pickWishes,
+  wishLabel,
+  type WishAvail,
+  type WishContext,
+  type WishId,
+} from '../data/wishes';
 import { Fx } from '../gameplay/Fx';
 import { PetActor } from '../gameplay/PetActor';
 import { audio, type LoopName } from '../systems/AudioEngine';
@@ -130,10 +143,9 @@ const DP_H = 466;
  */
 const CAM_WORLD: Array<{ left: number; top: number; right: number; bottom: number; zoom: number }> = [
   { left: 0, top: 0, right: 1280, bottom: 720, zoom: 1 },
-  { left: -443, top: 0, right: 1550, bottom: 820, zoom: 0.9 },
-  { left: -800, top: 0, right: 1890, bottom: 920, zoom: 0.82 },
+  { left: -443, top: 0, right: 1550, bottom: 880, zoom: 0.9 },
+  { left: -800, top: 0, right: 1890, bottom: 1020, zoom: 0.82 },
 ];
-const CAM_ZOOM_MAX = 1.7;
 /**
  * Сколько игровых минут проходит за секунду реального времени.
  * Замедлено (было 0.9): день идёт неспешно, между клиентами есть «свободная минутка».
@@ -160,6 +172,11 @@ const TRAY_Y = CALM_Y + 108;
 const TRAY_DX = 37;
 
 const hex = (c: string): number => Phaser.Display.Color.HexStringToColor(c).color;
+
+/** Событие дня по его номеру (v1.12). */
+function todayEvent(day: number) {
+  return eventDefForDay(day);
+}
 
 interface ClientRuntime {
   petId: PetId;
@@ -207,6 +224,10 @@ interface ClientRuntime {
   /** Игрушка: остаток секунд «антистресса» и множитель потерь спокойствия. */
   guardTimer: number;
   guardMult: number;
+  /** Пожелания гостя на визит (v1.12) и их живое состояние. */
+  wishes: WishId[];
+  wishLive: boolean[];
+  wishAnnounced: boolean[];
 }
 
 /**
@@ -237,16 +258,17 @@ export class SalonScene extends Phaser.Scene {
   /** Центр обзора камеры в мировых единицах (базовый зал — 640, 360). */
   private camCX = 640;
   private camCY = 360;
-  /** Масштаб обзора относительно базовой вписанной раскладки (1 — как раньше). */
+  /**
+   * Масштаб обзора относительно базовой вписанной раскладки: всегда равен минимальному
+   * для текущего размера зала (зума в салоне нет — только панорама влево-вправо и немного вверх-вниз).
+   */
   private camZ = 1;
   private camTween: Phaser.Tweens.Tween | null = null;
   private pan: { id: number; sx: number; sy: number; lx: number; ly: number; active: boolean } | null = null;
-  private camPinch: { dist: number; mx: number; my: number } | null = null;
   /** Идёт перетаскивание камеры — инструмент в этот момент не работает. */
   private camDragging = false;
   private camCtl: Phaser.GameObjects.Container | null = null;
-  private camBtnIn: Phaser.GameObjects.Container | null = null;
-  private camBtnOut: Phaser.GameObjects.Container | null = null;
+  private camBtnFit: Phaser.GameObjects.Container | null = null;
 
   /* --- адаптивный HUD --- */
   private compact = false;
@@ -339,6 +361,8 @@ export class SalonScene extends Phaser.Scene {
   private clipCalmBar!: Phaser.GameObjects.Graphics;
   private clipCalmText!: Phaser.GameObjects.Text;
   private lastCalmDrawn = -1;
+  /** Чипы пожеланий гостя в верхней строке планшета (v1.12). */
+  private clipWish!: Phaser.GameObjects.Container;
 
   /* --- HUD: нижняя подсказка --- */
   private promptIcon!: Phaser.GameObjects.Image;
@@ -481,11 +505,9 @@ export class SalonScene extends Phaser.Scene {
     this.camZ = this.camZMin();
     this.camTween = null;
     this.pan = null;
-    this.camPinch = null;
     this.camDragging = false;
     this.camCtl = null;
-    this.camBtnIn = null;
-    this.camBtnOut = null;
+    this.camBtnFit = null;
     this.decorView = { zoom: 1, cx: 640, cy: 360 };
     this.decorPvRoot = null;
     this.decorPvMarkers = [];
@@ -539,7 +561,7 @@ export class SalonScene extends Phaser.Scene {
     this.refreshClockUI();
     this.refreshTopBar();
     this.applyCameraView();
-    // второй палец для щипкового масштаба (камера и превью обстановки)
+    // второй палец для щипкового масштаба превью в окне «Обстановка»
     this.input.addPointer(1);
     this.setPrompt('Добро пожаловать! Салон открывается…', 0, 'icon_sun', 0xffc24a);
 
@@ -715,8 +737,8 @@ export class SalonScene extends Phaser.Scene {
     this.compact = l.compact;
     this.uiScale = viewport.uiScale;
     if (prevCompact !== this.compact) this.rebuildTopBar();
-    // держим текущий масштаб в допустимых пределах и пересобираем мир под новый экран
-    this.camZ = Phaser.Math.Clamp(this.camZ, this.camZMin(), CAM_ZOOM_MAX);
+    // обзор всегда «весь зал» текущего размера (зума нет), пересобираем мир под новый экран
+    this.camZ = this.camZMin();
     this.clampCam();
     this.applyCameraView();
     const w = this.camWorldRect();
@@ -820,16 +842,16 @@ export class SalonScene extends Phaser.Scene {
 
   /** Плавно/мгновенно переводит камеру к обзору по умолчанию (весь зал текущего размера). */
   private resetCameraView(smooth: boolean): void {
-    this.tweenCamera({ z: this.camZMin(), cx: 640, cy: 360 }, smooth ? 360 : 0);
+    this.tweenCamera({ cx: 640, cy: 360 }, smooth ? 360 : 0);
   }
 
-  /** Анимирует камеру к целевым { z, cx, cy }; dur=0 — сразу. */
-  private tweenCamera(target: { z: number; cx: number; cy: number }, dur: number): void {
+  /** Анимирует камеру к целевому центру; масштаб — всегда обзор всего зала (зума в салоне нет). */
+  private tweenCamera(target: { cx: number; cy: number }, dur: number): void {
     if (this.camTween) {
       this.camTween.stop();
       this.camTween = null;
     }
-    const zEnd = Phaser.Math.Clamp(target.z, this.camZMin(), CAM_ZOOM_MAX);
+    const zEnd = this.camZMin();
     if (dur <= 0) {
       this.camZ = zEnd;
       this.camCX = target.cx;
@@ -864,128 +886,49 @@ export class SalonScene extends Phaser.Scene {
     });
   }
 
-  /** Масштабирует камеру к z, сохраняя под курсором ту же точку салона (fx/fy — доля экрана от центра). */
-  private zoomCamAt(fx: number, fy: number, zTarget: number): void {
-    const l = viewport.layout;
-    const zOld = this.camZ;
-    const zNew = Phaser.Math.Clamp(zTarget, this.camZMin(), CAM_ZOOM_MAX);
-    if (Math.abs(zNew - zOld) < 0.0005) return;
-    if (this.camTween) {
-      this.camTween.stop();
-      this.camTween = null;
-    }
-    const px = this.camCX + fx * (l.worldW / zOld);
-    const py = this.camCY + fy * (l.worldH / zOld);
-    this.camZ = zNew;
-    this.camCX = px - fx * (l.worldW / zNew);
-    this.camCY = py - fy * (l.worldH / zNew);
-    this.clampCam();
-    this.applyCameraView();
-  }
-
-  /** Масштаб камеры кнопками (+/−) вокруг центра экрана. */
-  private cameraZoomStep(factor: number): void {
-    this.tweenCamera({ z: this.camZ * factor, cx: this.camCX, cy: this.camCY }, 180);
-  }
-
   /** Расширение зала куплено: мир вырос, обзор шире — плавно отъезжаем к новому виду. */
   private onSpaceExpanded(): void {
-    this.tweenCamera({ z: this.camZMin(), cx: 640, cy: 360 }, 420);
+    this.tweenCamera({ cx: 640, cy: 360 }, 420);
     void this.refreshBg(this.theme, true);
   }
 
-  /** Кнопки камеры справа: приблизить, отдалить, вернуть общий вид. */
+  /** Кнопка камеры справа: вернуть общий вид зала (после панорамы). */
   private buildCameraControls(): void {
     const c = this.add.container(0, 0).setDepth(1002);
-    const mk = (dy: number, kind: 'in' | 'out' | 'fit'): Phaser.GameObjects.Container => {
-      const b = this.add.container(0, dy);
-      const g = this.add.graphics();
-      drawPanel(g, -20, -20, 40, 40, {
-        radius: 20,
-        fill: 0xfff9f2,
-        fillAlpha: 0.94,
-        border: 0xefc8b6,
-        strokeWidth: 2.5,
-        shadow: true,
-        shadowAlpha: 0.16,
-        highlight: false,
-      });
-      b.add(g);
-      if (kind === 'fit') {
-        b.add(this.add.image(0, 0, 'icon_fullscreen').setDisplaySize(22, 22).setTint(0x8a5a6a));
-      } else {
-        const l = this.add.graphics();
-        l.lineStyle(4, 0x8a5a6a, 1);
-        l.lineBetween(-9, 0, 9, 0);
-        if (kind === 'in') l.lineBetween(0, -9, 0, 9);
-        b.add(l);
-      }
-      b.setSize(40, 40);
-      b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 40, 40), Phaser.Geom.Rectangle.Contains);
-      b.input!.cursor = 'pointer';
-      b.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
-        ev.stopPropagation();
-      });
-      b.on('pointerup', () => {
-        if (this.modal.isOpen) return;
-        audio.play('click');
-        if (kind === 'in') this.cameraZoomStep(1.3);
-        else if (kind === 'out') this.cameraZoomStep(1 / 1.3);
-        else this.resetCameraView(true);
-      });
-      c.add(b);
-      return b;
-    };
-    this.camBtnIn = mk(-46, 'in');
-    this.camBtnOut = mk(0, 'out');
-    mk(46, 'fit');
+    const b = this.add.container(0, 0);
+    const g = this.add.graphics();
+    drawPanel(g, -20, -20, 40, 40, {
+      radius: 20,
+      fill: 0xfff9f2,
+      fillAlpha: 0.94,
+      border: 0xefc8b6,
+      strokeWidth: 2.5,
+      shadow: true,
+      shadowAlpha: 0.16,
+      highlight: false,
+    });
+    b.add(g);
+    b.add(this.add.image(0, 0, 'icon_fullscreen').setDisplaySize(22, 22).setTint(0x8a5a6a));
+    b.setSize(40, 40);
+    b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 40, 40), Phaser.Geom.Rectangle.Contains);
+    b.input!.cursor = 'pointer';
+    b.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+    });
+    b.on('pointerup', () => {
+      if (this.modal.isOpen) return;
+      audio.play('click');
+      this.resetCameraView(true);
+    });
+    c.add(b);
+    this.camBtnFit = b;
     this.camCtl = c;
   }
 
   private refreshCamButtons(): void {
-    const atMax = this.camZ >= CAM_ZOOM_MAX - 0.005;
-    const atMin = this.camZ <= this.camZMin() + 0.005;
-    this.camBtnIn?.setAlpha(atMax ? 0.4 : 1);
-    this.camBtnOut?.setAlpha(atMin ? 0.4 : 1);
-  }
-
-  /** Обработка жестов камеры каждый кадр: щипок двумя пальцами. */
-  private updateCameraGestures(): void {
-    const p1 = this.input.pointer1;
-    const p2 = this.input.pointer2;
-    const two = !!p1 && !!p2 && p1.isDown && p2.isDown;
-    if (!two || this.modal.isOpen) {
-      this.camPinch = null;
-      return;
-    }
-    const l = viewport.layout;
-    const mx = (p1.x + p2.x) / 2;
-    const my = (p1.y + p2.y) / 2;
-    const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-    if (this.camPinch && dist > 8) {
-      const dx = mx - this.camPinch.mx;
-      const dy = my - this.camPinch.my;
-      const zOld = this.camZ;
-      const zNew = Phaser.Math.Clamp(this.camZ * (dist / this.camPinch.dist), this.camZMin(), CAM_ZOOM_MAX);
-      const fx = Phaser.Math.Clamp(mx / l.canvasW, 0, 1) - 0.5;
-      const fy = Phaser.Math.Clamp(my / l.canvasH, 0, 1) - 0.5;
-      if (this.camTween) {
-        this.camTween.stop();
-        this.camTween = null;
-      }
-      // точка салона под серединой жеста едет за пальцами, масштаб — вокруг неё
-      const px = this.camCX + fx * (l.worldW / zOld) + dx / (l.zoom * zOld);
-      const py = this.camCY + fy * (l.worldH / zOld) + dy / (l.zoom * zOld);
-      this.camZ = zNew;
-      this.camCX = px - fx * (l.worldW / zNew);
-      this.camCY = py - fy * (l.worldH / zNew);
-      this.clampCam();
-      this.applyCameraView();
-    }
-    this.camPinch = { dist, mx, my };
-    // двухпальцевый жест отменяет одиночное перетаскивание и не даёт «работать» инструменту
-    this.pan = null;
-    this.camDragging = true;
+    // кнопка «весь зал» ярче, когда камера сдвинута панорамой
+    const centered = Math.abs(this.camCX - 640) < 1.5 && Math.abs(this.camCY - 360) < 1.5;
+    this.camBtnFit?.setAlpha(centered ? 0.55 : 1);
   }
 
   private refreshStaff(): void {
@@ -1213,9 +1156,6 @@ export class SalonScene extends Phaser.Scene {
         }
         this.clampCam();
         this.applyCameraView();
-      } else if (!this.modal.isOpen && (ev.key === '+' || ev.key === '=' || ev.key === '-')) {
-        // «+»/«−» — масштаб камеры вокруг центра экрана
-        this.cameraZoomStep(ev.key === '-' ? 1 / 1.3 : 1.3);
       } else if (!this.modal.isOpen && (ev.key === 'Home' || ev.key === '0')) {
         this.resetCameraView(true);
       }
@@ -1242,8 +1182,8 @@ export class SalonScene extends Phaser.Scene {
     if (Math.abs(sxOld - 640) <= 316 * s && syOld >= l.bottom - 8 - 70 * s) return true;
     // кнопки «свободной минутки»
     if (this.idleActive && Math.abs(sxOld - 640) <= 286 * s && Math.abs(syOld - (l.bottom - 8 - 100 * s)) <= 32 * s) return true;
-    // кнопки камеры справа
-    if (Math.abs(sxOld - (l.right - 28 * s)) <= 26 * s && Math.abs(syOld - (l.top + 300)) <= 74 * s) return true;
+    // кнопка камеры справа («весь зал»)
+    if (Math.abs(sxOld - (l.right - 28 * s)) <= 26 * s && Math.abs(syOld - (l.top + 300)) <= 26 * s) return true;
     return false;
   }
 
@@ -1335,13 +1275,6 @@ export class SalonScene extends Phaser.Scene {
       this.pan = null;
       this.camDragging = false;
     }
-    // отпустили палец после щипка — снимаем блокировку инструмента и щипок
-    const p1 = this.input.pointer1;
-    const p2 = this.input.pointer2;
-    if (!(p1?.isDown && p2?.isDown)) {
-      this.camPinch = null;
-      this.camDragging = false;
-    }
   }
 
   private onSceneWheel(p: Phaser.Input.Pointer, dy: number): void {
@@ -1355,13 +1288,8 @@ export class SalonScene extends Phaser.Scene {
           this.decorZoomAt(pt.x, pt.y, this.decorView.zoom * f);
         }
       }
-      return;
     }
-    const l = viewport.layout;
-    const fx = Phaser.Math.Clamp(p.x / l.canvasW, 0, 1) - 0.5;
-    const fy = Phaser.Math.Clamp(p.y / l.canvasH, 0, 1) - 0.5;
-    const f = Math.exp(-dy * 0.0016);
-    this.zoomCamAt(fx, fy, this.camZ * f);
+    // в салоне колесо мыши камеру не масштабирует — только панорама перетаскиванием
   }
 
   /** Нажатие по экрану: на этапе коготков проверяем попадание в лапку. */
@@ -1603,11 +1531,15 @@ export class SalonScene extends Phaser.Scene {
     this.topCenterBox.setPosition(hx(this.compact ? 640 : 602), hy(cy)).setScale(1 / z);
     this.topRightBox.setPosition(hx(l.right - 8), hy(cy)).setScale(1 / z);
 
-    // на телефоне приподнимаем карточку клиента, чтобы она не пересекалась с подсказкой
-    this.clipRoot.setPosition(hx(this.clipboardExpandedX()), hy(this.clipboardY()));
-    this.clipRoot.setScale(s / z);
+    // на телефоне приподнимаем карточку клиента, чтобы она не пересекалась с подсказкой;
+    // свёрнутая карточка при смене камеры/раскладки остаётся за левым краем экрана
+    this.tweens.killTweensOf(this.clipRoot);
+    this.clipRoot
+      .setPosition(hx(this.clipboardCollapsed ? this.clipboardCollapsedX() : this.clipboardExpandedX()), hy(this.clipboardY()))
+      .setScale(s / z);
     // язычок карточки клиента: прижат к её правому краю, а в свёрнутом виде — к левому краю экрана
     if (this.clipTab) {
+      this.tweens.killTweensOf(this.clipTab);
       const tabXOld = this.clipboardCollapsed ? l.left + 20 : this.clipboardExpandedX() + (CLIP_W / 2) * s + 16;
       this.clipTab.setPosition(hx(tabXOld), hy(this.clipboardY())).setScale(1 / z);
     }
@@ -1759,6 +1691,10 @@ export class SalonScene extends Phaser.Scene {
 
     this.clipTriggers = this.add.container(0, 0);
     this.clipRoot.add(this.clipTriggers);
+
+    // чипы пожеланий гостя (v1.12) — в верхней строке планшета, справа от «КЛИЕНТ»
+    this.clipWish = this.add.container(0, -155);
+    this.clipRoot.add(this.clipWish);
 
     // строка «ухода» (дин. список маршрута создаётся в renderClipStages)
     this.clipRoot.add(addText(this, -141, 106, 'Спокойствие', 13, '#B48C7C', { fontStyle: 'normal' }));
@@ -1915,6 +1851,7 @@ export class SalonScene extends Phaser.Scene {
     this.clipName.setText('Ждём клиента');
     this.clipBreed.setText('Ждём нового гостя');
     this.clipTriggers.removeAll(true);
+    this.clipWish?.removeAll(true);
     this.renderClipStages([]);
     this.setStageStates(-1);
     this.lastCalmDrawn = -1;
@@ -1925,9 +1862,10 @@ export class SalonScene extends Phaser.Scene {
   private refreshClipboardFor(def: PetDef, route: StageId[]): void {
     this.resetClipboardCollapse(true);
     this.clipAvatar.setTexture(avatarKey(def.id)).setDisplaySize(90, 90).setVisible(true);
+    const vip = !!this.current?.slot.vip;
     this.clipName.setText(def.name);
-    this.clipBreed.setText(def.exotic ? `★ Эксклюзив · ${def.breed}` : def.breed);
-    this.clipBreed.setColor(def.exotic ? '#B0791E' : COLORS.brownSoft);
+    this.clipBreed.setText(def.exotic ? `★ Эксклюзив · ${def.breed}` : vip ? `★ VIP-гость · ${def.breed}` : def.breed);
+    this.clipBreed.setColor(def.exotic || vip ? '#B0791E' : COLORS.brownSoft);
     this.clipTriggers.removeAll(true);
     let cx = -145;
     for (const t of def.triggers) {
@@ -1939,6 +1877,7 @@ export class SalonScene extends Phaser.Scene {
     this.setStageStates(0);
     this.lastCalmDrawn = -1;
     this.drawCalm(0);
+    if (this.current) this.drawClipWishes(this.current);
   }
 
   /** Маленькая цветная «фишка» с иконкой (координаты — локальные для родителя). Возвращает ширину. */
@@ -1964,6 +1903,124 @@ export class SalonScene extends Phaser.Scene {
     t.setPosition(x + 26, y).setOrigin(0, 0.5);
     parent.add(t);
     return w;
+  }
+
+  /** Событие текущего дня (v1.12). */
+  private dayEvent() {
+    return eventDefForDay(this.store.data.day);
+  }
+
+  /* ------------------------- пожелания гостя (v1.12) ------------------------- */
+
+  /** Контекст визита для проверки пожеланий. */
+  private wishCtxFor(c: ClientRuntime): WishContext {
+    return {
+      petCount: c.petCount,
+      calmAvg: c.calmTime > 0 ? c.calmSum / c.calmTime : 0,
+      elapsed: c.totalTime,
+      parTime: c.def.parTime,
+      panics: c.panics,
+      treatUsed: c.treatUsed,
+      toyUsed: c.toyUsed,
+      styleId: c.styleId,
+      careId: c.careId,
+      dryMethod: c.dryMethod,
+    };
+  }
+
+  /** Что из лавки мелочей есть в запасе — такие пожелания и предлагаем. */
+  private wishAvail(): WishAvail {
+    let treat = false;
+    let toy = false;
+    let accessory = false;
+    let care = false;
+    for (const id of TREAT_ORDER) if (this.store.itemCount(id) > 0) treat = true;
+    for (const id of TOY_ORDER) if (this.store.itemCount(id) > 0) toy = true;
+    for (const id of STYLE_ORDER) if (this.store.itemCount(id) > 0) accessory = true;
+    for (const id of CARE_ORDER) if (id !== 'care_base' && this.store.itemCount(id) > 0) care = true;
+    return { treat, toy, accessory, care };
+  }
+
+  /** Пожелания визита: одно обычному гостю, два — VIP и эксклюзивным. */
+  private pickVisitWishes(def: PetDef, slot: Slot): WishId[] {
+    const count = slot.vip || def.exotic ? 2 : 1;
+    const seed = this.store.data.day * 100000 + Math.max(0, this.slotIndex - 1) * 977 + 5;
+    return pickWishes(def, seed, count, this.wishAvail());
+  }
+
+  private resetWishState(c: ClientRuntime): void {
+    const ctx = this.wishCtxFor(c);
+    c.wishLive = c.wishes.map((id) => WISHES[id].done(ctx));
+    // уже выполненные на старте не «объявляем» заново
+    c.wishAnnounced = [...c.wishLive];
+  }
+
+  /** Живая проверка пожеланий во время визита; о первом выполнении — искорки и подпись. */
+  private updateWishLive(c: ClientRuntime): void {
+    if (!c.wishes.length) return;
+    const ctx = this.wishCtxFor(c);
+    let changed = false;
+    c.wishes.forEach((id, i) => {
+      const done = WISHES[id].done(ctx);
+      if (done !== c.wishLive[i]) {
+        c.wishLive[i] = done;
+        changed = true;
+      }
+      if (done && !c.wishAnnounced[i]) {
+        c.wishAnnounced[i] = true;
+        if (!this.modal.isOpen && this.current === c && c.stage !== 'intro') {
+          audio.play('quest');
+          this.fx.sparkles(STAGE_X, 300, 8);
+          this.fx.floatText(STAGE_X, 252, 'Пожелание исполнено!', '#FFB52E', 24, '#FFFFFF');
+        }
+      }
+    });
+    if (changed) this.drawClipWishes(c);
+  }
+
+  /** Компактные чипы пожеланий в верхней строке планшета (✓ — выполнено). */
+  private drawClipWishes(c: ClientRuntime): void {
+    const box = this.clipWish;
+    if (!box) return;
+    box.removeAll(true);
+    if (!c || c.wishes.length === 0) return;
+    const items = c.wishes.map((id, i) => ({ id, def: WISHES[id], done: !!c.wishLive[i] }));
+    const measure = (label: string): number => {
+      const t = addText(this, 0, 0, label, 10, '#000000', { fontStyle: 'bold' });
+      const w = 21 + t.width + 8;
+      t.destroy();
+      return w;
+    };
+    const makeChip = (it: { def: (typeof WISHES)[WishId]; done: boolean }, x: number, label: string): number => {
+      const fg = it.done ? '#2F7D62' : it.def.fg;
+      const bg = it.done ? '#e6f8f0' : it.def.bg;
+      const t = addText(this, 0, 0, label, 10, fg, { fontStyle: 'bold' });
+      const wd = 21 + t.width + 8;
+      const g = this.add.graphics();
+      g.fillStyle(hex(bg), 1);
+      g.fillRoundedRect(x, -11, wd, 22, 11);
+      g.lineStyle(1.8, hex(it.done ? '#63c79c' : it.def.fg), 0.5);
+      g.strokeRoundedRect(x, -11, wd, 22, 11);
+      box.add(g);
+      box.add(this.add.image(x + 11, 0, it.done ? 'icon_check' : it.def.icon).setDisplaySize(13, 13));
+      t.setPosition(x + 20, 0).setOrigin(0, 0.5);
+      box.add(t);
+      return wd;
+    };
+    const gap = 4;
+    // правый край чипов не заходит под окно заказа (оно перекрывает правый край планшета)
+    const rightX = 127;
+    const availW = 204;
+    const total = items.reduce((sum, it) => sum + measure(it.def.short), 0) + gap * (items.length - 1);
+    if (total > availW) {
+      const doneN = items.filter((it) => it.done).length;
+      const label = `${doneN}/${items.length} желания`;
+      const wd = measure(label);
+      makeChip({ def: items[0].def, done: doneN === items.length }, rightX - wd, label);
+      return;
+    }
+    let x = rightX - total;
+    for (const it of items) x += makeChip(it, x, it.def.short) + gap;
   }
 
   /** Индекс текущего этапа в маршруте клиента (для галочек на планшете). */
@@ -2184,6 +2241,7 @@ export class SalonScene extends Phaser.Scene {
     const w = 680;
     const h = 520;
     const top = -h / 2;
+    const vip = !!this.current?.slot.vip;
 
     const g = this.add.graphics();
     drawPanel(g, -w / 2, -h / 2, w, h, { radius: 32, shadow: true, shadowAlpha: 0.24 });
@@ -2205,6 +2263,10 @@ export class SalonScene extends Phaser.Scene {
           { fontStyle: 'bold' },
         ).setOrigin(0.5),
       );
+    } else if (vip) {
+      card.add(
+        addText(this, 0, top + 74, `★ VIP-гость · два пожелания и +30% к награде${isNewClient ? ' · новичок' : ''}`, 15, '#B0791E', { fontStyle: 'bold' }).setOrigin(0.5),
+      );
     } else if (isNewClient) {
       card.add(
         addText(this, 0, top + 74, `Новый знакомый · +${NEW_CLIENT_BONUS} монет за первый визит`, 15, '#3E9F7C', { fontStyle: 'bold' }).setOrigin(0.5),
@@ -2224,46 +2286,79 @@ export class SalonScene extends Phaser.Scene {
     );
 
     // аватар и имя
-    const av = this.add.image(-w / 2 + 112, top + 148, avatarKey(def.id)).setDisplaySize(128, 128);
+    const av = this.add.image(-w / 2 + 106, top + 140, avatarKey(def.id)).setDisplaySize(116, 116);
     card.add(av);
-    card.add(addText(this, -w / 2 + 196, top + 110, def.name, 34, COLORS.brown).setOrigin(0, 0.5));
-    card.add(addText(this, -w / 2 + 196, top + 150, def.breed, 19, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    card.add(addText(this, -w / 2 + 196, top + 184, `Любит: ${def.likes}`, 16, '#9C8AE0', { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    card.add(addText(this, -w / 2 + 186, top + 102, def.name, 34, COLORS.brown).setOrigin(0, 0.5));
+    card.add(addText(this, -w / 2 + 186, top + 140, def.breed, 18, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    card.add(addText(this, -w / 2 + 186, top + 170, `Любит: ${def.likes}`, 15, '#9C8AE0', { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
     // описание
     card.add(
-      addText(this, -w / 2 + 44, top + 222, def.blurb, 17, COLORS.brownSoft, {
+      addText(this, -w / 2 + 44, top + 198, def.blurb, 15, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: w - 88 },
-        lineSpacing: 2,
-      }),
+        lineSpacing: 1,
+      }).setOrigin(0, 0),
     );
 
     // особенности
-    card.add(addText(this, -w / 2 + 44, top + 284, 'Особенности:', 16, COLORS.brown).setOrigin(0, 0.5));
-    let cx = -w / 2 + 152;
+    card.add(addText(this, -w / 2 + 44, top + 258, 'Особенности:', 15, COLORS.brown).setOrigin(0, 0.5));
+    let cx = -w / 2 + 150;
     for (const tId of def.triggers) {
       const tr = TRIGGERS[tId];
-      const labelText = addText(this, 0, 0, tr.label, 15, tr.fg, { fontStyle: 'bold' });
-      const chipW = 36 + labelText.width + 16;
+      const labelText = addText(this, 0, 0, tr.label, 14, tr.fg, { fontStyle: 'bold' });
+      const chipW = 34 + labelText.width + 14;
       const cg = this.add.graphics();
       cg.fillStyle(hex(tr.bg), 1);
-      cg.fillRoundedRect(cx, top + 267, chipW, 34, 17);
+      cg.fillRoundedRect(cx, top + 244, chipW, 30, 15);
       cg.lineStyle(2.5, hex(tr.fg), 0.4);
-      cg.strokeRoundedRect(cx, top + 267, chipW, 34, 17);
+      cg.strokeRoundedRect(cx, top + 244, chipW, 30, 15);
       card.add(cg);
-      card.add(this.add.image(cx + 21, top + 284, tr.icon).setDisplaySize(20, 20));
-      labelText.setPosition(cx + 36, top + 284).setOrigin(0, 0.5);
+      card.add(this.add.image(cx + 19, top + 259, tr.icon).setDisplaySize(18, 18));
+      labelText.setPosition(cx + 33, top + 259).setOrigin(0, 0.5);
       card.add(labelText);
-      cx += chipW + 10;
+      cx += chipW + 8;
     }
 
+    // пожелания гостя (v1.12)
+    const wishIds = this.current?.wishes ?? [];
+    const wishTop = top + 280;
+    const wb = this.add.graphics();
+    drawPanel(wb, -w / 2 + 40, wishTop, w - 80, 50, {
+      radius: 16,
+      fill: 0xfff8e6,
+      border: 0xf0c060,
+      shadow: false,
+      highlight: false,
+      strokeWidth: 2.5,
+    });
+    card.add(wb);
+    card.add(this.add.image(-w / 2 + 72, wishTop + 25, wishIds.length ? WISHES[wishIds[0]].icon : 'icon_heart').setDisplaySize(26, 26));
+    const wishText =
+      wishIds.length > 1
+        ? `Пожелания: ${wishIds.map((id) => WISHES[id].short).join(' · ')}`
+        : wishIds.length === 1
+          ? `Пожелание: ${wishLabel(wishIds[0], def)}`
+          : 'Без особых пожеланий';
+    card.add(addText(this, -w / 2 + 96, wishTop + 16, wishText, 15, '#8A5E2E', { fontStyle: 'bold' }).setOrigin(0, 0.5));
+    card.add(
+      addText(
+        this,
+        -w / 2 + 96,
+        wishTop + 36,
+        `За каждое исполненное: чаевые +${Math.round(WISH_REWARD_TIP * 100)}%, опыт +${Math.round(WISH_REWARD_XP * 100)}% и +${WISH_REWARD_INTEREST} к интересу клиентов`,
+        11,
+        '#B0791E',
+        { fontStyle: 'normal' },
+      ).setOrigin(0, 0.5),
+    );
+
     // индивидуальный маршрут процедур (каждый визит свой!)
-    const routeLabel = addText(this, 0, top + 326, `Порядок ухода: ${routineText(route)}`, 14.5, '#7E68C8', {
+    const routeLabel = addText(this, 0, top + 352, `Порядок ухода: ${routineText(route)}`, 13.5, '#7E68C8', {
       fontStyle: 'normal',
       align: 'center',
       wordWrap: { width: w - 80 },
-      lineSpacing: 1,
+      lineSpacing: 0,
     }).setOrigin(0.5);
     card.add(routeLabel);
 
@@ -2272,21 +2367,21 @@ export class SalonScene extends Phaser.Scene {
       ? `Совет: ${def.triggers.map((tId) => TRIGGERS[tId].tip).join(' ')}`
       : 'Совет: работай аккуратно и не забывай поглаживать питомца.';
     const tipBox = this.add.graphics();
-    drawPanel(tipBox, -w / 2 + 40, top + 360, w - 80, 58, {
-      radius: 18,
+    drawPanel(tipBox, -w / 2 + 40, top + 373, w - 80, 46, {
+      radius: 15,
       fill: 0xfff3e0,
       border: 0xf3d3a8,
       shadow: false,
       highlight: false,
-      strokeWidth: 2.5,
+      strokeWidth: 2,
     });
     card.add(tipBox);
     card.add(
-      addText(this, 0, top + 389, tipText, 14.5, '#8A5E2E', {
+      addText(this, 0, top + 396, tipText, 11.5, '#8A5E2E', {
         fontStyle: 'normal',
         align: 'center',
-        wordWrap: { width: w - 120 },
-        lineSpacing: 2,
+        wordWrap: { width: w - 116 },
+        lineSpacing: 0,
       }).setOrigin(0.5),
     );
 
@@ -2395,8 +2490,7 @@ export class SalonScene extends Phaser.Scene {
     // но не замедляет игру на слабых устройствах (10+ fps)
     const rawDt = Math.min(delta / 1000, 0.1);
     const dt = rawDt * this.timeScale;
-    // жесты камеры и превью обстановки работают и при открытом окне (окно ставит игру на паузу)
-    this.updateCameraGestures();
+    // жесты превью обстановки работают и при открытом окне (окно ставит игру на паузу)
     this.updateDecorGestures();
     this.pet.update(dt);
     this.updateTool(rawDt);
@@ -2473,6 +2567,7 @@ export class SalonScene extends Phaser.Scene {
     this.updatePetVisuals(c);
     this.setPromptFor(c);
     this.drawCalm(c.calm);
+    this.updateWishLive(c);
     this.updateHints(c, time);
     const pulse = c.stage === 'intro' && !this.clientCardOpen && !this.clipboardCollapsed ? 1 + Math.sin(time / 190) * 0.022 : 1;
     this.clipRoot.setScale((this.uiScale / this.camZ) * pulse);
@@ -2701,6 +2796,8 @@ export class SalonScene extends Phaser.Scene {
       decay *= 1 - (careDef?.calmDecayCut ?? 0);
       // игрушка: питомец отвлечён и спокойнее переносит процедуры
       if (guard) decay *= c.guardMult;
+      // «Спа-день»: спокойствие тает медленнее
+      decay *= this.dayEvent().calmDecayMult ?? 1;
       if (c.calm <= 25) decay *= 1.25;
       c.calm = Math.max(0, c.calm - decay * dt);
     } else if (!c.panicked) {
@@ -2714,6 +2811,7 @@ export class SalonScene extends Phaser.Scene {
             (1 - this.store.decorBonuses.calmDecay) *
             (1 - (careDef?.calmDecayCut ?? 0)) *
             (guard ? c.guardMult : 1) *
+            (this.dayEvent().calmDecayMult ?? 1) *
             dt,
       );
     }
@@ -3447,9 +3545,8 @@ export class SalonScene extends Phaser.Scene {
     this.pet.root.setPosition(150, FLOOR_FEET_Y);
     this.pet.setOverlays({ dirt: 1, wet: 0, foam: 0 }, false);
     this.pet.setVisible(true);
-    this.refreshClipboardFor(def, route);
-    this.setStageStates(-1);
-    this.current = {
+    const wishes = this.pickVisitWishes(def, slot);
+    const runtime: ClientRuntime = {
       petId: def.id,
       def,
       slot,
@@ -3485,7 +3582,14 @@ export class SalonScene extends Phaser.Scene {
       toyUsed: false,
       guardTimer: 0,
       guardMult: 1,
+      wishes,
+      wishLive: [],
+      wishAnnounced: [],
     };
+    this.current = runtime;
+    this.resetWishState(runtime);
+    this.refreshClipboardFor(def, route);
+    this.setStageStates(-1);
     this.drawCalm(78);
     this.setPromptFor(this.current);
     this.pet.moveTo(STAGE_X, FLOOR_FEET_Y, 720, 'Sine.easeInOut', () => {
@@ -3959,6 +4063,21 @@ export class SalonScene extends Phaser.Scene {
     const bonusXpPct = (careDef?.xpPct ?? 0) + (styleDef?.xpPct ?? 0) + dec.xpPct + emp.xpPct;
     const repExtra = (careDef?.rep ?? 0) + (styleDef?.rep ?? 0) + dec.rep;
 
+    // v1.12: событие дня, интерес клиентов, VIP-гость и пожелания
+    const event = todayEvent(this.store.data.day);
+    const tier = interestTier(this.store.data.interest);
+    const vip = !!c.slot.vip;
+    const wCtx = this.wishCtxFor(c);
+    const wishResults = c.wishes.map((id) => ({
+      id,
+      label: wishLabel(id, c.def),
+      icon: WISHES[id].icon,
+      done: WISHES[id].done(wCtx),
+    }));
+    const wishesDone = wishResults.filter((w) => w.done).length;
+    const wishTip = WISH_REWARD_TIP * wishesDone;
+    const wishXpPct = WISH_REWARD_XP * wishesDone;
+
     const starMult = stars === 3 ? 1.35 : stars === 2 ? 1.0 : 0.7;
     const base = c.def.reward;
     let coins = base * starMult * b.rewardMult;
@@ -3967,6 +4086,9 @@ export class SalonScene extends Phaser.Scene {
       b.staffTip +
       (c.totalTime <= c.def.parTime ? 0.05 : 0) +
       reputationTip(this.store.data.reputation) +
+      tier.tipPct +
+      (event.tipBonus ?? 0) +
+      wishTip +
       (careDef?.tipPct ?? 0) +
       (styleDef?.tipPct ?? 0) +
       dec.tipPct +
@@ -3977,11 +4099,18 @@ export class SalonScene extends Phaser.Scene {
     const good = stars >= 2 && c.panics === 0;
     const exoticBonus = exotic && good;
     const exoticCoinMult = exoticBonus ? 1.25 : 1;
-    const total = Math.max(1, Math.round((coins + coins * tipRate) * nightMult * exoticCoinMult));
+    // VIP-гость: +30% к оплате и +20% опыта при хорошем визите
+    const vipBonus = vip && good;
+    const vipCoinMult = vipBonus ? 1.3 : 1;
+    const wishCoins = (event.wishCoins ?? 0) * wishesDone;
+    const gross = Math.round((coins + coins * tipRate) * nightMult * exoticCoinMult * vipCoinMult);
+    const total = Math.max(1, gross + wishCoins);
     const tip = Math.round(total - Math.round(coins * nightMult));
     // опыт намеренно неспешный: уровни приходят медленнее, чтобы было время обустраивать салон
     const xpBase = total * 0.45 + stars * 7 + c.def.triggers.length * 2;
-    const xp = Math.round(xpBase * (exoticBonus ? (c.def.xpMult ?? 1.8) : 1) * (1 + bonusXpPct));
+    const xp = Math.round(
+      xpBase * (exoticBonus ? (c.def.xpMult ?? 1.8) : 1) * (vipBonus ? 1.2 : 1) * (1 + bonusXpPct + wishXpPct),
+    );
     return {
       stars,
       coins: total,
@@ -3999,13 +4128,22 @@ export class SalonScene extends Phaser.Scene {
       route: [...c.route],
       exotic,
       exoticBonus,
-      repWeight: c.def.repWeight ?? 1,
+      repWeight: (c.def.repWeight ?? 1) * (vip ? 1.3 : 1),
       firstMeet: !this.store.hasMetClient(c.petId),
       clientId: c.petId,
       careId: c.careId ?? undefined,
       styleId: c.styleId ?? undefined,
       bonusXpPct,
       repExtra,
+      wishes: wishResults,
+      wishesDone,
+      wishesTotal: wishResults.length,
+      vip,
+      vipBonus,
+      eventId: event.id,
+      wishCoins,
+      interestGain: 0,
+      interest: this.store.data.interest,
     };
   }
 
@@ -4038,6 +4176,18 @@ export class SalonScene extends Phaser.Scene {
     s.updateReputation(r.stars, r.repWeight ?? 1);
     if (r.exoticBonus) s.updateReputation(5, 0.16); // довольный эксклюзивный гость — сарафанное радио
     if (r.repExtra && r.repExtra > 0) s.updateReputation(5, r.repExtra); // блеск и украшения работают на репутацию
+    // v1.12: интерес клиентов растёт от отзывов, пожеланий, новых знакомств, VIP, эксклюзивов и ухода
+    const ev = DAY_EVENTS[(r.eventId as DayEventId | undefined) ?? 'none'] ?? DAY_EVENTS.none;
+    const interestBase =
+      (r.stars === 3 ? 5 : r.stars === 2 ? 2 : 0) +
+      (r.wishesDone ?? 0) * WISH_REWARD_INTEREST +
+      (r.firstMeet ? 4 : 0) +
+      (r.exotic ? 4 : 0) +
+      (r.vip ? 5 : 0) +
+      (r.careId && r.careId !== 'care_base' ? 1 : 0) +
+      (r.styleId ? 1 : 0);
+    r.interestGain = Math.round(interestBase * (ev.interestMult ?? 1));
+    r.interest = s.addInterest(r.interestGain);
     const xpInfo = s.addXp(r.xp);
     if (!d.tutorialSeen && d.servedToday >= 1) d.tutorialSeen = true;
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
@@ -4191,6 +4341,16 @@ export class SalonScene extends Phaser.Scene {
         if (r.careId && r.careId !== 'care_base') bonusBits.push(`уход: ${ITEM_BY_ID[r.careId]?.short ?? r.careId}`);
         if (r.styleId) bonusBits.push(`украшение: ${ITEM_BY_ID[r.styleId]?.short ?? r.styleId}`);
         if ((r.bonusXpPct ?? 0) > 0) bonusBits.push(`+${Math.round((r.bonusXpPct ?? 0) * 100)}% опыта`);
+        if (r.wishes && r.wishes.length > 0) {
+          bonusBits.push(
+            `пожелания: ${r.wishes.map((w) => `${w.done ? '✓' : '✗'} ${WISHES[w.id as WishId]?.short ?? w.label}`).join(' · ')}`,
+          );
+        }
+        if (r.vipBonus) bonusBits.push('VIP: +30% монет, +20% опыта');
+        const evR = DAY_EVENTS[(r.eventId as DayEventId | undefined) ?? 'none'];
+        if (evR && evR.id !== 'none') bonusBits.push(`событие «${evR.name}»`);
+        if (r.wishCoins && r.wishCoins > 0) bonusBits.push(`+${r.wishCoins} монет за пожелания`);
+        if ((r.interestGain ?? 0) > 0) bonusBits.push(`интерес клиентов +${r.interestGain} (${r.interest ?? Math.round(this.store.data.interest)}/100)`);
         let bonusBottom = rewY + 22;
         if (bonusBits.length > 0) {
           const bitsT = addText(this, 0, rewY + 30, bonusBits.join(' · '), 12.5, '#3E9F7C', {
@@ -4397,20 +4557,29 @@ export class SalonScene extends Phaser.Scene {
       w,
       h,
       build: (content) => {
-        addModalHeader(content, this, w, h, `День ${d.day} завершён!`, formatDate(d.day));
+        const evSum = this.dayEvent();
+        addModalHeader(
+          content,
+          this,
+          w,
+          h,
+          `День ${d.day} завершён!`,
+          evSum.id !== 'none' ? `${formatDate(d.day)} · событие «${evSum.name}»` : formatDate(d.day),
+        );
         const rows: Array<[string, string, string]> = [
           ['icon_paw', 'Обслужено питомцев', `${served}`],
           ['icon_coin', 'Заработано монет', `${coins}`],
           ['icon_star', 'Собрано звёзд', `${stars}`],
           ['icon_trophy', 'Лучший рейтинг', best > 0 ? '★'.repeat(best) + '☆'.repeat(3 - best) : '—'],
           ['icon_heart', 'Репутация салона', `${d.reputation.toFixed(1)} · ${reputationTier(d.reputation).label}`],
+          ['icon_sparkle', 'Интерес клиентов', `${Math.round(d.interest)}/100 · ${interestTier(d.interest).label}`],
           ['icon_warning', 'Паник за день', `${panics}`],
         ];
         rows.forEach(([icon, label, val], i) => {
-          const y = -h / 2 + 132 + i * 50;
+          const y = -h / 2 + 130 + i * 44;
           const g = this.add.graphics();
-          drawPanel(g, -w / 2 + 64, y - 21, w - 128, 42, {
-            radius: 16,
+          drawPanel(g, -w / 2 + 64, y - 19, w - 128, 38, {
+            radius: 15,
             fill: 0xffffff,
             fillAlpha: 0.75,
             border: 0xf0d5c6,
@@ -4419,11 +4588,11 @@ export class SalonScene extends Phaser.Scene {
             strokeWidth: 2,
           });
           content.add(g);
-          content.add(this.add.image(-w / 2 + 96, y, icon).setDisplaySize(28, 28));
-          content.add(addText(this, -w / 2 + 122, y, label, 19, COLORS.brown).setOrigin(0, 0.5));
-          content.add(addText(this, w / 2 - 90, y, val, 22, COLORS.pinkDeep).setOrigin(1, 0.5));
+          content.add(this.add.image(-w / 2 + 96, y, icon).setDisplaySize(26, 26));
+          content.add(addText(this, -w / 2 + 122, y, label, 18, COLORS.brown).setOrigin(0, 0.5));
+          content.add(addText(this, w / 2 - 90, y, val, 19, COLORS.pinkDeep).setOrigin(1, 0.5));
         });
-        const noteY = -h / 2 + 132 + rows.length * 50 + 18;
+        const noteY = -h / 2 + 130 + rows.length * 44 + 16;
         let noteBottom = noteY;
         if (perfect) {
           const t = addText(this, 0, noteY, `Идеальный день! Ни одной паники — бонус +${bonus} монет!`, 19, '#3E9F7C', {
@@ -4518,6 +4687,13 @@ export class SalonScene extends Phaser.Scene {
     this.setStageStates(-1);
     const d = this.store.data;
     showToast(this, `День ${d.day} · ${formatDate(d.day)} — салон открыт!`, { icon: 'icon_calendar', y: 96 });
+    const evDay = this.dayEvent();
+    if (evDay.id !== 'none') {
+      this.time.delayedCall(950, () => {
+        if (!this.scene.isActive()) return;
+        showToast(this, `Событие дня «${evDay.name}»: ${evDay.desc}`, { icon: evDay.icon, color: 'gold', y: 144, duration: 3600 });
+      });
+    }
     audio.play('open');
     void this.store.saveNow();
     const token = ++this.flowToken;
@@ -4893,6 +5069,30 @@ export class SalonScene extends Phaser.Scene {
       });
       c.add(btn);
     });
+
+    // ---------- интерес клиентов и событие дня (v1.12): компактная лента под колонками ----------
+    const tier = interestTier(d.interest);
+    const by = 246;
+    addCard(c, this, leftX, by, colW * 2 + 32, 54, { fill: 0xfff8f6, fillAlpha: 0.9, border: 0xf3c9d6, radius: 16 });
+    c.add(addText(this, leftX + 16, by + 16, `Интерес клиентов: ${Math.round(d.interest)}/100 · ${tier.label}`, 14, '#B6547C', { fontStyle: 'bold' }).setOrigin(0, 0.5));
+    const barX = leftX + 366;
+    const barW = 150;
+    const ib = this.add.graphics();
+    ib.fillStyle(0xf3dcd2, 1);
+    ib.fillRoundedRect(barX, by + 10, barW, 13, 6.5);
+    if (d.interest > 0) {
+      ib.fillStyle(0xf27fa2, 1);
+      ib.fillRoundedRect(barX, by + 10, Math.max(13, (barW * Math.min(100, d.interest)) / 100), 13, 6.5);
+    }
+    ib.lineStyle(1.8, 0xe6c5b8, 1);
+    ib.strokeRoundedRect(barX, by + 10, barW, 13, 6.5);
+    c.add(ib);
+    c.add(addText(this, leftX + 16, by + 38, tier.hint, 11, '#3E7C63', { fontStyle: 'bold' }).setOrigin(0, 0.5));
+    const evSocial = this.dayEvent();
+    const evX = leftX + 542;
+    c.add(this.add.image(evX + 14, by + 27, evSocial.icon).setDisplaySize(22, 22));
+    c.add(addText(this, evX + 34, by + 17, `Событие дня: «${evSocial.name}»`, 13.5, evSocial.fg, { fontStyle: 'bold' }).setOrigin(0, 0.5));
+    c.add(addText(this, evX + 34, by + 37, evSocial.desc, 11.5, '#7A5A4A', { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
     // ---------- таблица лидеров ----------
     const rx = 16;
@@ -5774,6 +5974,7 @@ export class SalonScene extends Phaser.Scene {
               return;
             }
             audio.play('upgrade');
+            this.store.addInterest(1);
             this.decorMsg = `Куплено: ${it.name}. Теперь его можно поставить во вкладке «Обстановка»`;
             this.refreshTopBar();
             this.buildDecorTab();
@@ -5833,6 +6034,7 @@ export class SalonScene extends Phaser.Scene {
               return;
             }
             audio.play('upgrade');
+            this.store.addInterest(3);
             this.decorMsg = `Зал расширен: «${t.name}»! Открыто мест для мебели: ${unlockedSlotCount(this.store.data.space)}`;
             this.refreshDecorations();
             this.onSpaceExpanded();
@@ -5885,6 +6087,7 @@ export class SalonScene extends Phaser.Scene {
               return;
             }
             audio.play('upgrade');
+            this.store.addInterest(2);
             this.decorMsg = `${e.name} — в команде! Пассивный доход: ${this.store.passiveRatePerHour()} монет/ч`;
             this.refreshEmployees();
             this.refreshTopBar();
@@ -5935,6 +6138,7 @@ export class SalonScene extends Phaser.Scene {
       audio.play('quest');
     }
     this.renoMsg = '';
+    this.store.addInterest(1);
     void this.refreshBg(this.theme, false);
     this.refreshTopBar();
     this.refreshHudBadges();
@@ -5950,6 +6154,7 @@ export class SalonScene extends Phaser.Scene {
     const fresh = this.store.ensureCollection();
     if (fresh.length) this.renoFresh.push(...fresh);
     this.renoMsg = `Стиль «${STYLES.find((s) => s.id === id)?.name ?? ''}» выбран!`;
+    this.store.addInterest(2);
     void this.refreshBg(this.theme, false);
     this.refreshTopBar();
     this.refreshHudBadges();
@@ -6579,6 +6784,14 @@ export class SalonScene extends Phaser.Scene {
       paws,
       exotic: c ? !!c.def.exotic : false,
       triggers: c ? [...c.def.triggers] : [],
+      interest: this.store.data.interest,
+      interestTier: interestTier(this.store.data.interest).label,
+      eventId: eventForDay(this.store.data.day),
+      eventName: eventDefForDay(this.store.data.day).name,
+      vip: c ? !!c.slot.vip : false,
+      wishes: c
+        ? c.wishes.map((id, i) => ({ id, short: WISHES[id].short, label: wishLabel(id, c.def), done: !!c.wishLive[i] }))
+        : [],
       careId: c ? c.careId : null,
       styleId: c ? c.styleId : null,
       treatUsed: c ? c.treatUsed : false,

@@ -15,6 +15,7 @@ import {
 import { GUESTS_PER_DAY } from '../data/social';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
+import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -91,6 +92,8 @@ export interface SaveData {
   employees: string[];
   /** Репутация салона 0..5: растёт от звёзд за заказы, влияет на поток клиентов и чаевые. */
   reputation: number;
+  /** Интерес клиентов 0..100 (v1.12): поток гостей, эксклюзивы, VIP и чаевые. */
+  interest: number;
   tutorialSeen: boolean;
   muted: boolean;
   /** Громкость музыки и эмбиента, 0..1. */
@@ -158,6 +161,7 @@ export function createDefaultSave(muted = false): SaveData {
     space: 0,
     employees: [],
     reputation: 3,
+    interest: INTEREST_DEFAULT,
     tutorialSeen: false,
     muted,
     musicVolume: 0.7,
@@ -235,6 +239,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     space: 0,
     employees: [],
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
+    interest: Math.min(INTEREST_MAX, Math.max(0, Math.round(num(r.interest, INTEREST_DEFAULT)))),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
     musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
@@ -924,7 +929,15 @@ export class GameStore {
   /* ------------------------- Дни ------------------------- */
 
   currentSchedule(): Slot[] {
-    return buildDaySchedule(this.data.day, this.data.level, this.data.upgrades.mode247 > 0, this.data.reputation);
+    return buildDaySchedule(this.data.day, this.data.level, this.data.upgrades.mode247 > 0, this.data.reputation, this.data.interest);
+  }
+
+  /** Начислить интерес клиентов (0..100) и вернуть новое значение. */
+  addInterest(n: number): number {
+    if (!Number.isFinite(n) || n === 0) return this.data.interest;
+    this.data.interest = Math.min(INTEREST_MAX, Math.max(0, Math.round(this.data.interest + n)));
+    this.requestSave();
+    return this.data.interest;
   }
 
   /** Обновляет репутацию салона по звёздам за заказ (скользящее среднее; weight — вес визита). */
@@ -944,6 +957,8 @@ export class GameStore {
   /** Начать новый день: сброс дневной статистики и генерация заданий. */
   startNewDay(): void {
     this.data.day += 1;
+    // интерес клиентов без внимания постепенно возвращается к уровню репутации
+    this.data.interest = decayInterest(this.data.interest, this.data.reputation);
     this.data.servedToday = 0;
     this.data.dayCoins = 0;
     this.data.dayStars = 0;

@@ -292,7 +292,25 @@ async function main() {
     JSON.stringify(colState),
   );
   await shot('02c-clipboard-collapsed.png');
-  await clickW(colState.tabX, colState.tabY); // язычок у края экрана — вернуть карточку
+  // регрессия: смена вида камеры не должна «возвращать» свёрнутую карточку,
+  // иначе она вновь появляется без стрелки, а язычок остаётся у края экрана
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await page.mouse.move(640, 420);
+  await page.mouse.wheel(0, -400);
+  await sleep(450);
+  const colMoved = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const l = window.__GS_DEBUG__.viewport.layout;
+    return { collapsed: sc.clipboardCollapsed, clipX: Math.round(sc.clipRoot.x), tabX: Math.round(sc.clipTab.x), tabY: Math.round(sc.clipTab.y), left: Math.round(l.left), camZ: sc.camZ };
+  });
+  check(
+    'Свёрнутая карточка остаётся свёрнутой при смене вида камеры',
+    colMoved.collapsed === true && colMoved.clipX < colMoved.left - 100 && Math.abs(colMoved.tabX - (colMoved.left + 20)) < 2,
+    JSON.stringify(colMoved),
+  );
+  check('Колесо мыши не масштабирует салон (зума в салоне нет)', Math.abs(colMoved.camZ - 1) < 0.01, 'camZ=' + colMoved.camZ);
+  await clickW(colMoved.tabX, colMoved.tabY); // язычок у края экрана — вернуть карточку
   s = await waitFor((x) => x.clipboardCollapsed === false, 3000);
   await sleep(500);
   const expState = await page.evaluate(() => {
@@ -1226,8 +1244,8 @@ async function main() {
   await sleep(500);
   expectedCoins = (await renoState()).coins;
 
-  // ================= 5d. Камера салона: панорама, масштаб, кнопки =================
-  console.log('\n[5d] Камера салона: панорама, масштаб, кнопки');
+  // ================= 5d. Камера салона: панорама и возврат общего вида =================
+  console.log('\n[5d] Камера салона: панорама и кнопка «весь зал»');
   const empInView = await page.evaluate(() => {
     const sc = window.__GS_DEBUG__.salon;
     const wv = sc.cameras.main.worldView;
@@ -1236,14 +1254,18 @@ async function main() {
   check('Сотрудники видны в общем обзоре салона без панорамы', empInView.length === 2 && empInView.every((e) => e.inView), JSON.stringify(empInView));
   await shot('35e-employees.png');
   let cs = await snap();
-  // колесо мыши приближает камеру
+  // зума в салоне нет: колесо мыши не меняет масштаб
   await page.mouse.move(640, 420);
   await page.mouse.wheel(0, -400);
-  await sleep(400);
+  await sleep(350);
   cs = await snap();
-  check('Колесо мыши приближает камеру салона', (cs?.camZoom ?? 0) > 1.05 && (cs?.camZoom ?? 0) <= 1.7 + 1e-6, 'zoom=' + (cs?.camZoom ?? 0).toFixed(3));
-  await shot('42-camera-zoomin.png');
-  // перетаскивание пустого места сцены двигает камеру
+  check('Колесо мыши не масштабирует салон (зума нет, обзор всегда «весь зал»)', Math.abs((cs?.camZoom ?? 0) - 0.82) < 0.03, 'zoom=' + (cs?.camZoom ?? 0).toFixed(3));
+  const camUi = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { inBtn: sc.camBtnIn === undefined, outBtn: sc.camBtnOut === undefined, fit: !!sc.camBtnFit, kids: sc.camCtl?.list?.length ?? 0 };
+  });
+  check('У камеры справа только кнопка «весь зал» (кнопок «+»/«−» нет)', camUi.inBtn && camUi.outBtn && camUi.fit && camUi.kids === 1, JSON.stringify(camUi));
+  // перетаскивание пустого места сцены двигает камеру влево-вправо и немного вверх-вниз
   const camBeforeDrag = cs;
   await page.mouse.move(380, 600);
   await page.mouse.down();
@@ -1252,13 +1274,13 @@ async function main() {
   await sleep(400);
   cs = await snap();
   check(
-    'Сцену салона можно перетаскивать (панорама камеры)',
-    Math.abs((cs?.camX ?? 0) - (camBeforeDrag?.camX ?? 0)) > 20 || Math.abs((cs?.camY ?? 0) - (camBeforeDrag?.camY ?? 0)) > 10,
+    'Сцену салона можно перетаскивать: панорама влево-вправо и немного вверх-вниз',
+    Math.abs((cs?.camX ?? 0) - (camBeforeDrag?.camX ?? 0)) > 20 && Math.abs((cs?.camY ?? 0) - (camBeforeDrag?.camY ?? 0)) > 5 && Math.abs((cs?.camZoom ?? 0) - 0.82) < 0.03,
     JSON.stringify({ from: [Math.round(camBeforeDrag?.camX ?? 0), Math.round(camBeforeDrag?.camY ?? 0)], to: [Math.round(cs?.camX ?? 0), Math.round(cs?.camY ?? 0)] }),
   );
   await shot('42b-camera-panned.png');
   // кнопка «весь зал» справа возвращает общий вид
-  await clickW(1252, 346);
+  await clickW(1252, 300);
   await sleep(700);
   cs = await snap();
   check(
@@ -1267,16 +1289,6 @@ async function main() {
     JSON.stringify({ z: cs?.camZoom, x: cs?.camX, y: cs?.camY }),
   );
   await shot('42c-camera-fit.png');
-  // «+» приближает, «−» отдаляет (кнопки на правом краю, дизайн-координаты x=1252, y=254/300)
-  await clickW(1252, 254);
-  await sleep(450);
-  const camPlus = await snap();
-  check('Кнопка «+» справа приближает камеру', (camPlus?.camZoom ?? 0) > (cs?.camZoom ?? 0) + 0.05, 'zoom ' + (cs?.camZoom ?? 0).toFixed(2) + '→' + (camPlus?.camZoom ?? 0).toFixed(2));
-  await clickW(1252, 300);
-  await clickW(1252, 300);
-  await sleep(500);
-  const camMinus = await snap();
-  check('Кнопка «−» отдаляет камеру до общего обзора, но не дальше', Math.abs((camMinus?.camZoom ?? 0) - 0.82) < 0.03, 'zoom=' + (camMinus?.camZoom ?? 0).toFixed(2));
 
   // ================= 6. Сохранение прогресса =================
   console.log('\n[6] Сохранение прогресса (перезагрузка страницы)');
@@ -1681,6 +1693,156 @@ async function main() {
   );
   const metAfter = await page.evaluate(() => [...window.__GS_DEBUG__.store.data.metClients]);
   check('Гоша записан в книгу знакомств, бонус новичка учтён', exReward?.firstMeet === true && metAfter.includes('lizard'), JSON.stringify({ firstMeet: exReward?.firstMeet, met: metAfter.slice(-4) }));
+
+  // ================= 10. v1.12: пожелания, интерес клиентов, VIP и события дня =================
+  console.log('\n[10] Пожелания гостей, интерес клиентов, VIP и события дня');
+  const interestFlow = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const b = { day: st.data.day, level: st.data.level, reputation: st.data.reputation, interest: st.data.interest };
+    st.data.day = 5;
+    st.data.level = 6;
+    st.data.reputation = 4.2;
+    st.data.interest = 95;
+    const hi = st.currentSchedule();
+    st.data.interest = 10;
+    const lo = st.currentSchedule();
+    let vipDays = 0;
+    let chanceDays = 0;
+    for (let d = 2; d <= 40; d++) {
+      st.data.day = d;
+      st.data.level = 1;
+      st.data.reputation = 3;
+      st.data.interest = 0;
+      if (st.currentSchedule().some((sl) => sl.vip)) vipDays++;
+      st.data.level = 6;
+      st.data.interest = 95;
+      if (st.currentSchedule().some((sl) => sl.vip)) chanceDays++;
+    }
+    Object.assign(st.data, b);
+    return { hi: hi.length, lo: lo.length, hiVip: hi.some((sl) => sl.vip), vipDays, chanceDays };
+  });
+  check(
+    'Высокий интерес клиентов добавляет гостя в день',
+    interestFlow.hi === interestFlow.lo + 1,
+    JSON.stringify(interestFlow),
+  );
+  check(
+    'VIP-гости приходят: гарантированно в «День VIP-гостя» и по шансу интереса',
+    interestFlow.vipDays >= 2 && interestFlow.chanceDays > interestFlow.vipDays,
+    JSON.stringify(interestFlow),
+  );
+
+  const evInfo = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const sc = window.__GS_DEBUG__.salon;
+    const backupDay = st.data.day;
+    const out = [];
+    let wishDay = -1;
+    for (let d = 2; d <= 40; d++) {
+      st.data.day = d;
+      const sn = sc.getSnapshot();
+      out.push(sn.eventId);
+      if (sn.eventId === 'wish_festival' && wishDay < 0) wishDay = d;
+    }
+    st.data.day = backupDay;
+    return { ids: out, wishDay };
+  });
+  check(
+    'Со 2-го дня у каждой смены своё событие (5 видов: щедрый день, сарафанное радио, день желаний, спа-день, VIP)',
+    new Set(evInfo.ids).size >= 5 && evInfo.wishDay >= 2,
+    JSON.stringify({ unique: [...new Set(evInfo.ids)], wishDay: evInfo.wishDay }),
+  );
+
+  const vipBefore = await page.evaluate((wishDay) => {
+    const st = window.__GS_DEBUG__.store;
+    st.data.day = wishDay;
+    st.data.interest = 30;
+    return { interest: st.data.interest };
+  }, evInfo.wishDay);
+  await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    sc.modal.closeSilent?.();
+    sc.tweens.killTweensOf(sc.pet.root);
+    sc.setTimeScale(2.2);
+    sc.schedule = [{ minute: sc.clock, petId: 'luna', night: false, vip: true }];
+    sc.slotIndex = 0;
+    sc.closing = false;
+    sc.clearClient();
+    void sc.startNextClient(++sc.flowToken);
+  });
+  s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'luna', 15000);
+  check(
+    'VIP-гость: два пожелания на визит и статус VIP',
+    s?.clientCardOpen === true && s?.vip === true && s?.wishes?.length === 2 && s?.wishes?.every((w) => w.label && w.id),
+    JSON.stringify({ vip: s?.vip, wishes: s?.wishes }),
+  );
+  const clipWishInfo = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { kids: sc.clipWish?.list?.length ?? 0 };
+  });
+  check('Пожелания показаны чипами на карточке клиента слева', clipWishInfo.kids >= 4, JSON.stringify(clipWishInfo));
+  await sleep(350);
+  await shot('43-wishes-vip-card.png');
+  await page.keyboard.press('Enter');
+  s = await waitFor((x) => x.stage !== 'intro' && x.stage !== null && !x.modalOpen && !x.clientCardOpen, 8000);
+  check('Уход за VIP-гостем начался', s?.stage === s?.route?.[0], 'stage=' + s?.stage);
+  // детерминированно проверяем живое выполнение пожелания «Почеши 5 раз»
+  await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const c = sc.current;
+    c.wishes = ['petting'];
+    c.wishLive = [false];
+    c.wishAnnounced = [true];
+    c.petCount = 0;
+    const t = sc.time.now;
+    for (let i = 0; i < 5; i++) sc.tryPet(t + i * 400);
+    sc.lastPetAt = 0;
+  });
+  await sleep(300);
+  s = await snap();
+  check('Пожелание «Почеши 5 раз» отмечается выполненным вживую (галочка на планшете)', s?.wishes?.length === 1 && s?.wishes?.[0]?.done === true, JSON.stringify(s?.wishes));
+  await shot('43a-wish-live.png');
+  for (let guard = 0; guard < 14; guard++) {
+    const cur = await snap();
+    if (!cur || cur.modal === 'dryChoice' || cur.modal === 'result' || cur.modal === 'styleChoice') break;
+    if (cur.modal === 'careChoice') {
+      await page.keyboard.press('Enter');
+      await sleep(450);
+      continue;
+    }
+    const idx = cur.routeIdx;
+    s = await workUntil((x) => x.routeIdx > idx || x.modalOpen || x.stage === 'finish', 60000);
+    if (s?.modal === 'dryChoice' || s?.modal === 'result' || s?.modal === 'styleChoice') break;
+  }
+  s = await waitFor((x) => x.modal === 'dryChoice' || x.modal === 'styleChoice' || x.modal === 'result', 8000, 150);
+  if (s?.modal === 'dryChoice') {
+    await page.keyboard.press('Enter');
+    await sleep(300);
+    s = await workUntil((x) => x.modal === 'styleChoice' || x.modal === 'result', 45000);
+  }
+  if (s?.modal === 'styleChoice') {
+    await sleep(250);
+    await page.keyboard.press('Enter');
+    s = await waitFor((x) => x.modal === 'result', 8000);
+  }
+  const vipReward = s?.lastReward;
+  check(
+    'VIP-визит: пожелание засчитано, VIP-бонус и монеты за «День исполнения желаний»',
+    s?.modal === 'result' &&
+      vipReward?.vip === true &&
+      (vipReward?.wishesDone ?? 0) >= 1 &&
+      (vipReward?.wishCoins ?? 0) === 12 * (vipReward?.wishesDone ?? 0) &&
+      vipReward?.eventId === 'wish_festival',
+    JSON.stringify({ vip: vipReward?.vip, vipB: vipReward?.vipBonus, wDone: vipReward?.wishesDone, wc: vipReward?.wishCoins, ev: vipReward?.eventId, coins: vipReward?.coins }),
+  );
+  const intAfter = await page.evaluate(() => window.__GS_DEBUG__.store.data.interest);
+  check(
+    'Интерес клиентов вырос за визит и отражён в награде',
+    (vipReward?.interestGain ?? 0) >= 9 && intAfter === vipReward?.interest && intAfter > vipBefore.interest,
+    JSON.stringify({ before: vipBefore.interest, gain: vipReward?.interestGain, after: intAfter }),
+  );
+  await sleep(1100);
+  await shot('43b-wishes-result.png');
 
   // ================= 7. Мобильный ландшафт (touch) =================
   console.log('\n[7] Мобильный вид (844×390, touch)');
