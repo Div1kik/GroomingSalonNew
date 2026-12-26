@@ -224,8 +224,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.14.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.14.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.14.1, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.14.1') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -2272,8 +2272,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.14.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.14.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.14.1, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.14.1') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');
@@ -2299,14 +2299,25 @@ async function main() {
   await vshot('44b-vk-menu.png');
   const vkMenuText = await vText('scene');
   check(
-    'Меню VK: подпись «© Easy Dopamine Games · 6+» и кнопки «Рекорды VK» / «Позвать друзей»',
-    vkMenuText.includes('Easy Dopamine Games') && vkMenuText.includes('6+') && vkMenuText.includes('Рекорды VK') && vkMenuText.includes('Позвать друзей'),
+    'Меню VK: подпись «© Easy Dopamine Games · 6+» и кнопки «Рекорды VK» / «Друзья» / «Поделиться»',
+    vkMenuText.includes('Easy Dopamine Games') && vkMenuText.includes('6+') && vkMenuText.includes('Рекорды VK') && vkMenuText.includes('Друзья') && vkMenuText.includes('Поделиться'),
     '',
   );
-  await vpage.mouse.click(640 - 112, 620); // «Рекорды VK»
+  await vpage.mouse.click(640 - 160, 620); // «Рекорды VK»
   await vsleep(300);
-  await vpage.mouse.click(640 + 112, 620); // «Позвать друзей»
+  await vpage.mouse.click(640 + 5, 620); // «Друзья»
   await vsleep(300);
+  await vpage.mouse.click(640 + 165, 620); // «Поделиться»
+  await vsleep(300);
+  const vkClicks = await vpage.evaluate(() => {
+    const names = window.__vk.calls.map((c) => c[0]);
+    return { lb: names.includes('VKWebAppShowLeaderBoardBox'), invite: names.includes('VKWebAppShowInviteBox'), share: names.includes('VKWebAppShare') };
+  });
+  check(
+    'Кнопки VK-ряда вызывают родные окна площадки: рекорды, приглашение друзей и «поделиться»',
+    vkClicks.lb && vkClicks.invite && vkClicks.share,
+    JSON.stringify(vkClicks),
+  );
   const vkHooks = await vpage.evaluate(async () => {
     const h = window.__GS_DEBUG__.game.registry.get('hooks');
     const share = await h.share();
@@ -2326,8 +2337,8 @@ async function main() {
     };
   });
   check(
-    'VK соц. механики: рекорды и приглашение по кнопкам, «поделиться», rewarded-хук',
-    vkHooks.leaderboard && vkHooks.invite && vkHooks.share === true && vkHooks.rewarded === true && vkHooks.social === true && vkHooks.pay === true,
+    'VK-хуки площадки: «поделиться», rewarded-реклама, доступность соц. механик и покупок',
+    vkHooks.share === true && vkHooks.rewarded === true && vkHooks.leaderboard && vkHooks.invite && vkHooks.social === true && vkHooks.pay === true,
     JSON.stringify(vkHooks),
   );
   check(

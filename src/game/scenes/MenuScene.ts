@@ -773,14 +773,14 @@ export class MenuScene extends Phaser.Scene {
     if (!this.hooks.socialAvailable) return null;
     const c = this.add.container(640, 612).setDepth(30);
     const lb = new UIButton(this, {
-      x: -112,
+      x: -160,
       y: 0,
-      w: 212,
+      w: 170,
       h: 44,
       icon: 'icon_trophy',
       label: 'Рекорды VK',
       color: 'gold',
-      fontSize: 17,
+      fontSize: 15,
       radius: 22,
       onClick: () => {
         audio.unlock();
@@ -788,21 +788,36 @@ export class MenuScene extends Phaser.Scene {
       },
     });
     const inv = new UIButton(this, {
-      x: 112,
+      x: 5,
       y: 0,
-      w: 212,
+      w: 140,
       h: 44,
       icon: 'icon_friends',
-      label: 'Позвать друзей',
+      label: 'Друзья',
       color: 'lavender',
-      fontSize: 17,
+      fontSize: 15,
       radius: 22,
       onClick: () => {
         audio.unlock();
         void this.hooks.inviteFriends();
       },
     });
-    c.add([lb, inv]);
+    const shr = new UIButton(this, {
+      x: 165,
+      y: 0,
+      w: 160,
+      h: 44,
+      icon: 'icon_share',
+      label: 'Поделиться',
+      color: 'sky',
+      fontSize: 15,
+      radius: 22,
+      onClick: () => {
+        audio.unlock();
+        void this.hooks.share();
+      },
+    });
+    c.add([lb, inv, shr]);
     return c;
   }
 
