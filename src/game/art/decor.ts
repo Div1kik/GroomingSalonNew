@@ -10,6 +10,8 @@ interface Art {
   h: number;
   body: string;
   defs?: string;
+  /** v1.13: во сколько раз предмет крупнее своей исходной отрисовки (мировые единицы). */
+  k?: number;
 }
 
 const bow = (cx: number, cy: number, fill: string, stroke: string, s = 1): string =>
@@ -23,6 +25,7 @@ const ARTS: Record<string, Art> = {
   wall_clock: {
     w: 72,
     h: 44,
+    k: 1.4,
     body: `
       <path d="M36 1 V7" stroke="#C98B6B" stroke-width="2.4" stroke-linecap="round"/>
       <path d="M15 13 L19 3 L28 9 Z" fill="#FFB6CC" stroke="#E06A8E" stroke-width="2" stroke-linejoin="round"/>
@@ -43,6 +46,7 @@ const ARTS: Record<string, Art> = {
   wall_photo: {
     w: 76,
     h: 44,
+    k: 1.45,
     body: `
       <circle cx="19" cy="4.5" r="2" fill="#C98B6B"/><circle cx="57" cy="6.5" r="2" fill="#C98B6B"/>
       <rect x="2" y="4" width="34" height="37" rx="4" fill="#FFF9F3" stroke="#D9A57E" stroke-width="3.5"/>
@@ -53,21 +57,33 @@ const ARTS: Record<string, Art> = {
       ${paw(57, 23, 17, '#63C79C')}`,
   },
   wall_garland: {
-    w: 76,
-    h: 40,
+    w: 196,
+    h: 58,
     body: `
-      <path d="M2 8 Q 38 30 74 8" fill="none" stroke="#C9A07E" stroke-width="2.6" stroke-linecap="round"/>
-      <circle cx="14" cy="17" r="8.5" fill="#FFE08A" opacity="0.45"/>
-      <circle cx="62" cy="17" r="8.5" fill="#FFE08A" opacity="0.45"/>
-      ${heart(14, 18, 14, '#FF9EBC')}
-      ${heart(30, 22, 14, '#FFD35C')}
-      ${heart(46, 22, 14, '#8FDCC4')}
-      ${heart(62, 18, 14, '#B9A7E8')}
-      <g fill="#FFFFFF" opacity="0.75"><circle cx="12" cy="15" r="1.6"/><circle cx="28.4" cy="19.4" r="1.6"/><circle cx="44.4" cy="19.4" r="1.6"/><circle cx="60" cy="15" r="1.6"/></g>`,
+      <path d="M8 11 V6" stroke="#C98B6B" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M188 11 V6" stroke="#C98B6B" stroke-width="2.6" stroke-linecap="round"/>
+      <circle cx="8" cy="6" r="3.4" fill="#FFD35C" stroke="#E0A02A" stroke-width="1.6"/>
+      <circle cx="188" cy="6" r="3.4" fill="#FFD35C" stroke="#E0A02A" stroke-width="1.6"/>
+      <path d="M8 11 Q 98 54 188 11" fill="none" stroke="#C9A07E" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="33" cy="30" r="12" fill="#FFE08A" opacity="0.42"/>
+      <circle cx="60" cy="37" r="13" fill="#FFE08A" opacity="0.42"/>
+      <circle cx="85" cy="41" r="13" fill="#FFE08A" opacity="0.42"/>
+      <circle cx="111" cy="41" r="13" fill="#FFE08A" opacity="0.42"/>
+      <circle cx="136" cy="37" r="13" fill="#FFE08A" opacity="0.42"/>
+      <circle cx="163" cy="30" r="12" fill="#FFE08A" opacity="0.42"/>
+      ${heart(33, 31, 20, '#FF9EBC')}
+      ${heart(60, 38, 23, '#FFD35C')}
+      ${heart(85, 42, 23, '#8FDCC4')}
+      ${heart(111, 42, 23, '#B9A7E8')}
+      ${heart(136, 38, 23, '#FF9EBC')}
+      ${heart(163, 31, 20, '#FFD35C')}
+      <g fill="#FFFFFF" opacity="0.8"><circle cx="29" cy="26" r="2"/><circle cx="55" cy="32" r="2.2"/><circle cx="80" cy="36" r="2.2"/><circle cx="106" cy="36" r="2.2"/><circle cx="131" cy="32" r="2.2"/><circle cx="159" cy="26" r="2"/></g>
+      <path d="M8 11 C2 20 0 28 4 34 M188 11 C194 20 196 28 192 34" fill="none" stroke="#E06A8E" stroke-width="2.8" stroke-linecap="round"/>`,
   },
   wall_neon: {
     w: 72,
     h: 42,
+    k: 1.45,
     body: `
       <path d="M36 2 V7" stroke="#9C8FBF" stroke-width="2.4" stroke-linecap="round"/>
       <rect x="4" y="6" width="64" height="32" rx="14" fill="#4B3D6B" stroke="#2E2547" stroke-width="3"/>
@@ -80,6 +96,7 @@ const ARTS: Record<string, Art> = {
   wall_wreath: {
     w: 56,
     h: 44,
+    k: 1.5,
     body: `
       <circle cx="28" cy="20" r="12.5" fill="none" stroke="#5BAA78" stroke-width="8"/>
       <circle cx="28" cy="20" r="12.5" fill="none" stroke="#8FD3A0" stroke-width="4" stroke-dasharray="5 6"/>
@@ -92,6 +109,7 @@ const ARTS: Record<string, Art> = {
   floor_plant: {
     w: 76,
     h: 110,
+    k: 1.5,
     body: `
       <ellipse cx="38" cy="106" rx="30" ry="6" fill="#5A3A4A" opacity="0.16"/>
       <path d="M36 72 C30 54 22 44 14 36" stroke="#5BAA78" stroke-width="3.5" fill="none" stroke-linecap="round"/>
@@ -110,6 +128,7 @@ const ARTS: Record<string, Art> = {
   floor_lamp: {
     w: 64,
     h: 118,
+    k: 1.5,
     body: `
       <ellipse cx="32" cy="114" rx="20" ry="5" fill="#5A3A4A" opacity="0.16"/>
       <ellipse cx="32" cy="20" rx="28" ry="22" fill="#FFE08A" opacity="0.35"/>
@@ -126,6 +145,7 @@ const ARTS: Record<string, Art> = {
   floor_stand: {
     w: 76,
     h: 112,
+    k: 1.5,
     body: `
       <ellipse cx="38" cy="108" rx="32" ry="6" fill="#5A3A4A" opacity="0.16"/>
       <rect x="22" y="12" width="4" height="36" rx="2" fill="#D9A57E"/>
@@ -145,6 +165,7 @@ const ARTS: Record<string, Art> = {
   floor_cat_house: {
     w: 84,
     h: 114,
+    k: 1.5,
     body: `
       <ellipse cx="42" cy="110" rx="36" ry="6" fill="#5A3A4A" opacity="0.16"/>
       <rect x="12" y="50" width="60" height="60" rx="9" fill="#FFF1E6" stroke="#D9A57E" stroke-width="3"/>
@@ -159,6 +180,7 @@ const ARTS: Record<string, Art> = {
   floor_tree: {
     w: 78,
     h: 112,
+    k: 1.5,
     body: `
       <ellipse cx="39" cy="108" rx="28" ry="5" fill="#5A3A4A" opacity="0.16"/>
       <path d="M39 3 L41 8 L46.4 8.4 L42.2 11.8 L43.5 17 L39 14 L34.5 17 L35.8 11.8 L31.6 8.4 L37 8 Z" fill="#FFD35C" stroke="#E0A02A" stroke-width="1.6" stroke-linejoin="round"/>
@@ -179,6 +201,7 @@ const ARTS: Record<string, Art> = {
   low_catbed: {
     w: 74,
     h: 50,
+    k: 1.4,
     body: `
       <ellipse cx="38" cy="46" rx="31" ry="4.5" fill="#5A3A4A" opacity="0.14"/>
       <ellipse cx="20" cy="34" rx="14" ry="11" fill="#FFF6FB" stroke="#E9B7D5" stroke-width="2.5"/>
@@ -191,6 +214,7 @@ const ARTS: Record<string, Art> = {
   low_basket: {
     w: 70,
     h: 52,
+    k: 1.4,
     body: `
       <ellipse cx="36" cy="49" rx="26" ry="4" fill="#5A3A4A" opacity="0.14"/>
       <path d="M22 28 C22 8 50 8 50 28" fill="none" stroke="#C99469" stroke-width="4" stroke-linecap="round"/>
@@ -207,6 +231,7 @@ const ARTS: Record<string, Art> = {
   low_ottoman: {
     w: 74,
     h: 52,
+    k: 1.4,
     body: `
       <ellipse cx="37" cy="48" rx="28" ry="4.5" fill="#5A3A4A" opacity="0.14"/>
       <path d="M12 26 C12 18 62 18 62 26 L58 42 C56 49 18 49 16 42 Z" fill="#C7B3F2" stroke="#9F8AD6" stroke-width="3"/>
@@ -219,6 +244,7 @@ const ARTS: Record<string, Art> = {
   low_gift: {
     w: 72,
     h: 54,
+    k: 1.4,
     body: `
       <ellipse cx="36" cy="52" rx="30" ry="4" fill="#5A3A4A" opacity="0.14"/>
       <rect x="10" y="28" width="52" height="24" rx="4" fill="#FFD6E1" stroke="#E58AA8" stroke-width="2.8"/>
@@ -231,44 +257,58 @@ const ARTS: Record<string, Art> = {
       <path d="M58 34 V52" stroke="#F27FA2" stroke-width="4"/>`,
   },
   hang_plant: {
-    w: 54,
-    h: 76,
+    w: 84,
+    h: 174,
     body: `
-      <path d="M27 0 V8 M27 8 L14 26 M27 8 L40 26" stroke="#C9A07E" stroke-width="2.4" fill="none"/>
-      <g fill="#8FD3A0" stroke="#5BAA78" stroke-width="2">
-        <ellipse cx="16" cy="28" rx="12" ry="7" transform="rotate(-28 16 28)"/>
-        <ellipse cx="38" cy="28" rx="12" ry="7" transform="rotate(28 38 28)"/>
-        <ellipse cx="27" cy="22" rx="11" ry="7"/>
+      <path d="M42 0 V60" stroke="#B98E76" stroke-width="3"/>
+      <path d="M42 14 C34 8 28 16 40 20 C28 24 34 32 42 24 C50 32 56 24 44 20 C56 16 50 8 42 14 Z" fill="#FFB6CC" stroke="#E06A8E" stroke-width="2" stroke-linejoin="round"/>
+      <g fill="#8FD3A0" stroke="#5BAA78" stroke-width="2.2">
+        <ellipse cx="24" cy="64" rx="17" ry="10" transform="rotate(-28 24 64)"/>
+        <ellipse cx="60" cy="64" rx="17" ry="10" transform="rotate(28 60 64)"/>
+        <ellipse cx="42" cy="54" rx="15" ry="10"/>
       </g>
-      <path d="M12 26 H42 L38 44 C37 48 17 48 16 44 Z" fill="#FFF4E8" stroke="#D9B08E" stroke-width="2.6" stroke-linejoin="round"/>
-      <g fill="#6FC28C" stroke="#4E9E62" stroke-width="1.8">
-        <path d="M14 44 C6 54 8 64 14 72" fill="none" stroke-width="2.6" stroke-linecap="round"/>
-        <ellipse cx="9" cy="54" rx="6" ry="4" transform="rotate(-30 9 54)"/>
-        <ellipse cx="10" cy="64" rx="6" ry="4" transform="rotate(26 10 64)"/>
-        <ellipse cx="14" cy="72" rx="5" ry="3.4"/>
-        <path d="M40 44 C48 54 46 64 40 72" fill="none" stroke-width="2.6" stroke-linecap="round"/>
-        <ellipse cx="45" cy="54" rx="6" ry="4" transform="rotate(30 45 54)"/>
-        <ellipse cx="44" cy="64" rx="6" ry="4" transform="rotate(-26 44 64)"/>
-        <ellipse cx="40" cy="72" rx="5" ry="3.4"/>
-      </g>`,
+      <path d="M18 60 H66 L60 92 C58 100 26 100 24 92 Z" fill="#FFF4E8" stroke="#D9B08E" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="14" y="55" width="56" height="10" rx="5" fill="#FFF4E8" stroke="#D9B08E" stroke-width="3"/>
+      ${paw(42, 80, 22, '#F2B8C6')}
+      <g fill="#6FC28C" stroke="#4E9E62" stroke-width="2">
+        <path d="M22 96 C8 116 10 138 20 162" fill="none" stroke-width="3" stroke-linecap="round"/>
+        <ellipse cx="12" cy="112" rx="9" ry="6" transform="rotate(-30 12 112)"/>
+        <ellipse cx="14" cy="132" rx="9" ry="6" transform="rotate(26 14 132)"/>
+        <ellipse cx="19" cy="152" rx="8" ry="5.4" transform="rotate(-22 19 152)"/>
+        <ellipse cx="22" cy="165" rx="7" ry="4.6"/>
+        <path d="M62 96 C76 116 74 138 64 162" fill="none" stroke-width="3" stroke-linecap="round"/>
+        <ellipse cx="72" cy="112" rx="9" ry="6" transform="rotate(30 72 112)"/>
+        <ellipse cx="70" cy="132" rx="9" ry="6" transform="rotate(-26 70 132)"/>
+        <ellipse cx="65" cy="152" rx="8" ry="5.4" transform="rotate(22 65 152)"/>
+        <ellipse cx="62" cy="165" rx="7" ry="4.6"/>
+        <path d="M42 98 C36 114 38 128 42 140" fill="none" stroke-width="2.8" stroke-linecap="round"/>
+        <ellipse cx="37" cy="116" rx="8" ry="5.2" transform="rotate(-24 37 116)"/>
+        <ellipse cx="46" cy="130" rx="8" ry="5.2" transform="rotate(24 46 130)"/>
+        <ellipse cx="42" cy="142" rx="7" ry="4.6"/>
+      </g>
+      <circle cx="46" cy="108" r="6" fill="#FF9EBC" stroke="#E06A8E" stroke-width="1.8"/>
+      <circle cx="36" cy="126" r="5" fill="#FFD35C" stroke="#E0A93E" stroke-width="1.8"/>`,
   },
   hang_snowflake: {
-    w: 52,
-    h: 72,
+    w: 90,
+    h: 180,
     body: `
-      <path d="M26 0 V12" stroke="#C9A07E" stroke-width="2.4"/>
-      <circle cx="26" cy="40" r="25" fill="#BFE6FF" opacity="0.35"/>
-      <g stroke="#6FB6E6" stroke-width="3" stroke-linecap="round" fill="none">
-        <path d="M26 16 V64"/><path d="M7 28 L45 52"/><path d="M45 28 L7 52"/>
-        <path d="M26 23 l-5 -5 M26 23 l5 -5 M26 57 l-5 5 M26 57 l5 5"/>
-        <path d="M12 33 l-2 -6 M12 33 l-6 2 M40 47 l2 6 M40 47 l6 -2"/>
-        <path d="M40 33 l2 -6 M40 33 l6 2 M12 47 l-2 6 M12 47 l-6 -2"/>
+      <path d="M45 0 V66" stroke="#C9A07E" stroke-width="3"/>
+      <path d="M45 16 C37 10 31 18 43 22 C31 26 37 34 45 26 C53 34 59 26 47 22 C59 18 53 10 45 16 Z" fill="#B9A7E8" stroke="#8F7AD0" stroke-width="2" stroke-linejoin="round"/>
+      <circle cx="45" cy="110" r="42" fill="#BFE6FF" opacity="0.35"/>
+      <g stroke="#6FB6E6" stroke-width="4" stroke-linecap="round" fill="none">
+        <path d="M45 72 V148"/><path d="M12 92 L78 128"/><path d="M78 92 L12 128"/>
+        <path d="M45 82 l-8 -8 M45 82 l8 -8 M45 138 l-8 8 M45 138 l8 8"/>
+        <path d="M21 99 l-3 -9 M21 99 l-9 3 M69 121 l3 9 M69 121 l9 -3"/>
+        <path d="M69 99 l3 -9 M69 99 l9 3 M21 121 l-3 9 M21 121 l-9 -3"/>
       </g>
-      <g fill="#EAF7FF" stroke="#6FB6E6" stroke-width="1.8">
-        <circle cx="26" cy="16" r="3"/><circle cx="26" cy="64" r="3"/><circle cx="7" cy="28" r="3"/>
-        <circle cx="45" cy="28" r="3"/><circle cx="7" cy="52" r="3"/><circle cx="45" cy="52" r="3"/>
+      <g fill="#EAF7FF" stroke="#6FB6E6" stroke-width="2.4">
+        <circle cx="45" cy="72" r="5"/><circle cx="45" cy="148" r="5"/><circle cx="12" cy="92" r="5"/>
+        <circle cx="78" cy="92" r="5"/><circle cx="12" cy="128" r="5"/><circle cx="78" cy="128" r="5"/>
       </g>
-      <circle cx="26" cy="40" r="5" fill="#FFFFFF" stroke="#6FB6E6" stroke-width="2.4"/>`,
+      <circle cx="45" cy="110" r="8" fill="#FFFFFF" stroke="#6FB6E6" stroke-width="3"/>
+      <path d="M45 148 V158" stroke="#C9A07E" stroke-width="2.4"/>
+      <path d="M45 156 L50 163 L45 174 L40 163 Z" fill="#BFE6FF" stroke="#6FB6E6" stroke-width="2" stroke-linejoin="round"/>`,
     defs: lin('snow', [
       [0, '#EAF7FF'],
       [1, '#9ADCF7'],
@@ -276,18 +316,32 @@ const ARTS: Record<string, Art> = {
   },
 };
 
+/** Мировые размеры предмета с учётом масштаба отрисовки (v1.13). */
+export function decorSize(id: string): { w: number; h: number } {
+  const a = ARTS[id] ?? { w: 64, h: 64, body: '' };
+  const k = a.k ?? 1;
+  return { w: Math.round(a.w * k), h: Math.round(a.h * k) };
+}
+
 /** Спрайт предмета в мировых размерах (`decor_<id>`). */
 export function decorSprite(id: string): SvgDef {
   const a = ARTS[id] ?? { w: 64, h: 64, body: '<circle cx="32" cy="32" r="24" fill="#FFD6E1"/>' };
-  return { key: `decor_${id}`, w: a.w, h: a.h, svg: svgDoc(a.w, a.h, a.body, a.defs ?? '') };
+  const k = a.k ?? 1;
+  const w = Math.round(a.w * k);
+  const h = Math.round(a.h * k);
+  const body = k === 1 ? a.body : `<g transform="scale(${k})">${a.body}</g>`;
+  return { key: `decor_${id}`, w, h, svg: svgDoc(w, h, body, a.defs ?? '') };
 }
 
 /** Иконка предмета 64×64 (`dicon_<id>`) — тот же рисунок, вписанный в квадрат. */
 export function decorIcon(id: string): SvgDef {
   const a = ARTS[id] ?? { w: 64, h: 64, body: '<circle cx="32" cy="32" r="24" fill="#FFD6E1"/>' };
-  const s = Math.min(54 / a.w, 54 / a.h);
-  const tx = (64 - a.w * s) / 2;
-  const ty = (64 - a.h * s) / 2;
-  const body = `<g transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${s.toFixed(4)})">${a.body}</g>`;
+  const k = a.k ?? 1;
+  const aw = a.w * k;
+  const ah = a.h * k;
+  const s = Math.min(54 / aw, 54 / ah);
+  const tx = (64 - aw * s) / 2;
+  const ty = (64 - ah * s) / 2;
+  const body = `<g transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${(s * k).toFixed(4)})">${a.body}</g>`;
   return { key: `dicon_${id}`, w: 64, h: 64, svg: svgDoc(64, 64, body, a.defs ?? '') };
 }

@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { hires, addSvgTexture, type SvgDef } from './svg';
 import type { PetId, Expression, FurState } from '../types';
 import { UI_ICONS, PARTICLE_TEXTURES } from './icons';
+import { MG_ICONS, MG_FACES } from './minigames';
 import {
   EQ_TABLE,
   EQ_MAT,
@@ -62,6 +63,8 @@ export const EQ_SIZE: Record<string, { w: number; h: number }> = {
 export function buildBootTextureDefs(): SvgDef[] {
   const defs: SvgDef[] = [];
   for (const d of UI_ICONS) defs.push(hires(d, 2));
+  // мини-игры (v1.13): иконки кнопок и карточек
+  for (const d of MG_ICONS) defs.push(hires(d, 2));
   defs.push(...PARTICLE_TEXTURES);
   // логотип в меню показывается 700×282 — 1,4× запаса достаточно для чёткости и вдвое легче
   defs.push(hires(LOGO, 1.4));
@@ -111,6 +114,8 @@ export function buildSalonTextureDefs(): SvgDef[] {
     defs.push(hires(decorIcon(it.id), 2));
   }
   for (const d of WEAR_TEXTURES) defs.push(hires(d, 1.25));
+  // мини-игры (v1.13): мордочки зверят для плиток и фигурок
+  for (const d of MG_FACES) defs.push(hires(d, 2));
   defs.push(
     hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, 1.25),
     hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, 1.25),

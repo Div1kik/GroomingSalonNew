@@ -16,6 +16,7 @@ import { GUESTS_PER_DAY } from '../data/social';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
+import { GAME_INFO, MG_DAILY_LIMIT, defaultMinigames, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -26,6 +27,7 @@ import {
   MAX_SPACE,
   SPACE_TIERS,
   decorBonuses,
+  decorFitsSlot,
   employeeBonuses,
   employeeCapacity,
   type DecorBonuses,
@@ -94,6 +96,8 @@ export interface SaveData {
   reputation: number;
   /** Интерес клиентов 0..100 (v1.12): поток гостей, эксклюзивы, VIP и чаевые. */
   interest: number;
+  /** Мини-игры (v1.13): победы, дневной лимит наград и лучшие результаты. */
+  minigames: MinigamesSave;
   tutorialSeen: boolean;
   muted: boolean;
   /** Громкость музыки и эмбиента, 0..1. */
@@ -162,6 +166,7 @@ export function createDefaultSave(muted = false): SaveData {
     employees: [],
     reputation: 3,
     interest: INTEREST_DEFAULT,
+    minigames: defaultMinigames(),
     tutorialSeen: false,
     muted,
     musicVolume: 0.7,
@@ -240,6 +245,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     employees: [],
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     interest: Math.min(INTEREST_MAX, Math.max(0, Math.round(num(r.interest, INTEREST_DEFAULT)))),
+    minigames: sanitizeMinigames(r.minigames),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
     musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
@@ -306,7 +312,7 @@ export function sanitizeSave(raw: unknown): SaveData {
         if (typeof itemId !== 'string') continue;
         const item = DECOR_BY_ID[itemId];
         if (!item || !owned.has(itemId) || used.has(itemId)) continue;
-        if (item.kind !== slot.kind) continue;
+        if (item.kind !== slot.kind || !decorFitsSlot(slot, item)) continue;
         data.decor.placed[slot.id] = itemId;
         used.add(itemId);
       }
@@ -749,7 +755,7 @@ export class GameStore {
   }
 
   /** Можно ли поставить предмет в место (itemId = null — убрать). */
-  canPlaceDecor(slotId: string, itemId: string | null): { ok: boolean; reason: 'ok' | 'slot' | 'locked' | 'item' | 'kind' | 'owned' } {
+  canPlaceDecor(slotId: string, itemId: string | null): { ok: boolean; reason: 'ok' | 'slot' | 'locked' | 'item' | 'kind' | 'owned' | 'size' } {
     const slot = DECOR_SLOT_BY_ID[slotId];
     if (!slot) return { ok: false, reason: 'slot' };
     if (slot.reqSpace > this.data.space) return { ok: false, reason: 'locked' };
@@ -758,6 +764,7 @@ export class GameStore {
     if (!item) return { ok: false, reason: 'item' };
     if (!this.data.decor.owned.includes(itemId)) return { ok: false, reason: 'owned' };
     if (item.kind !== slot.kind) return { ok: false, reason: 'kind' };
+    if (!decorFitsSlot(slot, item)) return { ok: false, reason: 'size' };
     return { ok: true, reason: 'ok' };
   }
 
@@ -924,6 +931,56 @@ export class GameStore {
   recordAdView(): void {
     this.data.stats.adViews += 1;
     this.requestSave();
+  }
+
+  /* ------------------------- Мини-игры (v1.13) ------------------------- */
+
+  private ensureMinigamesDay(): void {
+    if (this.data.minigames.day !== this.data.day) {
+      this.data.minigames.day = this.data.day;
+      this.data.minigames.paidWins = 0;
+    }
+  }
+
+  /** Сколько оплачиваемых побед в мини-играх ещё осталось сегодня. */
+  mgRewardsLeft(): number {
+    this.ensureMinigamesDay();
+    return Math.max(0, MG_DAILY_LIMIT - this.data.minigames.paidWins);
+  }
+
+  /**
+   * Победа в мини-игре: начисляет монеты (пока не исчерпан дневной лимит),
+   * обновляет лучший результат и счётчик побед. result — очки («Три в ряд», «Тетрис»)
+   * или число ходов («Пазл», меньше — лучше).
+   */
+  addMinigameWin(game: GameId, result: number): { coins: number; paid: boolean; best: boolean } {
+    this.ensureMinigamesDay();
+    const mg = this.data.minigames;
+    mg.totalWins += 1;
+    let best = false;
+    const v = Math.max(0, Math.round(result));
+    if (game === 'match3') {
+      if (v > mg.bestMatch3) {
+        mg.bestMatch3 = v;
+        best = true;
+      }
+    } else if (game === 'tetris') {
+      if (v > mg.bestTetris) {
+        mg.bestTetris = v;
+        best = true;
+      }
+    } else if (v > 0 && (mg.bestPuzzle === 0 || v < mg.bestPuzzle)) {
+      mg.bestPuzzle = v;
+      best = true;
+    }
+    let coins = 0;
+    if (mg.paidWins < MG_DAILY_LIMIT) {
+      mg.paidWins += 1;
+      coins = GAME_INFO[game].reward;
+      this.addCoins(coins);
+    }
+    this.requestSave();
+    return { coins, paid: coins > 0, best };
   }
 
   /* ------------------------- Дни ------------------------- */

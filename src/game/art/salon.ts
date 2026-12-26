@@ -512,14 +512,13 @@ function decorFairy(): string {
 }
 
 function decorFrames(): string {
-  // мини-галерея на стене между полками, под эмблемой (не пересекает эмблему, лампы и полки)
+  // мини-галерея на стене под эмблемой (v1.13: освободили стену под полками для мебели игрока)
   return `
     <g filter="url(#sh)">
       ${(
         [
-          [430, 330, '#FFE3EC', '#F58BAE', 'heart'],
-          [485, 332, '#DDF4EC', '#63C79C', 'paw'],
-          [540, 330, '#FFF3C4', '#E0A93E', 'star'],
+          [606, 250, '#FFE3EC', '#F58BAE', 'heart'],
+          [674, 250, '#DDF4EC', '#63C79C', 'paw'],
         ] as Array<[number, number, string, string, string]>
       )
         .map(
@@ -617,15 +616,15 @@ function decorBunting(): string {
 
 function decorTrophyShelf(): string {
   return `
-    <g transform="translate(770 330)">
-      <rect x="0" y="0" width="150" height="12" rx="6" fill="#F1C9A3" stroke="#C99469" stroke-width="2.5"/>
-      <path d="M16 12 l0 18 l16 -18 Z" fill="#C99469"/><path d="M134 12 l0 18 l-16 -18 Z" fill="#C99469"/>
-      <g transform="translate(36 0)">
+    <g transform="translate(576 340)">
+      <rect x="0" y="0" width="128" height="12" rx="6" fill="#F1C9A3" stroke="#C99469" stroke-width="2.5"/>
+      <path d="M14 12 l0 16 l14 -16 Z" fill="#C99469"/><path d="M114 12 l0 16 l-14 -16 Z" fill="#C99469"/>
+      <g transform="translate(40 0)">
         <path d="M-16 -46 H16 V-28 C16 -18 9 -12 0 -12 C-9 -12 -16 -18 -16 -28 Z" fill="#FFD35C" stroke="#E0A02A" stroke-width="2.5"/>
         <path d="M-16 -42 H-24 V-34 C-24 -28 -20 -26 -15 -26 M16 -42 H24 V-34 C24 -28 20 -26 15 -26" fill="none" stroke="#E0A02A" stroke-width="3.5"/>
         <rect x="-4" y="-12" width="8" height="7" fill="#E0A02A"/><rect x="-11" y="-6" width="22" height="6" rx="3" fill="#FFD35C" stroke="#E0A02A" stroke-width="2"/>
       </g>
-      <g transform="translate(96 0)">
+      <g transform="translate(92 0)">
         <rect x="-10" y="-36" width="20" height="36" rx="7" fill="#B9A7E8" stroke="#8F7AD0" stroke-width="2.5"/>
         <rect x="-4" y="-46" width="8" height="12" rx="3" fill="#E0A02A"/>
         <circle cx="0" cy="-20" r="6" fill="#FFF3C4" opacity="0.9"/>

@@ -50,6 +50,8 @@ export interface DecorSlotDef {
   reqSpace: number;
   /** Глубина отрисовки в сцене. */
   depth: number;
+  /** Максимальная ширина предмета (мировые единицы): широкие места — под полками (v1.13). */
+  maxW?: number;
 }
 
 export const DECOR_KIND_LABEL: Record<DecorKind, string> = {
@@ -68,19 +70,21 @@ export const DECOR_PACK_ORDER: DecorPackId[] = ['cozy', 'newyear'];
 
 /** Места для мебели в зале: базовые 6, +3 за первое расширение, +2 подвесных за второе. */
 export const DECOR_SLOTS: DecorSlotDef[] = [
-  { id: 'w_left', name: 'Стена слева', kind: 'wall', x: 446, y: 166, reqSpace: 0, depth: 14 },
-  { id: 'w_right', name: 'Стена справа', kind: 'wall', x: 834, y: 166, reqSpace: 0, depth: 14 },
-  { id: 'f_left', name: 'Ковёр слева', kind: 'floor', x: 420, y: 648, reqSpace: 0, depth: 225 },
-  { id: 'f_right', name: 'Ковёр справа', kind: 'floor', x: 862, y: 648, reqSpace: 0, depth: 225 },
-  { id: 'p_left', name: 'Передний план слева', kind: 'low', x: 985, y: 706, reqSpace: 0, depth: 262 },
-  { id: 'p_right', name: 'Передний план справа', kind: 'low', x: 1176, y: 706, reqSpace: 0, depth: 262 },
+  // v1.13: настенные места — широкая полоса стены под полками (тут помещается и широкая гирлянда),
+  // после расширения добавляются два места по бокам от эмблемы; подвесные предметы свисают с потолка
+  { id: 'w_left', name: 'Стена под полкой слева', kind: 'wall', x: 443, y: 332, reqSpace: 0, depth: 14, maxW: 204 },
+  { id: 'w_right', name: 'Стена под полкой справа', kind: 'wall', x: 837, y: 332, reqSpace: 0, depth: 14, maxW: 204 },
+  { id: 'f_left', name: 'Ковёр слева', kind: 'floor', x: 392, y: 654, reqSpace: 0, depth: 225 },
+  { id: 'f_right', name: 'Ковёр справа', kind: 'floor', x: 888, y: 654, reqSpace: 0, depth: 225 },
+  { id: 'p_left', name: 'Передний план слева', kind: 'low', x: 962, y: 710, reqSpace: 0, depth: 262 },
+  { id: 'p_right', name: 'Передний план справа', kind: 'low', x: 1186, y: 710, reqSpace: 0, depth: 262 },
   // расширение 1 (с 5 уровня)
-  { id: 'w_left2', name: 'Стена у лампы слева', kind: 'wall', x: 530, y: 166, reqSpace: 1, depth: 14 },
-  { id: 'w_right2', name: 'Стена у лампы справа', kind: 'wall', x: 750, y: 166, reqSpace: 1, depth: 14 },
-  { id: 'p_mid', name: 'Передний план центр', kind: 'low', x: 1078, y: 706, reqSpace: 1, depth: 262 },
+  { id: 'w_left2', name: 'Стена слева от эмблемы', kind: 'wall', x: 518, y: 150, reqSpace: 1, depth: 14, maxW: 112 },
+  { id: 'w_right2', name: 'Стена справа от эмблемы', kind: 'wall', x: 762, y: 150, reqSpace: 1, depth: 14, maxW: 112 },
+  { id: 'p_mid', name: 'Передний план центр', kind: 'low', x: 1078, y: 710, reqSpace: 1, depth: 262 },
   // расширение 2 (с 8 уровня)
-  { id: 'h_left', name: 'Под потолком слева', kind: 'hang', x: 528, y: 56, reqSpace: 2, depth: 12 },
-  { id: 'h_right', name: 'Под потолком справа', kind: 'hang', x: 752, y: 56, reqSpace: 2, depth: 12 },
+  { id: 'h_left', name: 'Под потолком слева', kind: 'hang', x: 288, y: 0, reqSpace: 2, depth: 12 },
+  { id: 'h_right', name: 'Под потолком справа', kind: 'hang', x: 988, y: 0, reqSpace: 2, depth: 12 },
 ];
 
 export const DECOR_SLOT_BY_ID: Record<string, DecorSlotDef> = Object.fromEntries(DECOR_SLOTS.map((s) => [s.id, s]));
@@ -96,8 +100,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_wall_clock',
     price: 80,
     reqLevel: 1,
-    w: 72,
-    h: 44,
+    w: 101,
+    h: 62,
     anchorY: 0.5,
     effects: { tipPct: 0.02 },
   },
@@ -110,8 +114,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_wall_photo',
     price: 120,
     reqLevel: 2,
-    w: 76,
-    h: 44,
+    w: 110,
+    h: 64,
     anchorY: 0.5,
     effects: { rep: 0.04 },
   },
@@ -124,8 +128,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_wall_garland',
     price: 150,
     reqLevel: 2,
-    w: 76,
-    h: 40,
+    w: 196,
+    h: 58,
     anchorY: 0.5,
     effects: { calmDecay: 0.03 },
   },
@@ -138,8 +142,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_wall_neon',
     price: 220,
     reqLevel: 4,
-    w: 72,
-    h: 42,
+    w: 104,
+    h: 61,
     anchorY: 0.5,
     effects: { rep: 0.05 },
   },
@@ -152,8 +156,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_wall_wreath',
     price: 260,
     reqLevel: 1,
-    w: 56,
-    h: 44,
+    w: 84,
+    h: 66,
     anchorY: 0.5,
     effects: { rep: 0.03, tipPct: 0.03 },
   },
@@ -168,8 +172,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_floor_plant',
     price: 130,
     reqLevel: 1,
-    w: 76,
-    h: 110,
+    w: 114,
+    h: 165,
     anchorY: 1,
     effects: { calmDecay: 0.03 },
   },
@@ -182,8 +186,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_floor_lamp',
     price: 170,
     reqLevel: 2,
-    w: 64,
-    h: 118,
+    w: 96,
+    h: 177,
     anchorY: 1,
     effects: { tipPct: 0.03 },
   },
@@ -196,8 +200,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_floor_stand',
     price: 200,
     reqLevel: 3,
-    w: 76,
-    h: 112,
+    w: 114,
+    h: 168,
     anchorY: 1,
     effects: { tipPct: 0.04, xpPct: 0.02 },
   },
@@ -210,8 +214,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_floor_cat_house',
     price: 240,
     reqLevel: 4,
-    w: 84,
-    h: 114,
+    w: 126,
+    h: 171,
     anchorY: 1,
     effects: { rep: 0.04, calmDecay: 0.03 },
   },
@@ -224,8 +228,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_floor_tree',
     price: 300,
     reqLevel: 1,
-    w: 78,
-    h: 112,
+    w: 117,
+    h: 168,
     anchorY: 1,
     effects: { xpPct: 0.03, rep: 0.03 },
   },
@@ -240,8 +244,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_low_catbed',
     price: 110,
     reqLevel: 1,
-    w: 74,
-    h: 50,
+    w: 104,
+    h: 70,
     anchorY: 1,
     effects: { calmDecay: 0.04 },
   },
@@ -254,8 +258,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_low_basket',
     price: 150,
     reqLevel: 2,
-    w: 70,
-    h: 52,
+    w: 98,
+    h: 73,
     anchorY: 1,
     effects: { tipPct: 0.03 },
   },
@@ -268,8 +272,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_low_ottoman',
     price: 180,
     reqLevel: 3,
-    w: 74,
-    h: 52,
+    w: 104,
+    h: 73,
     anchorY: 1,
     effects: { calmDecay: 0.04 },
   },
@@ -282,8 +286,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_low_gift',
     price: 220,
     reqLevel: 1,
-    w: 72,
-    h: 54,
+    w: 101,
+    h: 76,
     anchorY: 1,
     effects: { xpPct: 0.03 },
   },
@@ -298,8 +302,8 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_hang_plant',
     price: 160,
     reqLevel: 8,
-    w: 54,
-    h: 76,
+    w: 84,
+    h: 174,
     anchorY: 0,
     effects: { calmDecay: 0.04 },
   },
@@ -312,14 +316,19 @@ export const DECOR_ITEMS: DecorDef[] = [
     icon: 'dicon_hang_snowflake',
     price: 200,
     reqLevel: 8,
-    w: 52,
-    h: 72,
+    w: 90,
+    h: 180,
     anchorY: 0,
     effects: { tipPct: 0.03, xpPct: 0.03 },
   },
 ];
 
 export const DECOR_BY_ID: Record<string, DecorDef> = Object.fromEntries(DECOR_ITEMS.map((i) => [i.id, i]));
+
+/** Помещается ли предмет в место по ширине (широкая гирлянда — только в широкие места под полками). */
+export function decorFitsSlot(slot: DecorSlotDef, item: DecorDef): boolean {
+  return slot.maxW === undefined || item.w <= slot.maxW;
+}
 
 export function decorEffectText(it: DecorDef): string {
   const parts: string[] = [];

@@ -446,7 +446,7 @@ async function main() {
     let st = await waitFor((x) => x.idle === true || (x.clientCardOpen === true && x.petId === petId), 8000);
     if (st?.idle) {
       await sleep(350);
-      await clickW(786, 612); // кнопка «Позвать гостя» над полосой подсказки
+      await clickW(880, 612); // кнопка «Позвать гостя» над полосой подсказки
     }
     st = await waitFor((x) => x.clientCardOpen === true && x.petId === petId, 15000);
     return st;
@@ -618,7 +618,7 @@ async function main() {
   check('Таймер простоя идёт, часы двигаются к приходу гостя', (idleB?.idleLeft ?? 99) < (idleA?.idleLeft ?? 0) && (idleB?.clock ?? 0) > (idleA?.clock ?? 0), `left ${idleA?.idleLeft?.toFixed(1)}→${idleB?.idleLeft?.toFixed(1)}, clock ${idleA?.clock?.toFixed(0)}→${idleB?.clock?.toFixed(0)}`);
   await shot('13-idle.png');
   // во время простоя можно обустроить салон: окно ремонта открывается с кнопки, таймер на паузе
-  await clickW(494, 612); // «Обустроить салон»
+  await clickW(612, 612); // «Обустроить салон»
   s = await waitFor((x) => x.modal === 'decor', 4000);
   check('Во время «свободной минутки» открывается окно обустройства салона', s?.modal === 'decor' && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
   const idlePausedA = (await snap())?.idleLeft ?? 0;
@@ -630,10 +630,235 @@ async function main() {
   s = await snap();
   check('После закрытия обустройства простой продолжается', s?.modal === null && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
 
+  // ---------- v1.13: «Игровой уголок» — мини-игры в свободную минутку ----------
+  console.log('  [3c] Мини-игры: кнопка «Игры», «Три в ряд», «Тетрис», «Пазл»');
+  const gamesBtnState = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { vis: !!sc.gamesBtn, alpha: sc.gamesBtn?.alpha ?? 0 };
+  });
+  check('В свободную минутку кнопка «Мини-игры» на правой кромке активна', gamesBtnState.vis && gamesBtnState.alpha === 1, JSON.stringify(gamesBtnState));
+  await clickW(1252, 246);
+  s = await waitFor((x) => x.modal === 'games', 4000);
+  check('Кнопка «Мини-игры» открывает «Игровой уголок» поверх свободной минутки', s?.modal === 'games' && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
+  const gameText = () =>
+    page.evaluate(() => {
+      const sc = window.__GS_DEBUG__.salon;
+      const out = [];
+      const walk = (o) => {
+        if (!o) return;
+        if (typeof o.text === 'string') out.push(o.text);
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      walk(sc.modal.panel);
+      return out.join(' | ');
+    });
+  let gText = await gameText();
+  check(
+    'Лобби: три игры — «Три в ряд», «Тетрис», «Пазл» — с наградами и счётчиком побед',
+    gText.includes('Три в ряд') && gText.includes('Тетрис') && gText.includes('Пазл') && gText.includes('+12 монет за победу') && gText.includes('+10 монет за победу') && gText.includes('Оплачиваемых побед сегодня: 5 из 5'),
+    '',
+  );
+  await sleep(350);
+  await shot('13a-games-lobby.png');
+  const idleG0 = (await snap())?.idleLeft ?? 0;
+  await sleep(500);
+  const idleG1 = (await snap())?.idleLeft ?? 0;
+  check('Пока открыт игровой уголок, таймер свободной минутки стоит', Math.abs(idleG0 - idleG1) < 0.05, `${idleG0.toFixed(2)}→${idleG1.toFixed(2)}`);
+  const coinsMg0 = (await snap())?.coins ?? 0;
+
+  // --- «Три в ряд»: поле 8×8, обмен кликами по плиткам, победа и награда
+  await page.evaluate(() => window.__GS_DEBUG__.games.startGame('match3'));
+  await sleep(700);
+  const m3a = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+  check(
+    '«Три в ряд»: поле 8×8 без готовых троек, 20 ходов и доступный ход',
+    m3a.status === 'playing' && m3a.board.length === 64 && m3a.movesLeft === 20 && Array.isArray(m3a.hint),
+    JSON.stringify({ status: m3a.status, cells: m3a.board.length, moves: m3a.movesLeft, hint: m3a.hint }),
+  );
+  const tileScreen = (i) => ({ x: 490 + ((i % 8) - 3.5) * 56, y: 402 + (Math.floor(i / 8) - 3.5) * 56 });
+  const tp1 = tileScreen(m3a.hint[0]);
+  const tp2 = tileScreen(m3a.hint[1]);
+  await page.mouse.click(tp1.x, tp1.y);
+  await sleep(180);
+  await page.mouse.click(tp2.x, tp2.y);
+  await sleep(1900);
+  const m3b = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+  check('Зверята меняются местами по клику и собирают ряд: очки растут, ход тратится', m3b.score > 0 && m3b.movesLeft === 19 && m3b.board.length === 64, JSON.stringify({ score: m3b.score, moves: m3b.movesLeft }));
+  await shot('13b-match3.png');
+  const m3end = await page.evaluate(async () => {
+    const a = window.__GS_DEBUG__.games.active;
+    const mk = (seed) => {
+      let x = (seed >>> 0) || 1;
+      return () => {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+        return x / 4294967296;
+      };
+    };
+    a.rng = mk(1);
+    a.newGame();
+    await new Promise((r) => setTimeout(r, 500));
+    for (let i = 0; i < 40; i++) {
+      const st = a.debugState();
+      if (st.status !== 'playing') break;
+      const mv = a.bestMove();
+      if (mv) await a.trySwap(mv[0], mv[1]);
+      else await new Promise((r) => setTimeout(r, 250));
+    }
+    return { st: a.debugState(), res: a.lastResult, coins: window.__GS_DEBUG__.store.data.coins, mg: { ...window.__GS_DEBUG__.store.data.minigames } };
+  });
+  check(
+    '«Три в ряд»: победа (цель 460 очков) приносит +12 монет и рекорд',
+    m3end.st.status === 'win' && m3end.st.score >= 460 && m3end.res?.coins === 12 && m3end.mg.paidWins === 1 && m3end.mg.bestMatch3 === m3end.st.score && m3end.coins === coinsMg0 + 12,
+    JSON.stringify({ status: m3end.st.status, score: m3end.st.score, mg: m3end.mg, coins: m3end.coins }),
+  );
+  await sleep(600);
+  await shot('13c-match3-win.png');
+
+  // --- «Тетрис»: клавиатура, фигурки из зверят, 4 линии — победа
+  await page.evaluate(() => window.__GS_DEBUG__.games.startGame('tetris'));
+  await sleep(650);
+  const t0 = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+  check(
+    '«Тетрис»: поле 10×16, цель — 4 линии, фигурка на старте',
+    t0.status === 'playing' && t0.board.length === 160 && t0.piece !== null && t0.lines === 0,
+    JSON.stringify({ piece: t0.piece }),
+  );
+  const pieceX0 = t0.piece.x;
+  await page.keyboard.press('ArrowLeft');
+  await sleep(180);
+  const tHalf = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+  await page.keyboard.press('Space');
+  await sleep(450);
+  const t1 = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+  const t1Filled = t1.board.filter((v) => v >= 0).length;
+  check(
+    '«Тетрис»: стрелка двигает фигурку, пробел роняет её в стакан',
+    tHalf.piece !== null && tHalf.piece.x === pieceX0 - 1 && t1.pieces >= 1 && t1Filled >= 4 && t1.piece !== null,
+    JSON.stringify({ from: pieceX0, to: tHalf.piece?.x, pieces: t1.pieces, filled: t1Filled }),
+  );
+  await shot('13d-tetris.png');
+  const tend = await page.evaluate(async () => {
+    const a = window.__GS_DEBUG__.games.active;
+    const mk = (seed) => {
+      let x = (seed >>> 0) || 1;
+      return () => {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+        return x / 4294967296;
+      };
+    };
+    a.rng = mk(1);
+    a.newGame();
+    for (let i = 0; i < 80; i++) {
+      if (a.debugState().status !== 'playing') break;
+      a.autoMove();
+      await new Promise((r) => setTimeout(r, 480));
+    }
+    await new Promise((r) => setTimeout(r, 700));
+    return { st: a.debugState(), res: a.lastResult, coins: window.__GS_DEBUG__.store.data.coins, mg: { ...window.__GS_DEBUG__.store.data.minigames } };
+  });
+  check(
+    '«Тетрис»: 4 полных ряда — победа, +12 монет и рекорд по очкам',
+    tend.st.status === 'win' && tend.st.lines >= 4 && tend.res?.coins === 12 && tend.mg.paidWins === 2 && tend.mg.bestTetris === tend.st.score && tend.coins === coinsMg0 + 24,
+    JSON.stringify({ lines: tend.st.lines, score: tend.st.score, mg: tend.mg }),
+  );
+  await sleep(500);
+  await shot('13e-tetris-win.png');
+
+  // --- «Пазл»: портрет питомца из 9 кусочков, клики по подносу и картине
+  await page.evaluate(() => window.__GS_DEBUG__.games.startGame('puzzle'));
+  await sleep(1600);
+  const pz0 = await page.evaluate(() => {
+    const a = window.__GS_DEBUG__.games.active;
+    return { ready: a.ready, st: a.debugState(), tex: a.scene.textures.exists('mgpz_' + a.petId) };
+  });
+  check(
+    '«Пазл»: портрет питомца загружен, 9 кусочков на подносе вперемешку',
+    pz0.ready && pz0.tex && pz0.st.tray.length === 9 && pz0.st.tray.every((v) => v >= 0) && pz0.st.tray.some((v, i) => v !== i),
+    JSON.stringify(pz0.st.tray),
+  );
+  await shot('13f-puzzle.png');
+  const pzClick = await page.evaluate(() => {
+    const a = window.__GS_DEBUG__.games.active;
+    const s = 0;
+    const piece = a.tray[s];
+    return {
+      piece,
+      tx: 640 + 245 + ((s % 3) - 1) * 78,
+      ty: 360 + 12 + (Math.floor(s / 3) - 1) * 78,
+      bx: 640 - 180 + ((piece % 3) - 1) * 118,
+      by: 360 + 40 + (Math.floor(piece / 3) - 1) * 118,
+    };
+  });
+  await page.mouse.click(pzClick.tx, pzClick.ty);
+  await sleep(220);
+  await page.mouse.click(pzClick.bx, pzClick.by);
+  await sleep(800);
+  const pz1 = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+  check('«Пазл»: кусочек выбирается на подносе и встаёт на своё место по клику', pz1.placed[pzClick.piece] === true && pz1.moves === 1 && pz1.mistakes === 0, JSON.stringify({ placed: pz1.placed, moves: pz1.moves }));
+  // промах: выбираем следующий кусочек и жмём на чужое (пустое) место картины
+  const pzWrong = await page.evaluate(() => {
+    const a = window.__GS_DEBUG__.games.active;
+    const s = a.tray.findIndex((v) => v >= 0);
+    const piece = a.tray[s];
+    const wrongCell = (piece + 1) % 9;
+    return { s, piece, wrongCell, wrongFree: !a.placed[wrongCell] };
+  });
+  if (pzWrong.wrongFree) {
+    const sx = 640 + 245 + ((pzWrong.s % 3) - 1) * 78;
+    const sy = 360 + 12 + (Math.floor(pzWrong.s / 3) - 1) * 78;
+    await page.mouse.click(sx, sy);
+    await sleep(220);
+    const wc = 640 - 180 + ((pzWrong.wrongCell % 3) - 1) * 118;
+    const wr = 360 + 40 + (Math.floor(pzWrong.wrongCell / 3) - 1) * 118;
+    await page.mouse.click(wc, wr);
+    await sleep(450);
+    const pzW = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
+    check('«Пазл»: кусочек не на своём месте — промах засчитан, клетка остаётся пустой', pzW.mistakes === 1 && pzW.placed[pzWrong.wrongCell] === false, JSON.stringify({ mistakes: pzW.mistakes, moves: pzW.moves }));
+  }
+  await shot('13g-puzzle-placed.png');
+  const pzEnd = await page.evaluate(async () => {
+    const a = window.__GS_DEBUG__.games.active;
+    for (let i = 0; i < 70; i++) {
+      if (a.debugState().status !== 'playing') break;
+      a.debugAutoPlace();
+      await new Promise((r) => setTimeout(r, 360));
+    }
+    await new Promise((r) => setTimeout(r, 600));
+    return { st: a.debugState(), res: a.lastResult, coins: window.__GS_DEBUG__.store.data.coins, mg: { ...window.__GS_DEBUG__.store.data.minigames } };
+  });
+  check(
+    '«Пазл» собран: победа, +10 монет и рекорд по числу ходов',
+    pzEnd.st.status === 'win' && pzEnd.st.placed.every(Boolean) && pzEnd.res?.coins === 10 && pzEnd.mg.paidWins === 3 && pzEnd.mg.bestPuzzle === pzEnd.st.moves && pzEnd.coins === coinsMg0 + 34,
+    JSON.stringify({ moves: pzEnd.st.moves, mg: pzEnd.mg }),
+  );
+  await sleep(500);
+  await shot('13h-puzzle-win.png');
+  // «Ещё раз» перезапускает текущую игру, кнопка «К играм» возвращает в лобби
+  await page.evaluate(() => window.__GS_DEBUG__.games.goLobby());
+  await sleep(450);
+  gText = await gameText();
+  check('После побед лобби показывает рекорды и оставшиеся награды (2 из 5)', gText.includes('Оплачиваемых побед сегодня: 2 из 5') && gText.includes('Рекорд:') && !gText.includes('Рекорд: пока нет'), gText.slice(0, 160));
+  await shot('13i-games-lobby-after.png');
+  await page.keyboard.press('Escape');
+  await sleep(600);
+  s = await snap();
+  const gamesGone = await page.evaluate(() => ({ modal: window.__GS_DEBUG__.salon.modal.name, g: window.__GS_DEBUG__.games, ui: window.__GS_DEBUG__.salon.gamesUI }));
+  check('Игровой уголок закрывается по Esc, свободная минутка продолжается', s?.modal === null && s?.idle === true && gamesGone.g === null && gamesGone.ui === null, JSON.stringify(gamesGone));
+  // дневной лимит наград: 5-я победа платит, 6-я — уже нет
+  const mgLimit = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const before = st.data.coins;
+    const a = st.addMinigameWin('puzzle', 8);
+    const b = st.addMinigameWin('puzzle', 8);
+    const c = st.addMinigameWin('puzzle', 8);
+    return { a, b, c, coins: st.data.coins - before, paid: st.data.minigames.paidWins, left: st.mgRewardsLeft() };
+  });
+  check('Дневной лимит наград: 5 оплачиваемых побед в день, шестая — без монет', mgLimit.a.coins === 10 && mgLimit.b.coins === 10 && mgLimit.c.coins === 0 && mgLimit.coins === 20 && mgLimit.paid === 5 && mgLimit.left === 0, JSON.stringify(mgLimit));
+
   // ================= 4. Второй клиент: обычный фен =================
   console.log('\n[4] Второй клиент (Барсик) — свой маршрут, ветка с обычным феном');
   await sleep(200);
-  await clickW(786, 612); // «Позвать гостя»
+  await clickW(880, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'barsik', 15000);
   check('Кнопка «Позвать гостя» сразу приводит следующего клиента', s?.clientCardOpen === true && s?.petId === 'barsik' && s?.idle === false, `pet=${s?.petId}, idle=${s?.idle}`);
   check('Второй клиент — Барсик (не любит воду)', s?.clientCardOpen === true && s?.petId === 'barsik', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
@@ -731,6 +956,16 @@ async function main() {
   await sleep(500);
   s = await snap();
   check('Игра продолжается после снятия паузы', s?.modal === null && s?.stage === 'cut', `modal=${s?.modal}, stage=${s?.stage}`);
+
+  // v1.13: во время ухода за гостем кнопка «Мини-игры» приглушена и не открывает игры
+  const mgLockedOn = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { alpha: sc.gamesBtn?.alpha ?? 0, modal: sc.modal.name };
+  });
+  await clickW(1252, 246);
+  await sleep(500);
+  const mgLockedOff = await page.evaluate(() => ({ modal: window.__GS_DEBUG__.salon.modal.name, stage: window.__GS_DEBUG__.salon.getSnapshot().stage }));
+  check('Во время ухода кнопка «Игры» приглушена и не открывает мини-игры (только подсказка)', mgLockedOn.alpha === 0.5 && mgLockedOn.modal === null && mgLockedOff.modal === null && mgLockedOff.stage === 'cut', JSON.stringify({ on: mgLockedOn, off: mgLockedOff }));
 
   await clickW(935, 34);
   s = await waitFor((x) => x.modal === 'shop', 3000);
@@ -1075,6 +1310,36 @@ async function main() {
   let dc3 = await decorState();
   check('Покупка мебели: «Лежанка-облачко» за 110 монет', dc3.owned.includes('low_catbed') && dc3.coins === dc2.coins - 110, JSON.stringify({ owned: dc3.owned, coins: `${dc2.coins}→${dc3.coins}` }));
   check('Купленные предметы недоступны для повторной покупки', (await page.evaluate(() => window.__GS_DEBUG__.store.canBuyDecor('floor_plant').reason)) === 'owned');
+  // v1.13: мебель стала крупнее и соразмерной залу; гирлянда — широкая, для неё нужны широкие места под полками
+  const decorSizes = await page.evaluate(() => {
+    const tex = (k) => { const t = window.__GS_DEBUG__.salon.textures.get(k); return { w: t.source[0].width, h: t.source[0].height }; };
+    return { garland: tex('decor_wall_garland'), photo: tex('decor_wall_photo'), clock: tex('decor_wall_clock'), plant: tex('decor_floor_plant'), catbed: tex('decor_low_catbed'), hang: tex('decor_hang_plant') };
+  });
+  check(
+    'v1.13: гирлянда заметно шире фоторамки, напольные и настольные предметы соразмерны залу',
+    decorSizes.garland.w >= 280 && decorSizes.garland.w > decorSizes.photo.w * 1.5 && decorSizes.plant.h >= 230 && decorSizes.hang.h >= 250 && decorSizes.catbed.w >= 140,
+    JSON.stringify(decorSizes),
+  );
+  const slotFits = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const owned = st.data.decor.owned;
+    const had = owned.includes('wall_garland');
+    if (!had) owned.push('wall_garland');
+    const before = st.data.space;
+    st.data.space = 2;
+    const garlandNarrow = st.canPlaceDecor('w_left2', 'wall_garland');
+    const garlandWide = st.canPlaceDecor('w_left', 'wall_garland');
+    const photoNarrow = st.canPlaceDecor('w_left2', 'wall_clock');
+    const kind = st.canPlaceDecor('w_left', 'floor_plant').reason;
+    st.data.space = before;
+    if (!had) owned.pop();
+    return { garlandNarrow: garlandNarrow.reason, garlandWide: garlandWide.ok, photoNarrow: photoNarrow.ok, kind };
+  });
+  check(
+    'Широкая гирлянда — только на широкие места под полками, у эмблемы — лишь узкие настенные предметы',
+    slotFits.garlandNarrow === 'size' && slotFits.garlandWide === true && slotFits.photoNarrow === true && slotFits.kind === 'kind',
+    JSON.stringify(slotFits),
+  );
 
   // вкладка «Обстановка»: план салона с масштабом/панорамой, выбор места и расстановка
   await clickW(310, 142);
@@ -1082,13 +1347,13 @@ async function main() {
   check('Вкладка «Обстановка» открылась', (await page.evaluate(() => window.__GS_DEBUG__.salon.decorTab)) === 'place');
   await sleep(500);
   await shot('35a-decor-fit.png');
-  // место «Ковёр слева» (мир 420, 648) на плане: (476 + (x-640)*0.5625, 396.5 + (y-360)*0.5625) = (352, 559)
-  await clickW(352, 559);
+  // место «Ковёр слева» (мир 392, 654) на плане: (476 + (x-640)*0.5625, 396.5 + (y-360)*0.5625) = (337, 562)
+  await clickW(337, 562);
   await sleep(650);
   const pvSel = await snap();
   check(
     'Клик по маркеру места выбирает его и приближает это место на плане',
-    (await page.evaluate(() => window.__GS_DEBUG__.salon.decorSelected)) === 'f_left' && (pvSel?.decorZoom ?? 0) > 1.5 && Math.abs((pvSel?.decorViewX ?? 0) - 420) < 3,
+    (await page.evaluate(() => window.__GS_DEBUG__.salon.decorSelected)) === 'f_left' && (pvSel?.decorZoom ?? 0) > 1.5 && Math.abs((pvSel?.decorViewX ?? 0) - 392) < 3,
     JSON.stringify({ zoom: pvSel?.decorZoom, cx: pvSel?.decorViewX, cy: pvSel?.decorViewY }),
   );
   await shot('35a-decor-slot.png');
@@ -1126,21 +1391,21 @@ async function main() {
     dp1.placed.f_left === 'floor_plant' && dp1.imgs === 1 && Math.abs(dp1.bonuses.calmDecay - 0.03) < 1e-6,
     JSON.stringify({ placed: dp1.placed, imgs: dp1.imgs, bonuses: dp1.bonuses }),
   );
-  // стена слева (446, 166) → (367, 287) — Часы
-  await clickW(367, 287);
+  // стена под полкой слева (443, 332) → (365, 381) — Часы
+  await clickW(365, 381);
   await sleep(550);
   await clickW(939, 376);
   await sleep(450);
   let dp2 = await decorState();
   check(
-    'Часы повешены на «Стену слева»: +2% чаевых',
+    'Часы повешены на «Стену под полкой слева»: +2% чаевых',
     dp2.placed.w_left === 'wall_clock' && dp2.imgs === 2 && Math.abs(dp2.bonuses.tipPct - 0.02) < 1e-6,
     JSON.stringify({ placed: dp2.placed, bonuses: dp2.bonuses }),
   );
-  // передний план слева (985, 706) → (670, 591) — Лежанка
+  // передний план слева (962, 710) → (657, 593) — Лежанка
   await clickW(810, 220);
   await sleep(500);
-  await clickW(670, 591);
+  await clickW(657, 593);
   await sleep(550);
   await clickW(939, 376);
   await sleep(450);
@@ -1153,8 +1418,8 @@ async function main() {
   await clickW(810, 220);
   await sleep(550);
   await shot('35b-decor-placed.png');
-  // закрытое место «Стена у лампы слева» (530, 166) → (414, 287)
-  await clickW(414, 287);
+  // закрытое место «Стена слева от эмблемы» (518, 150) → (407, 278)
+  await clickW(407, 278);
   await sleep(450);
   dText = await modalText();
   check('Закрытое место подсказывает нужное расширение', dText.includes('Нужно расширение «Просторный зал»'), '');

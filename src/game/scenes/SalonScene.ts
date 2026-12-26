@@ -39,6 +39,7 @@ import {
   MAX_SPACE,
   SPACE_TIERS,
   decorEffectText,
+  decorFitsSlot,
   employeeCapacity,
   employeeEffectText,
   unlockedSlotCount,
@@ -68,6 +69,7 @@ import { resetOverlay, viewport } from '../systems/Viewport';
 import type { PetDef, PetId, StageId, ThemeId, RewardResult, Snapshot, DryMethod, PawSnapshot } from '../types';
 import { addCard, addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
+import { MinigamesUI } from '../ui/minigames';
 import { addText, COLORS, drawPanel, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
 
 /* ============================ Константы сцены ============================ */
@@ -351,6 +353,11 @@ export class SalonScene extends Phaser.Scene {
   /** Отложенная уборка маски/фона превью — выполняется, когда закрытая панель уже уничтожена. */
   private decorPendingCleanup: (() => void) | null = null;
 
+  /* --- HUD: кнопка мини-игр (v1.13) --- */
+  private gamesBtn: Phaser.GameObjects.Container | null = null;
+  private gamesCtl: Phaser.GameObjects.Container | null = null;
+  private gamesUI: MinigamesUI | null = null;
+
   /* --- HUD: карточка клиента --- */
   private clipAvatar!: Phaser.GameObjects.Image;
   private clipName!: Phaser.GameObjects.Text;
@@ -508,6 +515,9 @@ export class SalonScene extends Phaser.Scene {
     this.camDragging = false;
     this.camCtl = null;
     this.camBtnFit = null;
+    this.gamesBtn = null;
+    this.gamesCtl = null;
+    this.gamesUI = null;
     this.decorView = { zoom: 1, cx: 640, cy: 360 };
     this.decorPvRoot = null;
     this.decorPvMarkers = [];
@@ -554,6 +564,7 @@ export class SalonScene extends Phaser.Scene {
     this.buildTopBar();
     this.buildClipboard();
     this.buildCameraControls();
+    this.buildGamesButton();
     this.buildClientCard();
     this.refreshStaff();
     this.refreshClipboardEmpty();
@@ -605,6 +616,8 @@ export class SalonScene extends Phaser.Scene {
         evictPetTextures(this, this.loadedPetId);
         this.loadedPetId = null;
       }
+      this.gamesUI?.dispose();
+      this.gamesUI = null;
       if (window.__GS_DEBUG__?.salon === this) window.__GS_DEBUG__.salon = null;
     });
 
@@ -929,6 +942,77 @@ export class SalonScene extends Phaser.Scene {
     // кнопка «весь зал» ярче, когда камера сдвинута панорамой
     const centered = Math.abs(this.camCX - 640) < 1.5 && Math.abs(this.camCY - 360) < 1.5;
     this.camBtnFit?.setAlpha(centered ? 0.55 : 1);
+    this.refreshGamesButton();
+  }
+
+  /* ------------------------- Мини-игры (v1.13) ------------------------- */
+
+  /** Круглая кнопка «Игры» на правой кромке экрана: активна в свободную минутку между гостями. */
+  private buildGamesButton(): void {
+    const c = this.add.container(0, 0).setDepth(1002);
+    const b = this.add.container(0, 0);
+    const g = this.add.graphics();
+    drawPanel(g, -23, -23, 46, 46, {
+      radius: 23,
+      fill: 0xf3efff,
+      fillAlpha: 0.96,
+      border: 0xb9a7e8,
+      strokeWidth: 2.5,
+      shadow: true,
+      shadowAlpha: 0.18,
+      highlight: false,
+    });
+    b.add(g);
+    b.add(this.add.image(0, 0, 'icon_games').setDisplaySize(28, 28));
+    b.setSize(46, 46);
+    b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 46, 46), Phaser.Geom.Rectangle.Contains);
+    b.input!.cursor = 'pointer';
+    b.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+    });
+    b.on('pointerup', () => this.onGamesButton());
+    c.add(b);
+    this.gamesBtn = b;
+    this.gamesCtl = c;
+    this.refreshGamesButton();
+  }
+
+  /** Кнопка «Игры» яркая, когда можно играть (свободная минутка), иначе приглушена. */
+  private refreshGamesButton(): void {
+    this.gamesBtn?.setAlpha(this.idleActive ? 1 : 0.5);
+  }
+
+  private onGamesButton(): void {
+    if (this.modal.isOpen) return;
+    if (!this.idleActive) {
+      audio.play('error');
+      const msg = this.current
+        ? 'Сначала закончите уход за гостем — поиграть можно в свободную минутку'
+        : 'Мини-игры ждут в свободную минутку между гостями';
+      showToast(this, msg, { icon: 'icon_games', y: 144, duration: 2600 });
+      return;
+    }
+    audio.play('click');
+    this.openMinigames();
+  }
+
+  /** Открывает «Игровой уголок» (мини-игры). Доступно в свободную минутку между гостями. */
+  private openMinigames(): void {
+    if (this.modal.isOpen) return;
+    this.stopWorkLoop();
+    audio.stopAllLoops();
+    const ui = new MinigamesUI(this, this.modal, this.store, {
+      onCoins: () => {
+        this.refreshTopBar();
+        this.refreshHudBadges();
+      },
+      onClosed: () => {
+        if (this.gamesUI === ui) this.gamesUI = null;
+        this.refreshGamesButton();
+      },
+    });
+    this.gamesUI = ui;
+    ui.open();
   }
 
   private refreshStaff(): void {
@@ -1131,7 +1215,7 @@ export class SalonScene extends Phaser.Scene {
       if (ev.key === 'Escape') {
         if (this.modal.isOpen) {
           const n = this.modal.name;
-          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation' || n === 'decor') this.modal.close();
+          if (n === 'shop' || n === 'quests' || n === 'pause' || n === 'howto' || n === 'confirm' || n === 'renovation' || n === 'decor' || n === 'games') this.modal.close();
         } else if (this.clientCardOpen) {
           this.closeClientCard();
         } else {
@@ -1546,8 +1630,9 @@ export class SalonScene extends Phaser.Scene {
     this.promptRoot.setPosition(hx(640), hy(l.bottom - 8)).setScale(s / z);
     // кнопки «свободной минутки» — над полосой подсказки
     this.idleRoot?.setPosition(hx(640), hy(l.bottom - 8 - 100 * s)).setScale(s / z);
-    // кнопки камеры: правая кромка экрана, чуть ниже верхней панели
+    // кнопки камеры и мини-игр: правая кромка экрана, чуть ниже верхней панели
     this.camCtl?.setPosition(hx(l.right - 28 * s), hy(l.top + 300)).setScale(s / z);
+    this.gamesCtl?.setPosition(hx(l.right - 28 * s), hy(l.top + 246)).setScale(s / z);
   }
 
   private refreshTopBar(): void {
@@ -3403,10 +3488,24 @@ export class SalonScene extends Phaser.Scene {
 
   private buildIdlePanel(): void {
     this.idleRoot = this.add.container(640, 600).setDepth(1005).setVisible(false);
-    const btnReno = new UIButton(this, {
-      x: -146,
+    const btnPlay = new UIButton(this, {
+      x: -266,
       y: 0,
-      w: 272,
+      w: 196,
+      h: 52,
+      icon: 'icon_games',
+      label: 'Поиграть',
+      color: 'lavender',
+      fontSize: 19,
+      radius: 26,
+      onClick: () => {
+        if (this.idleActive && !this.modal.isOpen) this.openMinigames();
+      },
+    });
+    const btnReno = new UIButton(this, {
+      x: -28,
+      y: 0,
+      w: 252,
       h: 52,
       icon: 'icon_roller',
       label: 'Обустроить салон',
@@ -3418,9 +3517,9 @@ export class SalonScene extends Phaser.Scene {
       },
     });
     const btnCall = new UIButton(this, {
-      x: 146,
+      x: 240,
       y: 0,
-      w: 272,
+      w: 252,
       h: 52,
       icon: 'icon_arrow',
       label: 'Позвать гостя',
@@ -3434,7 +3533,7 @@ export class SalonScene extends Phaser.Scene {
         }
       },
     });
-    this.idleRoot.add([btnReno, btnCall]);
+    this.idleRoot.add([btnPlay, btnReno, btnCall]);
   }
 
   /** Игрок нажал «Следующий клиент»: начинается свободная минутка перед приходом гостя. */
@@ -3446,6 +3545,7 @@ export class SalonScene extends Phaser.Scene {
     }
     this.idleActive = true;
     this.idleLeft = IDLE_SEC;
+    this.refreshGamesButton();
     this.idleClockFrom = this.clock;
     this.idleClockTo = Math.max(this.clock, slot.minute - 4);
     this.idleRoot.setVisible(true).setScale(this.uiScale / this.camZ);
@@ -3486,6 +3586,7 @@ export class SalonScene extends Phaser.Scene {
     if (!this.idleActive) return;
     this.idleActive = false;
     this.idleRoot.setVisible(false);
+    this.refreshGamesButton();
     const slot = this.schedule[this.slotIndex];
     if (slot && this.clock < slot.minute) this.clock = slot.minute;
     this.lastClockStr = '';
@@ -5856,15 +5957,27 @@ export class SalonScene extends Phaser.Scene {
           }).setOrigin(0.5, 0),
         );
       } else {
-        const items = DECOR_ITEMS.filter((it) => it.kind === slot.kind && d.decor.owned.includes(it.id));
+        const ownedKind = DECOR_ITEMS.filter((it) => it.kind === slot.kind && d.decor.owned.includes(it.id));
+        const items = ownedKind.filter((it) => decorFitsSlot(slot, it));
         if (items.length === 0) {
+          const tooWide = ownedKind.length > 0;
           c.add(
-            addText(this, px + pw / 2, py + 120, `Для этого места пока нет подходящей мебели.\nКупите её во вкладке «Мебель» — подойдёт: ${DECOR_KIND_LABEL[slot.kind].toLowerCase()}.`, 14.5, '#B0791E', {
-              fontStyle: 'normal',
-              align: 'center',
-              wordWrap: { width: pw - 40 },
-              lineSpacing: 3,
-            }).setOrigin(0.5, 0),
+            addText(
+              this,
+              px + pw / 2,
+              py + 120,
+              tooWide
+                ? 'Для этого узкого места предметы из коллекции широковаты.\nШирокая гирлянда помещается на «Стену под полкой слева/справа».'
+                : `Для этого места пока нет подходящей мебели.\nКупите её во вкладке «Мебель» — подойдёт: ${DECOR_KIND_LABEL[slot.kind].toLowerCase()}.`,
+              14.5,
+              '#B0791E',
+              {
+                fontStyle: 'normal',
+                align: 'center',
+                wordWrap: { width: pw - 40 },
+                lineSpacing: 3,
+              },
+            ).setOrigin(0.5, 0),
           );
         }
         // сетка 2×3 крупных карточек предметов
