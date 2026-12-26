@@ -1,7 +1,11 @@
 /**
- * Мини-игры «Игровой минутки» (v1.13): «Три в ряд», «Тетрис» и «Пазл».
- * Чистая игровая логика без Phaser: доска три-в-ряд, фигуры и поле тетриса,
- * перемешивание пазла, награды и лимит побед в день (сохраняется в сейве).
+ * Мини-игры «Игрового уголка» (v1.13 → v1.16): «Три в ряд», «Блоки» (поле 9×9 из девяти
+ * квадратов 3×3, фигурки перетаскивают на поле) и «Пазл» (бесконечная череда портретов).
+ * Чистая игровая логика без Phaser: доска три-в-ряд, поле и фигурки «Блоков» с генератором
+ * наборов, перемешивание пазла, награды и рекорды (сохраняются в сейве).
+ *
+ * v1.16: мини-игры стали «таймкиллерами» без коротких лимитов — партии бесконечные,
+ * а рекорд (лучшие очки) растёт по-настоящему долго.
  */
 import type { PetId } from '../types';
 
@@ -17,12 +21,15 @@ export interface GameInfo {
   icon: string;
   /** Пастельный цвет карточки. */
   color: number;
-  /** Награда в монетах за победу (пока не исчерпан дневной лимит). */
+  /** Награда в монетах за результативную партию (пока не исчерпан дневной лимит). */
   reward: number;
 }
 
-/** Сколько побед в день приносят монеты (дальше — просто для удовольствия). */
+/** Сколько результативных партий в день приносят монеты (дальше — просто для удовольствия). */
 export const MG_DAILY_LIMIT = 5;
+
+/** Минимальные очки партии, с которых она считается результативной и приносит монеты. */
+export const MG_PAY_MIN: Record<GameId, number> = { match3: 150, tetris: 150, puzzle: 150 };
 
 export const GAMES_ORDER: GameId[] = ['match3', 'tetris', 'puzzle'];
 
@@ -31,18 +38,18 @@ export const GAME_INFO: Record<GameId, GameInfo> = {
     id: 'match3',
     name: 'Три в ряд',
     tag: 'Зверята в ряд',
-    desc: 'Меняйте местами соседних зверят и собирайте ряды из трёх и больше',
-    rules: 'Цель — 460 очков за 20 ходов. Нажмите на зверька, затем на соседнего, чтобы поменять их местами.',
+    desc: 'Меняйте местами соседних зверят и собирайте ряды',
+    rules: 'Нажмите на зверька, затем на соседнего, чтобы поменять их местами. Ряды из трёх и больше лопаются и приносят очки, каскады — больше очков. Ходов не ограничено: играйте, пока не надоест, и нажимайте «Закончить», когда захотите.',
     icon: 'icon_match',
     color: 0xffd6e1,
     reward: 12,
   },
   tetris: {
     id: 'tetris',
-    name: 'Тетрис',
-    tag: 'Зверята-кирпичики',
-    desc: 'Укладывайте фигурки из зверят так, чтобы ряды заполнялись целиком',
-    rules: 'Цель — собрать 4 полных ряда. Стрелки двигают фигурку, ↑ поворачивает, пробел роняет.',
+    name: 'Блоки',
+    tag: 'Девять квадратов',
+    desc: 'Перетаскивайте фигурки на поле 9×9 и заполняйте ряды',
+    rules: 'Перетащите фигурку из зверят с подноса на поле 9×9. Полностью заполненные ряд, столбец или квадрат 3×3 исчезают и приносят очки. Партия длится, пока хотя бы одна из трёх фигурок помещается на поле.',
     icon: 'icon_tetris',
     color: 0xcdeaff,
     reward: 12,
@@ -50,9 +57,9 @@ export const GAME_INFO: Record<GameId, GameInfo> = {
   puzzle: {
     id: 'puzzle',
     name: 'Пазл',
-    tag: 'Портрет любимца',
-    desc: 'Соберите портрет пушистого гостя из девяти кусочков',
-    rules: 'Выберите кусочек справа и нажмите на подходящее место на картине. Чем меньше промахов, тем лучше результат.',
+    tag: 'Портреты любимцев',
+    desc: 'Собирайте портреты гостей из 16 кусочков подряд',
+    rules: 'Выберите кусочек справа и нажмите на его место на картине. Собранный портрет сразу сменяется следующим, а очки копятся без конца. Нажмите «Закончить», когда захотите.',
     icon: 'icon_puzzle',
     color: 0xe2d9fb,
     reward: 10,
@@ -63,11 +70,11 @@ export const GAME_INFO: Record<GameId, GameInfo> = {
 export interface MinigamesSave {
   /** День, к которому относится счётчик paidWins. */
   day: number;
-  /** Сколько оплачиваемых побед уже получено сегодня. */
+  /** Сколько оплачиваемых партий уже получено сегодня. */
   paidWins: number;
-  /** Всего побед за всё время. */
+  /** Всего результативных партий за всё время. */
   totalWins: number;
-  /** Лучшие результаты: очки в «Три в ряд» и «Тетрисе», меньшее число ходов в «Пазле» (0 — ещё не собирали). */
+  /** Лучшие результаты — очки за партию (чем больше, тем лучше). */
   bestMatch3: number;
   bestTetris: number;
   bestPuzzle: number;
@@ -85,13 +92,16 @@ export function sanitizeMinigames(raw: unknown): MinigamesSave {
   const def = defaultMinigames();
   if (!raw || typeof raw !== 'object') return def;
   const r = raw as Partial<MinigamesSave>;
+  // До v1.16 рекорд «Пазла» считался в ходах (9–25). Теперь это очки за партию (≥ 1000 за портрет),
+  // поэтому старые маленькие значения сбрасываем — иначе они выглядели бы как «рекорд 9 очков».
+  const oldPuzzle = toInt(r.bestPuzzle, 0);
   return {
     day: toInt(r.day, 0),
     paidWins: Math.min(MG_DAILY_LIMIT, toInt(r.paidWins, 0)),
     totalWins: toInt(r.totalWins, 0),
     bestMatch3: toInt(r.bestMatch3, 0),
     bestTetris: toInt(r.bestTetris, 0),
-    bestPuzzle: toInt(r.bestPuzzle, 0),
+    bestPuzzle: oldPuzzle >= 100 ? oldPuzzle : 0,
   };
 }
 
@@ -105,16 +115,12 @@ export function makeRng(seed: number): () => number {
 }
 
 /* =========================================================================
- *  «Три в ряд»
+ *  «Три в ряд» — бесконечный: ходов не ограничено, цель — рекорд по очкам
  * ========================================================================= */
 
 export const M3_COLS = 8;
 export const M3_ROWS = 8;
 export const M3_KINDS = 6;
-/** Сколько ходов даётся на партию. */
-export const M3_MOVES = 20;
-/** Цель по очкам. */
-export const M3_TARGET = 460;
 /** Бонус за длинный ряд: 4 в ряд и 5+. */
 const M3_RUN4 = 10;
 const M3_RUN5 = 20;
@@ -243,170 +249,310 @@ export function m3Collapse(b: number[], cols = M3_COLS, rows = M3_ROWS): void {
 }
 
 /* =========================================================================
- *  «Тетрис»
+ *  «Блоки» (v1.16, вместо «Тетриса»): поле 9×9 из девяти квадратов 3×3,
+ *  три фигурки на подносе. Полный ряд, столбец или квадрат 3×3 исчезает.
  * ========================================================================= */
 
-export const T_COLS = 10;
-export const T_ROWS = 16;
-/** Сколько полных рядов нужно собрать для победы. */
-export const T_GOAL_LINES = 4;
-export const T_KINDS = 7;
+export const BP_N = 9;
+/** Сторона малого квадрата: поле 9×9 — это 3×3 квадрата по 3×3 клетки. */
+export const BP_BLOCK = 3;
+export const BP_KINDS = 7;
+export const BP_BOARD_CELLS = BP_N * BP_N;
 
-const SHAPE_DEFS: string[][] = [
-  ['....', 'XXXX', '....', '....'], // 0 — «палочка»
-  ['XX', 'XX'], // 1 — «квадратик»
-  ['.X.', 'XXX', '...'], // 2 — «горка»
-  ['.XX', 'XX.', '...'], // 3
-  ['XX.', '.XX', '...'], // 4
-  ['X..', 'XXX', '...'], // 5
-  ['..X', 'XXX', '...'], // 6
+export interface BpShape {
+  id: string;
+  /** Клетки фигурки относительно левого верхнего угла. */
+  cells: Array<[number, number]>;
+  w: number;
+  h: number;
+  size: number;
+  /** 1 — простая фигурка, 5 — каверзная (появляется чаще на высокой сложности). */
+  difficulty: number;
+}
+
+// [id, ряды фигурки, сложность]
+const BP_DEFS: Array<[string, string[], number]> = [
+  ['1', ['X'], 1],
+  ['2h', ['XX'], 1],
+  ['2v', ['X', 'X'], 1],
+  ['3h', ['XXX'], 1.5],
+  ['3v', ['X', 'X', 'X'], 1.5],
+  ['4h', ['XXXX'], 2.4],
+  ['4v', ['X', 'X', 'X', 'X'], 2.4],
+  ['5h', ['XXXXX'], 3.6],
+  ['5v', ['X', 'X', 'X', 'X', 'X'], 3.6],
+  ['o2', ['XX', 'XX'], 2],
+  ['r23', ['XXX', 'XXX'], 3],
+  ['r32', ['XX', 'XX', 'XX'], 3],
+  ['o3', ['XXX', 'XXX', 'XXX'], 4.2],
+  ['c1', ['XX', 'X.'], 2],
+  ['c2', ['XX', '.X'], 2],
+  ['c3', ['X.', 'XX'], 2],
+  ['c4', ['.X', 'XX'], 2],
+  ['l1', ['XXX', 'X..'], 2.8],
+  ['l2', ['XXX', '..X'], 2.8],
+  ['l3', ['X..', 'XXX'], 2.8],
+  ['l4', ['..X', 'XXX'], 2.8],
+  ['l5', ['X.', 'X.', 'XX'], 2.8],
+  ['l6', ['.X', '.X', 'XX'], 2.8],
+  ['l7', ['XX', 'X.', 'X.'], 2.8],
+  ['l8', ['XX', '.X', '.X'], 2.8],
+  ['t1', ['XXX', '.X.'], 3.2],
+  ['t2', ['.X.', 'XXX'], 3.2],
+  ['t3', ['X.', 'XX', 'X.'], 3.2],
+  ['t4', ['.X', 'XX', '.X'], 3.2],
+  ['z1', ['.XX', 'XX.'], 3.4],
+  ['z2', ['XX.', '.XX'], 3.4],
+  ['z3', ['X.', 'XX', '.X'], 3.4],
+  ['z4', ['.X', 'XX', 'X.'], 3.4],
 ];
 
-function rotateCW(m: string[][]): string[][] {
-  const h = m.length;
-  const w = m[0].length;
-  const out: string[][] = [];
-  for (let c = 0; c < w; c++) {
-    const row: string[] = [];
-    for (let r = h - 1; r >= 0; r--) row.push(m[r][c]);
-    out.push(row);
+/** Все фигурки «Блоков» (без поворотов — каждая ориентация задана отдельно). */
+export const BP_SHAPES: BpShape[] = BP_DEFS.map(([id, rows, difficulty]) => {
+  const cells: Array<[number, number]> = [];
+  rows.forEach((row, r) => {
+    [...row].forEach((ch, c) => {
+      if (ch === 'X') cells.push([c, r]);
+    });
+  });
+  return {
+    id,
+    cells,
+    w: Math.max(...cells.map((p) => p[0])) + 1,
+    h: Math.max(...cells.map((p) => p[1])) + 1,
+    size: cells.length,
+    difficulty,
+  };
+});
+
+/** Фигурка на подносе: форма (индекс в BP_SHAPES) и «мордочка»-цвет. */
+export interface BpPiece {
+  shape: number;
+  kind: number;
+}
+
+export function bpIdx(c: number, r: number, n = BP_N): number {
+  return r * n + c;
+}
+
+/** Можно ли поставить фигурку левым верхним углом в (col, row). */
+export function bpCanPlace(board: number[], shape: BpShape, col: number, row: number, n = BP_N): boolean {
+  if (col < 0 || row < 0 || col + shape.w > n || row + shape.h > n) return false;
+  for (const [c, r] of shape.cells) if (board[(row + r) * n + col + c] >= 0) return false;
+  return true;
+}
+
+/** Есть ли на поле хоть одно место для фигурки. */
+export function bpAnyPlacement(board: number[], shape: BpShape, n = BP_N): boolean {
+  for (let r = 0; r <= n - shape.h; r++) {
+    for (let c = 0; c <= n - shape.w; c++) {
+      if (bpCanPlace(board, shape, c, r, n)) return true;
+    }
+  }
+  return false;
+}
+
+/** Первое (верхнее-левое) подходящее место для фигурки — подсказка, авто-игра и тесты. */
+export function bpFindPlacement(board: number[], shape: BpShape, n = BP_N): { col: number; row: number } | null {
+  for (let r = 0; r <= n - shape.h; r++) {
+    for (let c = 0; c <= n - shape.w; c++) {
+      if (bpCanPlace(board, shape, c, r, n)) return { col: c, row: r };
+    }
+  }
+  return null;
+}
+
+/** Поставить фигурку на поле (мутирует board). Возвращает индексы занятых клеток. */
+export function bpPlace(board: number[], shape: BpShape, col: number, row: number, kind: number, n = BP_N): number[] {
+  const out: number[] = [];
+  for (const [c, r] of shape.cells) {
+    const i = (row + r) * n + col + c;
+    board[i] = kind;
+    out.push(i);
   }
   return out;
 }
 
-function cellsOf(m: string[][]): Array<[number, number]> {
-  const cells: Array<[number, number]> = [];
-  for (let r = 0; r < m.length; r++) for (let c = 0; c < m[r].length; c++) if (m[r][c] === 'X') cells.push([c, r]);
-  // нормализуем: верхняя и левая пустые строки/столбцы не учитываются
-  const minC = Math.min(...cells.map((p) => p[0]));
-  const minR = Math.min(...cells.map((p) => p[1]));
-  return cells.map(([c, r]) => [c - minC, r - minR] as [number, number]);
+export interface BpFull {
+  rows: number[];
+  cols: number[];
+  /** Индексы полных квадратов 3×3: by * (n / 3) + bx. */
+  blocks: number[];
 }
 
-/** Формы всех фигур по 4 поворота: клетки относительно левого верхнего угла фигуры. */
-export const T_SHAPES: Array<Array<Array<[number, number]>>> = SHAPE_DEFS.map((def) => {
-  const rots: Array<Array<[number, number]>> = [];
-  let m = def.map((row) => row.split(''));
-  for (let k = 0; k < 4; k++) {
-    rots.push(cellsOf(m));
-    m = rotateCW(m);
-  }
-  return rots;
-});
-
-export function tCells(kind: number, rot: number): Array<[number, number]> {
-  const rots = T_SHAPES[kind] ?? T_SHAPES[0];
-  return rots[((rot % 4) + 4) % 4];
-}
-
-export function tPieceSize(kind: number, rot: number): { w: number; h: number } {
-  const cells = tCells(kind, rot);
-  return { w: Math.max(...cells.map((c) => c[0])) + 1, h: Math.max(...cells.map((c) => c[1])) + 1 };
-}
-
-/** Можно ли поставить фигуру верхним левым углом в (px, py): в пределах поля и не поверх занятых клеток. */
-export function tCanPlace(board: number[], kind: number, rot: number, px: number, py: number, cols = T_COLS, rows = T_ROWS): boolean {
-  for (const [c, r] of tCells(kind, rot)) {
-    const x = px + c;
-    const y = py + r;
-    if (x < 0 || x >= cols || y >= rows) return false;
-    if (y >= 0 && board[y * cols + x] >= 0) return false;
-  }
-  return true;
-}
-
-/** Индексы заполненных рядов. */
-export function tFullRows(board: number[], cols = T_COLS, rows = T_ROWS): number[] {
-  const full: number[] = [];
-  for (let r = 0; r < rows; r++) {
+/** Полные ряды, столбцы и квадраты 3×3. */
+export function bpFullLines(board: number[], n = BP_N): BpFull {
+  const rows: number[] = [];
+  const cols: number[] = [];
+  const blocks: number[] = [];
+  for (let r = 0; r < n; r++) {
     let ok = true;
-    for (let c = 0; c < cols; c++) if (board[r * cols + c] < 0) ok = false;
-    if (ok) full.push(r);
+    for (let c = 0; c < n; c++) if (board[r * n + c] < 0) ok = false;
+    if (ok) rows.push(r);
   }
-  return full;
+  for (let c = 0; c < n; c++) {
+    let ok = true;
+    for (let r = 0; r < n; r++) if (board[r * n + c] < 0) ok = false;
+    if (ok) cols.push(c);
+  }
+  const b = BP_BLOCK;
+  const per = n / b;
+  for (let by = 0; by < per; by++) {
+    for (let bx = 0; bx < per; bx++) {
+      let ok = true;
+      for (let r = 0; r < b && ok; r++) {
+        for (let c = 0; c < b; c++) {
+          if (board[(by * b + r) * n + bx * b + c] < 0) {
+            ok = false;
+            break;
+          }
+        }
+      }
+      if (ok) blocks.push(by * per + bx);
+    }
+  }
+  return { rows, cols, blocks };
 }
 
-/** Убирает полные ряды и опускает всё, что выше. Возвращает новое поле. */
-export function tCollapseRows(board: number[], cols: number, rows: number, full: number[]): number[] {
-  const set = new Set(full);
-  const next: number[] = [];
-  for (let r = 0; r < rows; r++) if (!set.has(r)) next.push(...board.slice(r * cols, (r + 1) * cols));
-  while (next.length < cols * rows) next.unshift(...new Array<number>(cols).fill(-1));
-  return next;
+export function bpFullCount(f: BpFull): number {
+  return f.rows.length + f.cols.length + f.blocks.length;
 }
 
-export function tScoreForLines(n: number): number {
-  return n <= 0 ? 0 : n === 1 ? 100 : n === 2 ? 300 : n === 3 ? 600 : 1000;
+/** Убирает клетки полных рядов, столбцов и квадратов (мутирует board), возвращает их индексы. */
+export function bpClearLines(board: number[], full: BpFull, n = BP_N): number[] {
+  const set = new Set<number>();
+  const b = BP_BLOCK;
+  const per = n / b;
+  for (const r of full.rows) for (let c = 0; c < n; c++) set.add(r * n + c);
+  for (const c of full.cols) for (let r = 0; r < n; r++) set.add(r * n + c);
+  for (const blk of full.blocks) {
+    const bx = blk % per;
+    const by = Math.floor(blk / per);
+    for (let r = 0; r < b; r++) for (let c = 0; c < b; c++) set.add((by * b + r) * n + bx * b + c);
+  }
+  const out = [...set].sort((a, x) => a - x);
+  for (const i of out) board[i] = -1;
+  return out;
 }
 
-export interface TBestMove {
-  rot: number;
-  x: number;
+/** Очки за ход: 2 за клетку + бонус за число одновременных линий/квадратов. */
+export function bpScore(cells: number, lines: number): number {
+  const bonus = lines <= 0 ? 0 : lines === 1 ? 100 : lines === 2 ? 300 : lines === 3 ? 600 : 600 + (lines - 3) * 400;
+  return cells * 2 + bonus;
 }
 
 /**
- * Жадный выбор лучшего хода (подсказка и авто-игра в тестах): перебирает повороты и столбцы,
- * максимизирует число собранных рядов, затем минимизирует высоту, «дыры» и перепады.
+ * «Продолжить за рекламу»: очищает самые загруженные квадраты 3×3 (по умолчанию два) —
+ * поле снова «дышит», и у игрока есть честный шанс догнать рекорд. Возвращает очищенные клетки.
  */
-export function tBestMove(board: number[], kind: number, cols = T_COLS, rows = T_ROWS): TBestMove {
-  let best: TBestMove = { rot: 0, x: Math.floor(cols / 2) };
-  let bestScore = -Infinity;
-  for (let rot = 0; rot < 4; rot++) {
-    const cells = tCells(kind, rot);
-    const maxC = Math.max(...cells.map((c) => c[0]));
-    for (let x = 0; x + maxC < cols; x++) {
-      if (!tCanPlace(board, kind, rot, x, 0, cols, rows)) continue;
-      let y = 0;
-      while (tCanPlace(board, kind, rot, x, y + 1, cols, rows)) y++;
-      const b = [...board];
-      for (const [c, r] of cells) b[(y + r) * cols + (x + c)] = kind;
-      const full = tFullRows(b, cols, rows);
-      const nb = tCollapseRows(b, cols, rows, full);
-      // оценка получившейся башни
-      const heights: number[] = [];
-      let holes = 0;
-      for (let c = 0; c < cols; c++) {
-        let h = 0;
-        let holeHere = 0;
-        let seenBlock = false;
-        for (let r = 0; r < rows; r++) {
-          if (nb[r * cols + c] >= 0) {
-            if (!seenBlock) {
-              seenBlock = true;
-              h = rows - r;
-            }
-          } else if (seenBlock) holeHere++;
+export function bpReviveClear(board: number[], count = 2, n = BP_N): number[] {
+  const b = BP_BLOCK;
+  const per = n / b;
+  const blocks: Array<{ id: number; filled: number }> = [];
+  for (let blk = 0; blk < per * per; blk++) {
+    const bx = blk % per;
+    const by = Math.floor(blk / per);
+    let filled = 0;
+    for (let r = 0; r < b; r++) for (let c = 0; c < b; c++) if (board[(by * b + r) * n + bx * b + c] >= 0) filled++;
+    blocks.push({ id: blk, filled });
+  }
+  blocks.sort((a, x) => x.filled - a.filled || a.id - x.id);
+  const cleared: number[] = [];
+  for (const blk of blocks.slice(0, count)) {
+    const bx = blk.id % per;
+    const by = Math.floor(blk.id / per);
+    for (let r = 0; r < b; r++) {
+      for (let c = 0; c < b; c++) {
+        const i = (by * b + r) * n + bx * b + c;
+        if (board[i] >= 0) {
+          board[i] = -1;
+          cleared.push(i);
         }
-        heights.push(h);
-        holes += holeHere;
-      }
-      const agg = heights.reduce((a, v) => a + v, 0);
-      let bump = 0;
-      for (let c = 0; c + 1 < cols; c++) bump += Math.abs(heights[c] - heights[c + 1]);
-      const topOut = Math.max(...heights) >= rows - 1 ? 1 : 0;
-      const score = full.length * 100 - agg * 2 - holes * 10 - bump * 2 - topOut * 80;
-      if (score > bestScore) {
-        bestScore = score;
-        best = { rot, x };
       }
     }
   }
-  return best;
+  return cleared.sort((a, x) => a - x);
+}
+
+function bpWeight(sh: BpShape, difficulty: number): number {
+  return Math.exp(-Math.abs(sh.difficulty - difficulty) * 1.15) + (sh.difficulty <= difficulty ? 0.12 : 0);
+}
+
+/**
+ * Набор из трёх фигурок под текущее поле.
+ * difficulty ≈ 1..5: в начале партии — мелкие и простые, ближе к рекорду — крупнее и каверзнее.
+ * Первая фигурка набора ВСЕГДА помещается на поле (если хоть что-то помещается) — мгновенного
+ * несправедливого проигрыша не бывает. mercy — «передышка» после рекламного продолжения:
+ * три лёгкие фигурки, минимум две гарантированно помещаются.
+ */
+export function bpGenTriple(rand: () => number, board: number[], difficulty: number, mercy = false, n = BP_N): BpPiece[] {
+  const pick = (pool: BpShape[], d: number): BpShape => {
+    let total = 0;
+    for (const sh of pool) total += bpWeight(sh, d);
+    let x = rand() * total;
+    for (const sh of pool) {
+      x -= bpWeight(sh, d);
+      if (x <= 0) return sh;
+    }
+    return pool[pool.length - 1];
+  };
+  const out: BpPiece[] = [];
+  const used = new Set<number>();
+  const easy = BP_SHAPES.filter((sh) => sh.difficulty <= 2);
+  const boardSnapshot = [...board];
+  const fitsNow = (idx: number): boolean => bpAnyPlacement(boardSnapshot, BP_SHAPES[idx], n);
+  const unused = (list: BpShape[]): BpShape[] => list.filter((sh) => !used.has(BP_SHAPES.indexOf(sh)));
+  for (let i = 0; i < 3; i++) {
+    let sh: BpShape;
+    if (mercy) {
+      const freeEasy = unused(easy);
+      const fitting = i < 2 ? freeEasy.filter((s) => fitsNow(BP_SHAPES.indexOf(s))) : freeEasy;
+      sh = pick(fitting.length > 0 ? fitting : freeEasy.length > 0 ? freeEasy : easy, 1.1);
+    } else if (i === 0) {
+      const free = BP_SHAPES.filter((s, idx) => !used.has(idx));
+      const fitting = free.filter((s) => fitsNow(BP_SHAPES.indexOf(s)));
+      sh = pick(fitting.length > 0 ? fitting : free, difficulty);
+    } else {
+      const free = BP_SHAPES.filter((s, idx) => !used.has(idx));
+      sh = pick(free.length > 0 ? free : BP_SHAPES, difficulty);
+    }
+    const idx = BP_SHAPES.indexOf(sh);
+    used.add(idx);
+    out.push({ shape: idx, kind: Math.floor(rand() * BP_KINDS) % BP_KINDS });
+  }
+  return out;
+}
+
+/**
+ * Сложность следующего набора: растёт с очками; на «финишной прямой» у личного рекорда
+ * (80–100% рекорда) добавляется напряжение, а сразу после побитого рекорда — короткая передышка,
+ * чтобы рекорд брался с боем, но честно.
+ */
+export function bpDifficulty(score: number, best: number): number {
+  let d = 1.2 + Math.min(2.4, score / 900);
+  if (best > 0) {
+    if (score >= best * 0.8 && score < best) d += 0.9;
+    else if (score >= best) d -= 0.5;
+  }
+  return Math.max(0.8, Math.min(4.6, d));
 }
 
 /* =========================================================================
- *  «Пазл»
+ *  «Пазл» (v1.16): бесконечная череда портретов 4×4
  * ========================================================================= */
 
-/** Сторона пазла: 3×3 = 9 кусочков. */
-export const PZ_N = 3;
+/** Сторона пазла: 4×4 = 16 кусочков. */
+export const PZ_N = 4;
 export const PZ_COUNT = PZ_N * PZ_N;
+/** Очки за правильно поставленный кусочек и за собранный портрет целиком. */
+export const PZ_PIECE_SCORE = 15;
+export const PZ_PORTRAIT_BONUS = 100;
 /** Кошки-героини портретов пазла. */
 export const PZ_PETS: PetId[] = ['luna', 'barsik', 'mia', 'archi'];
 
 /** Порядок кусочков на подносе (tray[слот подноса] = номер кусочка). Не совпадает с собранным. */
-export function pzShuffle(rand: () => number): number[] {
-  const arr = Array.from({ length: PZ_COUNT }, (_, i) => i);
+export function pzShuffle(rand: () => number, count = PZ_COUNT): number[] {
+  const arr = Array.from({ length: count }, (_, i) => i);
   for (let attempt = 0; attempt < 20; attempt++) {
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));

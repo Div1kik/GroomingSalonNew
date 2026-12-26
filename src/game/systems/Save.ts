@@ -17,7 +17,7 @@ import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineI
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import { VK_KIT } from '../data/economy';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
-import { GAME_INFO, MG_DAILY_LIMIT, defaultMinigames, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
+import { GAME_INFO, MG_DAILY_LIMIT, MG_PAY_MIN, defaultMinigames, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -978,16 +978,15 @@ export class GameStore {
   }
 
   /**
-   * Победа в мини-игре: начисляет монеты (пока не исчерпан дневной лимит),
-   * обновляет лучший результат и счётчик побед. result — очки («Три в ряд», «Тетрис»)
-   * или число ходов («Пазл», меньше — лучше).
+   * Итог партии в мини-игре (v1.16): обновляет рекорд по очкам и начисляет монеты
+   * за результативную партию (result ≥ MG_PAY_MIN, пока не исчерпан дневной лимит).
+   * result — очки за партию (для всех трёх игр теперь больше — лучше).
    */
   addMinigameWin(game: GameId, result: number): { coins: number; paid: boolean; best: boolean } {
     this.ensureMinigamesDay();
     const mg = this.data.minigames;
-    mg.totalWins += 1;
-    let best = false;
     const v = Math.max(0, Math.round(result));
+    let best = false;
     if (game === 'match3') {
       if (v > mg.bestMatch3) {
         mg.bestMatch3 = v;
@@ -998,15 +997,19 @@ export class GameStore {
         mg.bestTetris = v;
         best = true;
       }
-    } else if (v > 0 && (mg.bestPuzzle === 0 || v < mg.bestPuzzle)) {
+    } else if (v > mg.bestPuzzle) {
       mg.bestPuzzle = v;
       best = true;
     }
     let coins = 0;
-    if (mg.paidWins < MG_DAILY_LIMIT) {
-      mg.paidWins += 1;
-      coins = GAME_INFO[game].reward;
-      this.addCoins(coins);
+    // результативная партия (набраны минимальные очки) — и есть запас наград на сегодня
+    if (v >= MG_PAY_MIN[game]) {
+      mg.totalWins += 1;
+      if (mg.paidWins < MG_DAILY_LIMIT) {
+        mg.paidWins += 1;
+        coins = GAME_INFO[game].reward;
+        this.addCoins(coins);
+      }
     }
     this.requestSave();
     return { coins, paid: coins > 0, best };

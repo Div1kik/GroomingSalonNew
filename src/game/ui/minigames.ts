@@ -1,28 +1,43 @@
 /**
- * «Игровой уголок» (v1.13): окно с мини-играми «Три в ряд», «Тетрис» и «Пазл».
- * Доступно в свободную минутку между гостями; победы приносят монеты (до 5 наград в день)
- * и обновляют рекорды. Всё нарисовано кодом в стиле игры: мордочки зверят, мягкие пастельные тона.
+ * «Игровой уголок» (v1.13 → v1.16): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
+ * Доступно в свободную минутку между гостями. В v1.16 игры стали бесконечными
+ * «таймкиллерами»: коротких лимитов ходов и целей нет, рекорд — лучшие очки за партию,
+ * награды — до 5 результативных партий в день. В «Блоках» при поражении можно продолжить
+ * за рекламу, а между долгими партиями изредка показывается межстраничная реклама.
+ * Всё нарисовано кодом в стиле игры: мордочки зверят, мягкие пастельные тона.
  */
 import { addSvgTexture, hires } from '../art/svg';
 import { mgFaceKey } from '../art/minigames';
 import { petSVG } from '../art/pets';
 import { getPetDef } from '../data/pets';
+import { AD_PLACEMENTS } from '../data/economy';
 import {
+  BP_BLOCK,
+  BP_N,
+  BP_SHAPES,
   GAME_INFO,
   GAMES_ORDER,
   M3_COLS,
   M3_KINDS,
-  M3_MOVES,
   M3_ROWS,
-  M3_TARGET,
   MG_DAILY_LIMIT,
+  MG_PAY_MIN,
   PZ_COUNT,
   PZ_N,
   PZ_PETS,
-  T_COLS,
-  T_GOAL_LINES,
-  T_KINDS,
-  T_ROWS,
+  PZ_PIECE_SCORE,
+  PZ_PORTRAIT_BONUS,
+  bpAnyPlacement,
+  bpCanPlace,
+  bpClearLines,
+  bpDifficulty,
+  bpFindPlacement,
+  bpFullCount,
+  bpFullLines,
+  bpGenTriple,
+  bpPlace,
+  bpReviveClear,
+  bpScore,
   m3FindHint,
   m3FindMatches,
   m3HasMove,
@@ -30,20 +45,14 @@ import {
   m3Score,
   m3Shuffle,
   pzShuffle,
-  tBestMove,
-  tCanPlace,
-  tCells,
-  tCollapseRows,
-  tFullRows,
-  tPieceSize,
-  tScoreForLines,
+  type BpPiece,
   type GameId,
 } from '../data/minigames';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import type { PetId } from '../types';
 import { addCard, addCloseButton, addModalHeader } from './infoModals';
-import { addText, COLORS, drawPanel, UIButton, type ModalHost } from './widgets';
+import { addText, COLORS, drawPanel, showToast, UIButton, type ModalHost } from './widgets';
 
 // v1.15: окно «Игрового уголка» почти во весь экран (1280×720) — поля и интерфейс крупнее
 const MW = 1250;
@@ -106,7 +115,7 @@ function floatText(
   return t;
 }
 
-type GameStatus = 'playing' | 'win' | 'lose';
+type GameStatus = 'playing' | 'ended';
 export interface WinResult {
   coins: number;
   paid: boolean;
@@ -118,29 +127,37 @@ export interface MinigamesOpts {
   onCoins?: () => void;
   /** Окно закрыто (очистить отладочную ссылку). */
   onClosed?: () => void;
+  /** Rewarded-реклама площадки: true, только если ролик досмотрен до конца. */
+  watchAd?: (placement: string) => Promise<boolean>;
+  /** Межстраничная реклама площадки (сама игра зовёт её не чаще раза в 2 минуты). */
+  showInterstitial?: () => Promise<void>;
 }
 
 /* =========================================================================
- *  Окно мини-игр: лобби с тремя карточками и запуск выбранной игры
+ *  Окно мини-игр: лобби с тремя карточками, запуск игры и общая плашка итогов
  * ========================================================================= */
 
 export class MinigamesUI {
   screen: 'lobby' | GameId = 'lobby';
-  active: Match3Game | TetrisGame | PuzzleGame | null = null;
+  active: BaseGame | null = null;
   private content: Phaser.GameObjects.Container | null = null;
   private disposed = false;
   private puzzleSeq = 0;
+  /** Последняя межстраничная реклама между партиями (не чаще раза в 2 минуты). */
+  private lastInterstitialAt = 0;
 
   constructor(
     readonly scene: Phaser.Scene,
     private modal: ModalHost,
     readonly store: GameStore,
-    private opts: MinigamesOpts = {},
+    readonly opts: MinigamesOpts = {},
   ) {}
 
   open(): void {
     this.disposed = false;
     this.screen = 'lobby';
+    this.active = null;
+    this.lastInterstitialAt = 0;
     this.puzzleSeq = Math.floor(Math.random() * PZ_PETS.length);
     this.modal.open({
       name: 'games',
@@ -156,10 +173,11 @@ export class MinigamesUI {
     if (window.__GS_DEBUG__) window.__GS_DEBUG__.games = this;
   }
 
-  /** Закрытие окна: останавливаем игру и освобождаем текстуры портретов. */
+  /** Закрытие окна: фиксируем незаконченную партию, останавливаем игру, освобождаем текстуры. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.active?.flushRun();
     this.active?.destroy();
     this.active = null;
     for (const id of PZ_PETS) {
@@ -180,9 +198,8 @@ export class MinigamesUI {
     this.render();
   }
 
-  /** Награда за победу (или просто фиксация поражения — без монет). */
-  finishGame(id: GameId, win: boolean, result: number): WinResult {
-    if (!win) return { coins: 0, paid: false, best: false };
+  /** Итог партии: рекорд и монеты (до 5 результативных партий в день). */
+  submitRun(id: GameId, result: number): WinResult {
     const res = this.store.addMinigameWin(id, result);
     if (res.coins > 0) {
       audio.play('coin');
@@ -191,10 +208,47 @@ export class MinigamesUI {
     return res;
   }
 
+  /** Rewarded-ролик площадки (продолжить партию). В браузере/APK рекламы нет → false. */
+  async watchAd(placement: string): Promise<boolean> {
+    if (!this.opts.watchAd) return false;
+    let ok = false;
+    try {
+      ok = await this.opts.watchAd(placement);
+    } catch {
+      ok = false;
+    }
+    if (ok) {
+      this.store.recordAdView();
+      audio.play('coin');
+    } else {
+      showToast(this.scene, 'Реклама сейчас недоступна — попробуйте позже', { icon: 'icon_ad', y: 96, duration: 2400 });
+    }
+    return ok;
+  }
+
+  /** Межстраничная реклама в естественной паузе между партиями (не чаще раза в 2 минуты). */
+  async maybeInterstitial(): Promise<void> {
+    if (!this.opts.showInterstitial) return;
+    const now = Date.now();
+    if (now - this.lastInterstitialAt < 120000) return;
+    this.lastInterstitialAt = now;
+    try {
+      await this.opts.showInterstitial();
+    } catch {
+      /* реклама не показалась — игра продолжается */
+    }
+  }
+
+  private flushActive(): void {
+    if (!this.active) return;
+    this.active.flushRun();
+    this.active.destroy();
+    this.active = null;
+  }
+
   private render(): void {
     if (!this.content || this.disposed) return;
-    this.active?.destroy();
-    this.active = null;
+    this.flushActive();
     this.content.removeAll(true);
     if (this.screen === 'lobby') this.buildLobby(this.content);
     else this.buildGame(this.content, this.screen);
@@ -202,13 +256,13 @@ export class MinigamesUI {
 
   private buildLobby(c: Phaser.GameObjects.Container): void {
     const sc = this.scene;
-    addModalHeader(c, sc, MW, MH, 'Игровой уголок', 'Поиграйте в свободную минутку — победы приносят монеты');
+    addModalHeader(c, sc, MW, MH, 'Игровой уголок', 'Поиграйте в свободную минутку — рекорды и монеты за результативные партии');
     addCloseButton(c, sc, MW, MH, () => this.modal.close());
 
     const mg = this.store.data.minigames;
     const left = this.store.mgRewardsLeft();
     c.add(
-      addText(this.scene, 0, -224, `Оплачиваемых побед сегодня: ${left} из ${MG_DAILY_LIMIT} · всего побед: ${mg.totalWins}`, 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
+      addText(this.scene, 0, -224, `Оплачиваемых партий сегодня: ${left} из ${MG_DAILY_LIMIT} · сыграно партий: ${mg.totalWins}`, 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
         fontStyle: 'normal',
       }).setOrigin(0.5),
     );
@@ -249,17 +303,12 @@ export class MinigamesUI {
           lineSpacing: 2,
         }).setOrigin(0.5, 0),
       );
-      // лучший результат
+      // лучший результат (очки за партию)
       const best = id === 'match3' ? mg.bestMatch3 : id === 'tetris' ? mg.bestTetris : mg.bestPuzzle;
-      const bestText =
-        best <= 0
-          ? 'Рекорд: пока нет'
-          : id === 'puzzle'
-            ? `Рекорд: ${best} ${best === 1 ? 'ход' : best < 5 ? 'хода' : 'ходов'}`
-            : `Рекорд: ${best} очков`;
-      c.add(addText(sc, cx, top + 306, bestText, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
-      c.add(sc.add.image(cx - 74, top + 334, 'icon_coin').setDisplaySize(22, 22));
-      c.add(addText(sc, cx - 60, top + 334, `+${info.reward} монет за победу`, 16, GOLD_TEXT).setOrigin(0, 0.5));
+      const bestText = best <= 0 ? 'Рекорд: пока нет' : `Рекорд: ${best} очков`;
+      c.add(addText(sc, cx, top + 308, bestText, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+      c.add(sc.add.image(cx - 74, top + 336, 'icon_coin').setDisplaySize(22, 22));
+      c.add(addText(sc, cx - 60, top + 336, `+${info.reward} монет за партию`, 16, GOLD_TEXT).setOrigin(0, 0.5));
       c.add(
         new UIButton(sc, {
           x: cx,
@@ -306,7 +355,7 @@ export class MinigamesUI {
       }),
     );
     if (id === 'match3') this.active = new Match3Game(this, c);
-    else if (id === 'tetris') this.active = new TetrisGame(this, c);
+    else if (id === 'tetris') this.active = new BlockGame(this, c);
     else {
       const petId = PZ_PETS[this.puzzleSeq % PZ_PETS.length];
       this.puzzleSeq += 1;
@@ -314,7 +363,10 @@ export class MinigamesUI {
     }
   }
 
-  /** Итоговая плашка поверх поля игры: победа/поражение, награда и кнопки. */
+  /**
+   * Итоговая плашка поверх поля игры: рекорд/награда, кнопки «Ещё раз» и «К играм»,
+   * а по желанию — дополнительная кнопка (например, «Продолжить за рекламу»).
+   */
   showResult(o: {
     root: Phaser.GameObjects.Container;
     x: number;
@@ -327,6 +379,7 @@ export class MinigamesUI {
     reward: string;
     rewardPaid: boolean;
     onRestart: () => void;
+    ad?: { label: string; onClick: () => void } | null;
   }): Phaser.GameObjects.Container {
     const sc = this.scene;
     const ov = sc.add.container(o.x, o.y);
@@ -335,8 +388,8 @@ export class MinigamesUI {
     const shade = sc.add.rectangle(0, 0, o.w, o.h, 0x3a2636, 0.3).setInteractive();
     shade.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => ev.stopPropagation());
     ov.add(shade);
-    const pw = Math.min(450, Math.max(o.w - 16, 400));
-    const ph = 286;
+    const pw = Math.min(480, Math.max(o.w - 16, 400));
+    const ph = o.ad ? 352 : 286;
     const g = sc.add.graphics();
     drawPanel(g, -pw / 2, -ph / 2, pw, ph, { radius: 28, fill: 0xfffdf9, border: o.win ? 0xf0c060 : 0xf0c7b6, shadow: true, shadowAlpha: 0.24, highlight: false });
     ov.add(g);
@@ -345,8 +398,7 @@ export class MinigamesUI {
     cap.fillStyle(o.win ? 0xfff3d0 : 0xfde8ef, 0.9);
     cap.fillRoundedRect(-pw / 2 + 10, -ph / 2 + 10, pw - 20, 64, 22);
     ov.add(cap);
-    const title = addText(sc, 0, -ph / 2 + 42, o.title, 30, o.win ? '#D95F86' : COLORS.brown).setOrigin(0.5);
-    ov.add(title);
+    ov.add(addText(sc, 0, -ph / 2 + 42, o.title, 30, o.win ? '#D95F86' : COLORS.brown).setOrigin(0.5));
     ov.add(addText(sc, 0, -ph / 2 + 98, o.subtitle, 19, COLORS.brown).setOrigin(0.5));
     if (o.rewardPaid) {
       ov.add(sc.add.image(-66, -ph / 2 + 138, 'icon_coin').setDisplaySize(28, 28));
@@ -360,10 +412,27 @@ export class MinigamesUI {
         }).setOrigin(0.5),
       );
     }
+    if (o.ad) {
+      ov.add(
+        new UIButton(sc, {
+          x: 0,
+          y: 8,
+          w: pw - 56,
+          h: 46,
+          icon: 'icon_ad',
+          label: o.ad.label,
+          color: 'gold',
+          fontSize: 18,
+          radius: 23,
+          onClick: () => o.ad?.onClick(),
+        }),
+      );
+    }
+    const btnY = ph / 2 - 50;
     ov.add(
       new UIButton(sc, {
         x: -98,
-        y: ph / 2 - 52,
+        y: btnY,
         w: 178,
         h: 52,
         icon: 'icon_replay',
@@ -371,13 +440,15 @@ export class MinigamesUI {
         color: 'pink',
         fontSize: 19,
         radius: 26,
-        onClick: () => o.onRestart(),
+        onClick: () => {
+          void this.maybeInterstitial().then(() => o.onRestart());
+        },
       }),
     );
     ov.add(
       new UIButton(sc, {
         x: 98,
-        y: ph / 2 - 52,
+        y: btnY,
         w: 178,
         h: 52,
         label: 'К играм',
@@ -399,7 +470,68 @@ export class MinigamesUI {
 }
 
 /* =========================================================================
- *  «Три в ряд»: 8×8 зверят, 20 ходов, цель 460 очков
+ *  Общая основа партии: результат, «тихое» завершение при уходе, плашка
+ * ========================================================================= */
+
+abstract class BaseGame {
+  abstract readonly id: GameId;
+  status: GameStatus = 'playing';
+  score = 0;
+  lastResult: WinResult | null = null;
+  protected submitted = false;
+  protected alive = true;
+  protected scene: Phaser.Scene;
+  protected root: Phaser.GameObjects.Container;
+  protected overlayRoot: Phaser.GameObjects.Container | null = null;
+
+  constructor(
+    protected ui: MinigamesUI,
+    content: Phaser.GameObjects.Container,
+  ) {
+    this.scene = ui.scene;
+    this.root = this.scene.add.container(0, 0);
+    content.add(this.root);
+  }
+
+  /** Зафиксировать партию в сейве (один раз; нулевой счёт не отправляется). */
+  protected submitRun(): WinResult {
+    if (this.submitted) return this.lastResult ?? { coins: 0, paid: false, best: false };
+    this.submitted = true;
+    const res = this.ui.submitRun(this.id, this.score);
+    this.lastResult = res;
+    return res;
+  }
+
+  /** Молча завершить незаконченную партию при уходе с экрана — рекорд и награда не теряются. */
+  flushRun(): void {
+    if (!this.submitted && this.score > 0) this.submitRun();
+  }
+
+  /** Текст о награде под кнопками. */
+  protected rewardText(res?: WinResult): string {
+    if (res && res.coins > 0) return `+${res.coins} монет`;
+    if (this.score < MG_PAY_MIN[this.id]) return `Наберите ${MG_PAY_MIN[this.id]} очков — и партия принесёт монеты`;
+    return 'Награды на сегодня закончились — играйте в удовольствие!';
+  }
+
+  /** Строка-подсказка о награде для панели игры. */
+  protected rewardHint(): string {
+    const info = GAME_INFO[this.id];
+    return `Награда: +${info.reward} монет за партию от ${MG_PAY_MIN[this.id]} очков · сегодня ещё ${this.ui.store.mgRewardsLeft()} из ${MG_DAILY_LIMIT}`;
+  }
+
+  protected killOverlay(): void {
+    if (this.overlayRoot) {
+      this.overlayRoot.destroy();
+      this.overlayRoot = null;
+    }
+  }
+
+  abstract destroy(): void;
+}
+
+/* =========================================================================
+ *  «Три в ряд»: 8×8 зверят, без ограничения ходов — рекорд по очкам
  * ========================================================================= */
 
 // v1.15: поле «Трёх в ряд» крупнее (было 56 px) — плитки удобно нажимать пальцем
@@ -411,34 +543,25 @@ const M3_BOARD = M3_COLS * M3_CELL;
 const M3_PX = 18;
 const M3_PW = 560;
 
-export class Match3Game {
+export class Match3Game extends BaseGame {
   readonly id: GameId = 'match3';
   board: number[] = [];
-  score = 0;
-  movesLeft = M3_MOVES;
-  status: GameStatus = 'playing';
+  moves = 0;
   busy = false;
   selected: number | null = null;
   rng: () => number = Math.random;
-  lastResult: WinResult | null = null;
 
-  private alive = true;
-  private scene: Phaser.Scene;
-  private root: Phaser.GameObjects.Container;
   private boardRoot: Phaser.GameObjects.Container;
   private tiles: Array<Phaser.GameObjects.Image | null> = [];
-  private overlayRoot: Phaser.GameObjects.Container | null = null;
   private textScore!: Phaser.GameObjects.Text;
   private textMoves!: Phaser.GameObjects.Text;
-  private barG!: Phaser.GameObjects.Graphics;
+  private textRecord!: Phaser.GameObjects.Text;
   private textReward!: Phaser.GameObjects.Text;
   private wobble: Phaser.Time.TimerEvent;
   private readonly bs = (M3_CELL - 6) / FACE_TEX;
 
-  constructor(private ui: MinigamesUI, content: Phaser.GameObjects.Container) {
-    this.scene = ui.scene;
-    this.root = this.scene.add.container(0, 0);
-    content.add(this.root);
+  constructor(ui: MinigamesUI, content: Phaser.GameObjects.Container) {
+    super(ui, content);
     this.boardRoot = this.scene.add.container(M3_BX, M3_BY);
     this.root.add(this.boardRoot);
     this.buildBoardBg();
@@ -480,20 +603,19 @@ export class Match3Game {
     const sc = this.scene;
     const x0 = M3_PX;
     const w = M3_PW;
-    addCard(this.root, sc, x0, -190, w, 128, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    addCard(this.root, sc, x0, -190, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
     this.root.add(addText(sc, x0 + 22, -168, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textScore = addText(sc, x0 + 22, -140, '0', 42, COLORS.brown).setOrigin(0, 0);
+    this.textScore = addText(sc, x0 + 22, -144, '0', 42, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.root.add(addText(sc, x0 + w - 22, -160, `Цель: ${M3_TARGET}`, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
-    this.barG = sc.add.graphics();
-    this.root.add(this.barG);
+    this.textRecord = addText(sc, x0 + w - 22, -138, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
+    this.root.add(this.textRecord);
 
-    addCard(this.root, sc, x0, -48, w, 108, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -28, 'Ходы', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textMoves = addText(sc, x0 + 22, -2, String(M3_MOVES), 42, COLORS.brown).setOrigin(0, 0);
+    addCard(this.root, sc, x0, -60, w, 92, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -42, 'Ходов сделано', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textMoves = addText(sc, x0 + 22, -16, '0', 38, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textMoves);
     this.root.add(
-      addText(sc, x0 + w - 22, -14, 'Нажмите зверька,\nзатем соседнего', 15, COLORS.brownSoft, {
+      addText(sc, x0 + w - 22, -38, 'Ходов не ограничено:\nиграйте, пока не надоест', 15, COLORS.brownSoft, {
         fontStyle: 'normal',
         align: 'right',
         lineSpacing: 2,
@@ -501,7 +623,7 @@ export class Match3Game {
     );
 
     this.root.add(
-      addText(sc, x0 + 6, 80, GAME_INFO.match3.rules, 15.5, COLORS.brownSoft, {
+      addText(sc, x0 + 6, 48, GAME_INFO.match3.rules, 15.5, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: w - 12 },
         lineSpacing: 3,
@@ -510,33 +632,47 @@ export class Match3Game {
 
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 152,
-        y: 198,
-        w: 232,
-        h: 54,
+        x: x0 + 90,
+        y: 196,
+        w: 165,
+        h: 52,
         icon: 'icon_sparkle',
         label: 'Подсказка',
         color: 'gold',
-        fontSize: 20,
-        radius: 27,
+        fontSize: 17,
+        radius: 26,
         onClick: () => this.hint(),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 412,
-        y: 198,
-        w: 232,
-        h: 54,
+        x: x0 + 265,
+        y: 196,
+        w: 165,
+        h: 52,
         icon: 'icon_replay',
         label: 'Заново',
         color: 'cream',
-        fontSize: 20,
-        radius: 27,
+        fontSize: 17,
+        radius: 26,
         onClick: () => this.ui.startGame('match3'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 260, '', 15.5, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.root.add(
+      new UIButton(sc, {
+        x: x0 + 455,
+        y: 196,
+        w: 190,
+        h: 52,
+        icon: 'icon_star',
+        label: 'Закончить',
+        color: 'pink',
+        fontSize: 18,
+        radius: 26,
+        onClick: () => this.finishRun(),
+      }),
+    );
+    this.textReward = addText(sc, x0 + w / 2, 252, '', 15, GOLD_TEXT, { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 20 } }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
   }
 
@@ -553,7 +689,7 @@ export class Match3Game {
     return img;
   }
 
-  /** Новая партия: свежая доска, очки и ходы сброшены. */
+  /** Новая партия: свежая доска, очки и счётчик ходов сброшены. */
   newGame(): void {
     this.alive = true;
     this.killOverlay();
@@ -561,7 +697,8 @@ export class Match3Game {
     this.busy = false;
     this.selected = null;
     this.score = 0;
-    this.movesLeft = M3_MOVES;
+    this.moves = 0;
+    this.submitted = false;
     this.lastResult = null;
     this.board = m3MakeBoard(this.rng);
     for (const img of this.tiles) img?.destroy();
@@ -648,15 +785,11 @@ export class Match3Game {
       this.busy = false;
       return;
     }
-    this.movesLeft -= 1;
+    this.moves += 1;
     this.updateHud();
     await this.resolve(1);
     if (!this.alive) return;
-    if (this.status === 'playing') {
-      if (this.score >= M3_TARGET) this.finish(true);
-      else if (this.movesLeft <= 0) this.finish(false);
-      else if (!m3HasMove(this.board)) await this.shuffleBoard();
-    }
+    if (this.status === 'playing' && !m3HasMove(this.board)) await this.shuffleBoard();
     this.busy = false;
   }
 
@@ -820,67 +953,42 @@ export class Match3Game {
 
   private updateHud(): void {
     this.textScore?.setText(String(this.score));
-    this.textMoves?.setText(String(Math.max(0, this.movesLeft)));
-    const g = this.barG;
-    if (g) {
-      const x0 = M3_PX + 22;
-      const w = M3_PW - 44;
-      g.clear();
-      g.fillStyle(0xf3dcd2, 1);
-      g.fillRoundedRect(x0, -94, w, 18, 9);
-      const ratio = Phaser.Math.Clamp(this.score / M3_TARGET, 0, 1);
-      if (ratio > 0.01) {
-        g.fillStyle(ratio >= 1 ? 0x6fc9a8 : 0xffc24a, 1);
-        g.fillRoundedRect(x0, -94, Math.max(18, w * ratio), 18, 9);
-        g.fillStyle(0xffffff, 0.45);
-        g.fillRoundedRect(x0 + 5, -91, Math.max(6, w * ratio - 10), 5, 2.5);
-      }
-    }
+    this.textMoves?.setText(String(this.moves));
+    const best = this.ui.store.data.minigames.bestMatch3;
+    this.textRecord?.setText(`Рекорд: ${Math.max(best, this.score)}`);
     if (this.textReward) {
       const left = this.ui.store.mgRewardsLeft();
-      this.textReward.setText(`Награда: +${GAME_INFO.match3.reward} монет за победу · сегодня ещё ${left} из ${MG_DAILY_LIMIT}`);
+      this.textReward.setText(this.rewardHint());
       this.textReward.setColor(left > 0 ? GOLD_TEXT : COLORS.brownSoft);
     }
   }
 
-  private killOverlay(): void {
-    if (this.overlayRoot) {
-      this.overlayRoot.destroy();
-      this.overlayRoot = null;
-    }
-  }
-
-  private finish(win: boolean): void {
-    if (this.status !== 'playing') return;
-    this.status = win ? 'win' : 'lose';
+  /** «Закончить»: партия завершается по желанию игрока, итог — очки и рекорд. */
+  finishRun(): void {
+    if (!this.alive || this.status !== 'playing') return;
+    this.status = 'ended';
     this.busy = true;
     this.select(null);
-    audio.play(win ? 'success' : 'error');
-    const res = this.ui.finishGame('match3', win, this.score);
-    this.lastResult = res;
-    const reward = res.coins > 0
-      ? `+${res.coins} монет`
-      : win
-        ? 'Награды на сегодня закончились — играйте в удовольствие!'
-        : `Не хватило ${Math.max(0, M3_TARGET - this.score)} очков. Попробуйте ещё раз!`;
+    audio.play('success');
+    const res = this.submitRun();
     this.overlayRoot = this.ui.showResult({
       root: this.root,
       x: M3_BX,
       y: M3_BY,
       w: M3_BOARD + 20,
       h: M3_BOARD + 20,
-      win,
-      title: win ? 'Ура, победа!' : 'Почти получилось!',
-      subtitle: `Счёт: ${this.score}${win && res.best ? ' · новый рекорд!' : ''}`,
-      reward,
+      win: res.best,
+      title: res.best ? 'Новый рекорд!' : 'Партия завершена',
+      subtitle: `Очки: ${this.score} · ходов: ${this.moves}`,
+      reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
       onRestart: () => this.ui.startGame('match3'),
     });
   }
 
   /** Состояние для отладки и тестов. */
-  debugState(): { status: GameStatus; score: number; movesLeft: number; board: number[]; hint: [number, number] | null } {
-    return { status: this.status, score: this.score, movesLeft: this.movesLeft, board: [...this.board], hint: m3FindHint(this.board) };
+  debugState(): { status: GameStatus; score: number; moves: number; board: number[]; hint: [number, number] | null } {
+    return { status: this.status, score: this.score, moves: this.moves, board: [...this.board], hint: m3FindHint(this.board) };
   }
 
   destroy(): void {
@@ -892,261 +1000,241 @@ export class Match3Game {
 }
 
 /* =========================================================================
- *  «Тетрис»: поле 10×16 из зверят, цель — 4 полных ряда
+ *  «Блоки» (v1.16): поле 9×9 из девяти квадратов 3×3, фигурки перетаскивают
+ *  с подноса. Полный ряд, столбец или квадрат 3×3 исчезает. Игра бесконечная:
+ *  она заканчивается, когда ни одна из трёх фигурок не помещается на поле.
  * ========================================================================= */
 
-// v1.15: стакан «Тетриса» крупнее (было 27 px) и правая панель шире
-const T_CELL = 34;
-const T_BX = -306;
-const T_BY = 36;
-const T_BOARD_W = T_COLS * T_CELL;
-const T_BOARD_H = T_ROWS * T_CELL;
-const T_PX = -103;
-const T_PW = 590;
+const BP_CELL = 50;
+const BP_BOARD = BP_N * BP_CELL; // 450
+const BP_BX = -212;
+const BP_BY = -18;
+const BP_TRAY_CELL = 27;
+const BP_TRAY_Y = 282;
+const BP_TRAY_GAP = 160;
+const BP_PX = 70;
+const BP_PW = 540;
 
-export class TetrisGame {
+export class BlockGame extends BaseGame {
   readonly id: GameId = 'tetris';
-  cols = T_COLS;
-  rows = T_ROWS;
-  board: number[] = [];
-  piece: { k: number; rot: number; x: number; y: number } | null = null;
-  nextK = 0;
+  board: number[] = new Array<number>(BP_N * BP_N).fill(-1);
+  pieces: Array<BpPiece | null> = [null, null, null];
   lines = 0;
-  score = 0;
-  pieces = 0;
-  status: GameStatus = 'playing';
+  revived = false;
   rng: () => number = Math.random;
-  lastResult: WinResult | null = null;
 
-  private alive = true;
   private busy = false;
-  private scene: Phaser.Scene;
-  private root: Phaser.GameObjects.Container;
-  private pieceRoot: Phaser.GameObjects.Container;
-  private ghostRoot: Phaser.GameObjects.Container;
-  private cellImgs: Array<Phaser.GameObjects.Image | null> = new Array(T_COLS * T_ROWS).fill(null);
-  private ghostImgs: Phaser.GameObjects.Image[] = [];
-  private overlayRoot: Phaser.GameObjects.Container | null = null;
-  private textLines!: Phaser.GameObjects.Text;
+  private cellRoot!: Phaser.GameObjects.Container;
+  private trayRoot!: Phaser.GameObjects.Container;
+  private ghostRoot!: Phaser.GameObjects.Container;
+  private hintG!: Phaser.GameObjects.Graphics;
+  private cellImgs: Array<Phaser.GameObjects.Image | null> = new Array(BP_N * BP_N).fill(null);
+  private trayViews: Array<Phaser.GameObjects.Container | null> = [null, null, null];
+  private drag: {
+    slot: number;
+    piece: BpPiece;
+    fracX: number;
+    fracY: number;
+    ghost: Phaser.GameObjects.Container;
+    col: number;
+    row: number;
+    valid: boolean;
+  } | null = null;
   private textScore!: Phaser.GameObjects.Text;
+  private textLines!: Phaser.GameObjects.Text;
+  private textRecord!: Phaser.GameObjects.Text;
   private textReward!: Phaser.GameObjects.Text;
-  private pipsG!: Phaser.GameObjects.Graphics;
-  private nextImg: Phaser.GameObjects.Image | null = null;
-  private ticker: Phaser.Time.TimerEvent;
-  private keyHandlers: Array<[string, (ev: KeyboardEvent) => void]> = [];
-  private acc = 0;
-  private gravityMs = 820;
-  private readonly bs = (T_CELL - 3) / FACE_TEX;
+  private readonly bs = (BP_CELL - 5) / FACE_TEX;
+  private readonly ts = (BP_TRAY_CELL - 3) / FACE_TEX;
+  private moveHandler: (p: Phaser.Input.Pointer) => void;
+  private upHandler: (p: Phaser.Input.Pointer) => void;
 
-  constructor(private ui: MinigamesUI, content: Phaser.GameObjects.Container) {
-    this.scene = ui.scene;
-    this.root = this.scene.add.container(0, 0);
-    content.add(this.root);
-    this.ghostRoot = this.scene.add.container(0, 0);
-    this.pieceRoot = this.scene.add.container(0, 0);
-    this.root.add([this.ghostRoot, this.pieceRoot]);
+  constructor(ui: MinigamesUI, content: Phaser.GameObjects.Container) {
+    super(ui, content);
     this.buildBoardBg();
     this.buildPanel();
-    this.bindKeys();
-    this.ticker = this.scene.time.addEvent({ delay: 50, loop: true, callback: () => this.onTicker() });
+    this.moveHandler = (p) => this.onDragMove(p);
+    this.upHandler = (p) => this.onDragUp(p);
+    this.scene.input.on('pointermove', this.moveHandler);
+    this.scene.input.on('pointerup', this.upHandler);
+    this.scene.input.on('pointerupoutside', this.upHandler);
     this.newGame();
   }
 
-  private cellPos(i: number): { x: number; y: number } {
-    const c = i % this.cols;
-    const r = Math.floor(i / this.cols);
-    return { x: T_BX + (c - this.cols / 2 + 0.5) * T_CELL, y: T_BY + (r - this.rows / 2 + 0.5) * T_CELL };
+  /* ---------------- геометрия ---------------- */
+
+  private boardLeft(): number {
+    return BP_BX - BP_BOARD / 2;
   }
+
+  private boardTop(): number {
+    return BP_BY - BP_BOARD / 2;
+  }
+
+  private cellXY(i: number): { x: number; y: number } {
+    const c = i % BP_N;
+    const r = Math.floor(i / BP_N);
+    return {
+      x: BP_BX - BP_BOARD / 2 + (c + 0.5) * BP_CELL,
+      y: BP_BY - BP_BOARD / 2 + (r + 0.5) * BP_CELL,
+    };
+  }
+
+  private slotX(slot: number): number {
+    return BP_BX + (slot - 1) * BP_TRAY_GAP;
+  }
+
+  /** Точка указателя в локальных координатах корня игры (работает при любой камере/масштабе). */
+  private ptrLocal(p: Phaser.Input.Pointer): { x: number; y: number } {
+    p.updateWorldPoint(this.scene.cameras.main);
+    const m = this.root.getWorldTransformMatrix();
+    const out = new Phaser.Math.Vector2();
+    m.applyInverse(p.worldX, p.worldY, out);
+    return { x: out.x, y: out.y };
+  }
+
+  /* ---------------- отрисовка поля и панели ---------------- */
 
   private buildBoardBg(): void {
     const g = this.scene.add.graphics();
-    drawPanel(g, T_BX - T_BOARD_W / 2 - 12, T_BY - T_BOARD_H / 2 - 12, T_BOARD_W + 24, T_BOARD_H + 24, {
-      radius: 24,
+    const left = this.boardLeft();
+    const top = this.boardTop();
+    drawPanel(g, left - 12, top - 12, BP_BOARD + 24, BP_BOARD + 24, {
+      radius: 26,
       fill: 0xeef6ff,
       border: 0xbcdcf5,
       shadow: true,
       shadowAlpha: 0.14,
       highlight: false,
     });
-    for (let r = 0; r < this.rows; r++) {
-      for (let c = 0; c < this.cols; c++) {
-        const x = T_BX - T_BOARD_W / 2 + c * T_CELL + 1.6;
-        const y = T_BY - T_BOARD_H / 2 + r * T_CELL + 1.6;
-        g.fillStyle(0xffffff, (r + c) % 2 === 0 ? 0.55 : 0.3);
-        g.fillRoundedRect(x, y, T_CELL - 3.2, T_CELL - 3.2, 7);
+    for (let r = 0; r < BP_N; r++) {
+      for (let c = 0; c < BP_N; c++) {
+        const x = left + c * BP_CELL + 2.5;
+        const y = top + r * BP_CELL + 2.5;
+        g.fillStyle(0xffffff, (r + c) % 2 === 0 ? 0.6 : 0.34);
+        g.fillRoundedRect(x, y, BP_CELL - 5, BP_CELL - 5, 9);
       }
     }
-    // «стакан»: тёплый бортик
-    g.lineStyle(3, 0xa9d2f2, 0.9);
-    g.strokeRoundedRect(T_BX - T_BOARD_W / 2, T_BY - T_BOARD_H / 2, T_BOARD_W, T_BOARD_H, 12);
+    // девять квадратов 3×3 — чуть более плотные рамки
+    for (let by = 0; by < BP_N / BP_BLOCK; by++) {
+      for (let bx = 0; bx < BP_N / BP_BLOCK; bx++) {
+        const x = left + bx * BP_BLOCK * BP_CELL + 1;
+        const y = top + by * BP_BLOCK * BP_CELL + 1;
+        const s = BP_BLOCK * BP_CELL - 2;
+        g.lineStyle(3, 0x9cc9ee, 0.95);
+        g.strokeRoundedRect(x, y, s, s, 12);
+      }
+    }
     this.root.add(g);
-    this.root.moveTo(g, 0);
+
+    this.cellRoot = this.scene.add.container(0, 0);
+    this.root.add(this.cellRoot);
+    this.hintG = this.scene.add.graphics();
+    this.root.add(this.hintG);
+    this.ghostRoot = this.scene.add.container(0, 0);
+    this.root.add(this.ghostRoot);
+
+    // поднос под полем: три «кармана» под фигурки
+    const trayG = this.scene.add.graphics();
+    drawPanel(trayG, left - 12, BP_TRAY_Y - 68, BP_BOARD + 24, 136, {
+      radius: 24,
+      fill: 0xfffaf4,
+      border: 0xf0dccd,
+      shadow: false,
+      highlight: false,
+      strokeWidth: 2.5,
+    });
+    for (let s = 0; s < 3; s++) {
+      trayG.fillStyle(0xf6ece2, 0.7);
+      trayG.fillRoundedRect(this.slotX(s) - 77, BP_TRAY_Y - 62, 154, 124, 18);
+    }
+    this.root.add(trayG);
+    this.trayRoot = this.scene.add.container(0, 0);
+    this.root.add(this.trayRoot);
   }
 
   private buildPanel(): void {
     const sc = this.scene;
-    const x0 = T_PX;
-    const w = T_PW;
+    const x0 = BP_PX;
+    const w = BP_PW;
     addCard(this.root, sc, x0, -190, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -168, 'Линии', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textLines = addText(sc, x0 + 22, -142, `0 / ${T_GOAL_LINES}`, 38, COLORS.brown).setOrigin(0, 0);
-    this.root.add(this.textLines);
-    this.pipsG = sc.add.graphics();
-    this.root.add(this.pipsG);
-
-    addCard(this.root, sc, x0, -58, w, 98, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -38, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textScore = addText(sc, x0 + 22, -12, '0', 34, COLORS.brown).setOrigin(0, 0);
+    this.root.add(addText(sc, x0 + 22, -168, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textScore = addText(sc, x0 + 22, -144, '0', 42, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.root.add(addText(sc, x0 + w - 98, -38, 'Следующая', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
-    const nx = x0 + w - 54;
-    const ring = sc.add.graphics();
-    ring.fillStyle(0xffffff, 0.9);
-    ring.fillCircle(nx, -10, 30);
-    ring.lineStyle(2.5, 0xd9c7bb, 1);
-    ring.strokeCircle(nx, -10, 30);
-    this.root.add(ring);
-    this.nextImg = sc.add.image(nx, -10, mgFaceKey(0)).setDisplaySize(42, 42);
-    this.root.add(this.nextImg);
+    this.textRecord = addText(sc, x0 + w - 22, -114, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
+    this.root.add(this.textRecord);
+
+    addCard(this.root, sc, x0, -60, w, 84, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -42, 'Убрано линий и квадратов', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textLines = addText(sc, x0 + 22, -18, '0', 32, COLORS.brown).setOrigin(0, 0);
+    this.root.add(this.textLines);
 
     this.root.add(
-      addText(sc, x0 + 6, 62, GAME_INFO.tetris.rules, 15, COLORS.brownSoft, {
+      addText(sc, x0 + 6, 34, GAME_INFO.tetris.rules, 15, COLORS.brownSoft, {
         fontStyle: 'normal',
-        wordWrap: { width: w - 12 },
+        wordWrap: { width: w - 14 },
         lineSpacing: 3,
       }).setOrigin(0, 0),
     );
 
-    // кнопки управления (работают мышью, пальцем и с клавиатуры)
-    const mkBtn = (x: number, y: number, ww: number, icon: string, color: 'lavender' | 'sky' | 'cream' | 'pink', fn: () => void, silent = true): void => {
-      this.root.add(new UIButton(sc, { x, y, w: ww, h: 60, icon, color, radius: 22, silent, onClick: fn }));
-    };
-    mkBtn(x0 + 102, 148, 132, 'icon_left', 'lavender', () => this.move(-1));
-    mkBtn(x0 + 295, 148, 132, 'icon_down', 'lavender', () => this.softDrop());
-    mkBtn(x0 + 488, 148, 132, 'icon_right', 'lavender', () => this.move(1));
-    mkBtn(x0 + 130, 224, 180, 'icon_rot', 'pink', () => this.rotate());
-    mkBtn(x0 + 325, 224, 180, 'icon_drop', 'sky', () => this.hardDrop());
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 492,
-        y: 224,
-        w: 110,
-        h: 60,
+        x: x0 + 138,
+        y: 186,
+        w: 248,
+        h: 54,
+        icon: 'icon_sparkle',
+        label: 'Подсказка',
+        color: 'gold',
+        fontSize: 19,
+        radius: 27,
+        onClick: () => this.hint(),
+      }),
+    );
+    this.root.add(
+      new UIButton(sc, {
+        x: x0 + 402,
+        y: 186,
+        w: 248,
+        h: 54,
         icon: 'icon_replay',
+        label: 'Заново',
         color: 'cream',
-        radius: 22,
+        fontSize: 19,
+        radius: 27,
         onClick: () => this.ui.startGame('tetris'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 280, '', 15, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.textReward = addText(sc, x0 + w / 2, 240, '', 14.5, GOLD_TEXT, {
+      fontStyle: 'normal',
+      align: 'center',
+      wordWrap: { width: w - 16 },
+      lineSpacing: 2,
+    }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
   }
 
-  private bindKeys(): void {
-    const kb = this.scene.input.keyboard;
-    if (!kb) return;
-    const bind = (name: string, fn: () => void): void => {
-      const h = (ev: KeyboardEvent): void => {
-        if (!this.alive || this.ui.screen !== 'tetris') return;
-        ev.preventDefault?.();
-        fn();
-      };
-      kb.on(name, h);
-      this.keyHandlers.push([name, h]);
-    };
-    bind('keydown-LEFT', () => this.move(-1));
-    bind('keydown-A', () => this.move(-1));
-    bind('keydown-RIGHT', () => this.move(1));
-    bind('keydown-D', () => this.move(1));
-    bind('keydown-DOWN', () => this.softDrop());
-    bind('keydown-S', () => this.softDrop());
-    bind('keydown-UP', () => this.rotate());
-    bind('keydown-W', () => this.rotate());
-    bind('keydown-SPACE', () => this.hardDrop());
-  }
-
-  private randKind(): number {
-    return Math.floor(this.rng() * T_KINDS) % T_KINDS;
-  }
+  /* ---------------- партия ---------------- */
 
   newGame(): void {
     this.alive = true;
     this.killOverlay();
-    this.board = new Array<number>(this.cols * this.rows).fill(-1);
-    this.piece = null;
-    this.lines = 0;
-    this.score = 0;
-    this.pieces = 0;
+    this.clearDrag();
     this.status = 'playing';
     this.busy = false;
+    this.score = 0;
+    this.lines = 0;
+    this.revived = false;
+    this.submitted = false;
     this.lastResult = null;
-    this.gravityMs = 860;
-    this.acc = 0;
-    this.clearPiece();
-    this.clearGhost();
-    this.renderBoard();
-    this.nextK = this.randKind();
-    this.spawnPiece();
+    this.board = new Array<number>(BP_N * BP_N).fill(-1);
+    this.syncCells();
+    this.newTriple(false);
     this.updateHud();
   }
 
-  private spawnPiece(): void {
-    const k = this.nextK;
-    this.nextK = this.randKind();
-    this.nextImg?.setTexture(mgFaceKey(this.nextK));
-    const w = tPieceSize(k, 0).w;
-    const x = Math.floor((this.cols - w) / 2);
-    if (!tCanPlace(this.board, k, 0, x, 0, this.cols, this.rows)) {
-      this.piece = null;
-      this.drawPiece();
-      this.finish(false);
-      return;
-    }
-    this.piece = { k, rot: 0, x, y: 0 };
-    this.drawPiece();
-  }
-
-  private clearPiece(): void {
-    this.pieceRoot.removeAll(true);
-  }
-
-  private clearGhost(): void {
-    for (const g of this.ghostImgs) g.destroy();
-    this.ghostImgs = [];
-  }
-
-  private drawPiece(): void {
-    this.clearPiece();
-    this.clearGhost();
-    const p = this.piece;
-    if (!p) return;
-    const halfC = this.cols / 2;
-    const halfR = this.rows / 2;
-    for (const [c, r] of tCells(p.k, p.rot)) {
-      const gx = p.x + c;
-      const gy = p.y + r;
-      if (gy < 0) continue;
-      const img = this.scene.add.image(T_BX + (gx - halfC + 0.5) * T_CELL, T_BY + (gy - halfR + 0.5) * T_CELL, mgFaceKey(p.k)).setScale(this.bs);
-      this.pieceRoot.add(img);
-    }
-    // «призрак» места падения
-    let dy = p.y;
-    while (tCanPlace(this.board, p.k, p.rot, p.x, dy + 1, this.cols, this.rows)) dy += 1;
-    if (dy > p.y) {
-      for (const [c, r] of tCells(p.k, p.rot)) {
-        const gy = dy + r;
-        if (gy < 0) continue;
-        const img = this.scene.add
-          .image(T_BX + (p.x + c - halfC + 0.5) * T_CELL, T_BY + (gy - halfR + 0.5) * T_CELL, mgFaceKey(p.k))
-          .setScale(this.bs)
-          .setAlpha(0.2);
-        this.ghostRoot.add(img);
-        this.ghostImgs.push(img);
-      }
-    }
-  }
-
-  private renderBoard(): void {
+  /** Перерисовать все клетки поля по массиву board. */
+  private syncCells(): void {
     for (let i = 0; i < this.cellImgs.length; i++) {
       this.cellImgs[i]?.destroy();
       this.cellImgs[i] = null;
@@ -1154,257 +1242,413 @@ export class TetrisGame {
     for (let i = 0; i < this.board.length; i++) {
       const v = this.board[i];
       if (v < 0) continue;
-      const p = this.cellPos(i);
-      const img = this.scene.add.image(p.x, p.y, mgFaceKey(v)).setScale(this.bs);
-      this.root.add(img);
-      // изображения поля — под фигуркой и призраком (но над фоном стакана)
-      this.root.moveTo(img, 1);
-      this.cellImgs[i] = img;
+      this.addCellImage(i, v);
     }
   }
 
-  private onTicker(): void {
-    if (!this.alive || this.busy || this.status !== 'playing') return;
-    this.acc += 50;
-    if (this.acc >= this.gravityMs) {
-      this.acc = 0;
-      this.tick();
-    }
+  private addCellImage(i: number, kind: number): Phaser.GameObjects.Image {
+    const p = this.cellXY(i);
+    const img = this.scene.add.image(p.x, p.y, mgFaceKey(kind)).setScale(this.bs);
+    this.cellRoot.add(img);
+    this.cellImgs[i] = img;
+    return img;
   }
 
-  private guard(): boolean {
-    return this.alive && !this.busy && this.status === 'playing' && !!this.piece;
+  /** Новый набор из трёх фигурок: сложность растёт с очками и «чувствует» рекорд. */
+  private newTriple(mercy: boolean): void {
+    const best = this.ui.store.data.minigames.bestTetris;
+    const d = bpDifficulty(this.score, best);
+    this.pieces = bpGenTriple(this.rng, this.board, d, mercy);
+    this.rebuildTray();
+    this.updateHud();
   }
 
-  private tick(): void {
-    const p = this.piece;
-    if (!p) return;
-    if (tCanPlace(this.board, p.k, p.rot, p.x, p.y + 1, this.cols, this.rows)) {
-      p.y += 1;
-      this.drawPiece();
-    } else {
-      this.lockPiece();
-    }
-  }
-
-  move(dx: number): void {
-    if (!this.guard()) return;
-    const p = this.piece!;
-    if (tCanPlace(this.board, p.k, p.rot, p.x + dx, p.y, this.cols, this.rows)) {
-      p.x += dx;
-      this.drawPiece();
-    }
-  }
-
-  rotate(): void {
-    if (!this.guard()) return;
-    const p = this.piece!;
-    const rot = (p.rot + 1) % 4;
-    for (const dx of [0, -1, 1, -2, 2]) {
-      if (tCanPlace(this.board, p.k, rot, p.x + dx, p.y, this.cols, this.rows)) {
-        p.rot = rot;
-        p.x += dx;
-        audio.play('click');
-        this.drawPiece();
-        return;
+  private rebuildTray(): void {
+    for (const v of this.trayViews) v?.destroy();
+    this.trayViews = [null, null, null];
+    this.trayRoot.removeAll(true);
+    for (let s = 0; s < 3; s++) {
+      const piece = this.pieces[s];
+      if (!piece) continue;
+      const shape = BP_SHAPES[piece.shape];
+      const cont = this.scene.add.container(this.slotX(s), BP_TRAY_Y);
+      for (const [c, r] of shape.cells) {
+        const img = this.scene.add
+          .image((c - (shape.w - 1) / 2) * BP_TRAY_CELL, (r - (shape.h - 1) / 2) * BP_TRAY_CELL, mgFaceKey(piece.kind))
+          .setScale(this.ts);
+        cont.add(img);
       }
-    }
-  }
-
-  softDrop(): void {
-    if (!this.guard()) return;
-    this.tick();
-  }
-
-  hardDrop(): void {
-    if (!this.guard()) return;
-    const p = this.piece!;
-    while (tCanPlace(this.board, p.k, p.rot, p.x, p.y + 1, this.cols, this.rows)) p.y += 1;
-    this.drawPiece();
-    this.lockPiece();
-  }
-
-  private lockPiece(): void {
-    const p = this.piece;
-    if (!p) return;
-    this.busy = true;
-    for (const [c, r] of tCells(p.k, p.rot)) {
-      const y = p.y + r;
-      if (y >= 0 && y < this.rows) this.board[y * this.cols + p.x + c] = p.k;
-    }
-    this.piece = null;
-    this.pieces += 1;
-    this.clearPiece();
-    this.clearGhost();
-    this.renderBoard();
-    this.score += 10;
-    const full = tFullRows(this.board, this.cols, this.rows);
-    if (full.length > 0) {
-      this.lines += full.length;
-      const gain = tScoreForLines(full.length);
-      this.score += gain;
-      this.updateHud();
-      audio.play(full.length >= 4 ? 'upgrade' : 'star');
-      for (const r of full) {
-        for (let c = 0; c < this.cols; c++) {
-          const img = this.cellImgs[r * this.cols + c];
-          if (!img) continue;
-          this.cellImgs[r * this.cols + c] = null;
-          const bs = this.bs;
-          this.scene.tweens.add({
-            targets: img,
-            scaleX: bs * 1.35,
-            scaleY: bs * 1.35,
-            duration: 90,
-            ease: 'Sine.easeOut',
-            onComplete: () => {
-              if (!img.active) return;
-              this.scene.tweens.add({ targets: img, alpha: 0, scaleX: bs * 0.05, scaleY: bs * 0.05, angle: 30, duration: 180, ease: 'Back.easeIn', onComplete: () => img.destroy() });
-            },
-          });
-        }
-        const gy = T_BY + (r - this.rows / 2 + 0.5) * T_CELL;
-        for (let c = 1; c < this.cols; c += 3) {
-          burst(this.scene, this.root, T_BX + (c - this.cols / 2 + 0.5) * T_CELL, gy, ['p_star', 'p_sparkle', 'p_heart'], 2, 36, 18, 500);
-        }
-      }
-      floatText(this.scene, this.root, T_BX, T_BY - T_BOARD_H / 2 - 18, full.length >= 4 ? `Тетрис! +${gain}` : `+${gain}`, '#F0A52A', 28);
-      this.scene.time.delayedCall(290, () => {
-        if (!this.alive) return;
-        this.board = tCollapseRows(this.board, this.cols, this.rows, full);
-        this.renderBoard();
-        this.afterLock();
+      const w = shape.w * BP_TRAY_CELL;
+      const h = shape.h * BP_TRAY_CELL;
+      cont.setSize(w, h);
+      cont.setInteractive(new Phaser.Geom.Rectangle(0, 0, w, h), Phaser.Geom.Rectangle.Contains);
+      if (cont.input) cont.input.cursor = 'grab';
+      cont.on('pointerdown', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+        ev.stopPropagation();
+        if (this.alive && !this.busy && this.status === 'playing') this.startDrag(s, p);
       });
-    } else {
-      this.updateHud();
-      this.afterLock();
+      this.trayRoot.add(cont);
+      this.trayViews[s] = cont;
     }
   }
 
-  private afterLock(): void {
-    this.gravityMs = Math.max(320, 860 - this.lines * 90);
-    this.acc = 0;
-    if (this.lines >= T_GOAL_LINES) {
-      this.finish(true);
+  private startDrag(slot: number, p: Phaser.Input.Pointer): void {
+    const piece = this.pieces[slot];
+    if (!piece || this.drag) return;
+    const shape = BP_SHAPES[piece.shape];
+    const pt = this.ptrLocal(p);
+    const tw = shape.w * BP_TRAY_CELL;
+    const th = shape.h * BP_TRAY_CELL;
+    // доля, за которую «схватили» фигурку (0..1 по каждой оси)
+    const fracX = Phaser.Math.Clamp((pt.x - (this.slotX(slot) - tw / 2)) / tw, 0, 0.999);
+    const fracY = Phaser.Math.Clamp((pt.y - (BP_TRAY_Y - th / 2)) / th, 0, 0.999);
+    audio.play('click');
+    const ghost = this.scene.add.container(pt.x, pt.y);
+    for (const [c, r] of shape.cells) {
+      const img = this.scene.add
+        .image((c - (shape.w - 1) / 2) * BP_CELL, (r - (shape.h - 1) / 2) * BP_CELL, mgFaceKey(piece.kind))
+        .setScale(this.bs);
+      ghost.add(img);
+    }
+    this.ghostRoot.add(ghost);
+    this.drag = { slot, piece, fracX, fracY, ghost, col: -1, row: -1, valid: false };
+    const view = this.trayViews[slot];
+    if (view) view.setAlpha(0.25);
+    this.onDragMove(p);
+  }
+
+  private dragCell(d: { fracX: number; fracY: number; piece: BpPiece }, pt: { x: number; y: number }): { col: number; row: number; left: number; top: number } {
+    const shape = BP_SHAPES[d.piece.shape];
+    const left = pt.x - d.fracX * shape.w * BP_CELL;
+    const top = pt.y - d.fracY * shape.h * BP_CELL;
+    const col = Math.round((left - this.boardLeft()) / BP_CELL);
+    const row = Math.round((top - this.boardTop()) / BP_CELL);
+    return { col, row, left, top };
+  }
+
+  private onDragMove(p: Phaser.Input.Pointer): void {
+    const d = this.drag;
+    if (!d) return;
+    const pt = this.ptrLocal(p);
+    const shape = BP_SHAPES[d.piece.shape];
+    const { col, row, left, top } = this.dragCell(d, pt);
+    d.col = col;
+    d.row = row;
+    d.valid = bpCanPlace(this.board, shape, col, row);
+    d.ghost.setPosition(left + (shape.w * BP_CELL) / 2, top + (shape.h * BP_CELL) / 2);
+    d.ghost.setAlpha(d.valid ? 1 : 0.55);
+    // подсветка клеток под фигуркой и линий, которые исчезнут
+    const g = this.hintG;
+    g.clear();
+    if (d.valid) {
+      for (const [c, r] of shape.cells) {
+        const x = this.boardLeft() + (col + c) * BP_CELL;
+        const y = this.boardTop() + (row + r) * BP_CELL;
+        g.fillStyle(0xffffff, 0.45);
+        g.fillRoundedRect(x + 2.5, y + 2.5, BP_CELL - 5, BP_CELL - 5, 9);
+      }
+      const sim = [...this.board];
+      bpPlace(sim, shape, col, row, d.piece.kind);
+      const full = bpFullLines(sim);
+      const cells = new Set<number>();
+      for (const r of full.rows) for (let c = 0; c < BP_N; c++) cells.add(r * BP_N + c);
+      for (const c of full.cols) for (let r = 0; r < BP_N; r++) cells.add(r * BP_N + c);
+      for (const blk of full.blocks) {
+        const bx = blk % (BP_N / BP_BLOCK);
+        const by = Math.floor(blk / (BP_N / BP_BLOCK));
+        for (let r = 0; r < BP_BLOCK; r++) for (let c = 0; c < BP_BLOCK; c++) cells.add((by * BP_BLOCK + r) * BP_N + bx * BP_BLOCK + c);
+      }
+      if (cells.size > 0) {
+        g.fillStyle(0xffc24a, 0.5);
+        g.lineStyle(3, 0xe09a22, 0.9);
+        for (const i of cells) {
+          const x = this.boardLeft() + (i % BP_N) * BP_CELL;
+          const y = this.boardTop() + Math.floor(i / BP_N) * BP_CELL;
+          g.fillRoundedRect(x + 2.5, y + 2.5, BP_CELL - 5, BP_CELL - 5, 9);
+          g.strokeRoundedRect(x + 2.5, y + 2.5, BP_CELL - 5, BP_CELL - 5, 9);
+        }
+      }
+    }
+  }
+
+  private onDragUp(p: Phaser.Input.Pointer): void {
+    const d = this.drag;
+    if (!d) return;
+    const pt = this.ptrLocal(p);
+    const { col, row } = this.dragCell(d, pt);
+    const shape = BP_SHAPES[d.piece.shape];
+    const valid = bpCanPlace(this.board, shape, col, row);
+    const slot = d.slot;
+    this.clearDrag();
+    if (valid) this.placePiece(slot, col, row);
+  }
+
+  private clearDrag(): void {
+    if (this.drag) {
+      this.drag.ghost.destroy();
+      this.drag = null;
+    }
+    this.hintG?.clear();
+    for (const v of this.trayViews) v?.setAlpha(1);
+  }
+
+  /** Поставить фигурку из слота на поле (col,row). Возвращает false, если нельзя. */
+  placePiece(slot: number, col: number, row: number): boolean {
+    if (!this.alive || this.busy || this.status !== 'playing') return false;
+    const piece = this.pieces[slot];
+    if (!piece) return false;
+    const shape = BP_SHAPES[piece.shape];
+    if (!bpCanPlace(this.board, shape, col, row)) return false;
+    this.pieces[slot] = null;
+    const view = this.trayViews[slot];
+    if (view) view.destroy();
+    this.trayViews[slot] = null;
+    // клетки на поле
+    const placed = bpPlace(this.board, shape, col, row, piece.kind);
+    for (const i of placed) {
+      const img = this.addCellImage(i, piece.kind);
+      const bs = this.bs;
+      img.setScale(bs * 1.18);
+      this.scene.tweens.add({ targets: img, scaleX: bs, scaleY: bs, duration: 160, ease: 'Back.easeOut' });
+    }
+    audio.play('pop');
+    // полные ряды, столбцы и квадраты 3×3
+    const full = bpFullLines(this.board);
+    const nLines = bpFullCount(full);
+    const gain = bpScore(shape.size, nLines);
+    this.score += gain;
+    if (nLines > 0) {
+      this.lines += nLines;
+      const cleared = bpClearLines(this.board, full);
+      const word = nLines >= 2 ? `Комбо ×${nLines}! +${gain}` : full.blocks.length > 0 && full.rows.length === 0 && full.cols.length === 0 ? `Квадрат! +${gain}` : `Ряд! +${gain}`;
+      floatText(this.scene, this.root, BP_BX, BP_BY - 20, word, nLines >= 2 ? '#F0A52A' : '#D95F86', nLines >= 2 ? 30 : 26);
+      audio.play(nLines >= 2 ? 'upgrade' : 'star');
+      for (const i of cleared) {
+        const img = this.cellImgs[i];
+        this.cellImgs[i] = null;
+        if (!img) continue;
+        const bs = this.bs;
+        this.scene.tweens.add({
+          targets: img,
+          scaleX: bs * 1.35,
+          scaleY: bs * 1.35,
+          duration: 90,
+          ease: 'Sine.easeOut',
+          onComplete: () => {
+            if (!img.active) return;
+            this.scene.tweens.add({ targets: img, alpha: 0, scaleX: bs * 0.05, scaleY: bs * 0.05, angle: 30, duration: 180, ease: 'Back.easeIn', onComplete: () => img.destroy() });
+          },
+        });
+      }
+      for (const i of cleared) {
+        if (i % 2 === 0) burst(this.scene, this.root, this.cellXY(i).x, this.cellXY(i).y, ['p_star', 'p_sparkle', 'p_heart'], 1, 30, 16, 460);
+      }
+    }
+    this.updateHud();
+    this.afterPlace();
+    return true;
+  }
+
+  private afterPlace(): void {
+    if (!this.alive || this.status !== 'playing') return;
+    const left = this.pieces.filter((p): p is BpPiece => !!p);
+    if (left.length === 0) {
+      this.newTriple(false);
       return;
     }
-    this.busy = false;
-    this.spawnPiece();
+    // партия заканчивается, когда ни одна из оставшихся фигурок не помещается
+    if (!left.some((p) => bpAnyPlacement(this.board, BP_SHAPES[p.shape]))) this.finish();
   }
 
-  /** Лучший ход для текущей фигурки (подсказка и авто-игра в тестах). */
-  autoMove(): void {
-    if (!this.guard()) return;
-    const p = this.piece!;
-    const best = tBestMove(this.board, p.k, this.cols, this.rows);
-    p.rot = best.rot;
-    p.x = best.x;
-    this.drawPiece();
-    this.hardDrop();
+  /** Подсказка: подсвечивает фигурку, которая помещается, и место на поле. */
+  hint(): void {
+    if (!this.alive || this.busy || this.status !== 'playing') return;
+    for (let s = 0; s < this.pieces.length; s++) {
+      const piece = this.pieces[s];
+      if (!piece) continue;
+      const shape = BP_SHAPES[piece.shape];
+      const spot = bpFindPlacement(this.board, shape);
+      if (!spot) continue;
+      audio.play('click');
+      const view = this.trayViews[s];
+      if (view) this.scene.tweens.add({ targets: view, scaleX: 1.12, scaleY: 1.12, duration: 150, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
+      const g = this.hintG;
+      const draw = (): void => {
+        g.clear();
+        g.lineStyle(4, 0xffc24a, 1);
+        g.fillStyle(0xffc24a, 0.3);
+        for (const [c, r] of shape.cells) {
+          const x = this.boardLeft() + (spot.col + c) * BP_CELL;
+          const y = this.boardTop() + (spot.row + r) * BP_CELL;
+          g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 9);
+          g.strokeRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 9);
+        }
+      };
+      draw();
+      this.scene.tweens.addCounter({
+        from: 0.35,
+        to: 1,
+        duration: 380,
+        yoyo: true,
+        repeat: 2,
+        onUpdate: (tw) => g.setAlpha(tw.getValue() ?? 1),
+        onComplete: () => {
+          g.setAlpha(1);
+          g.clear();
+        },
+      });
+      return;
+    }
   }
 
   private updateHud(): void {
-    this.textLines?.setText(`${Math.min(this.lines, T_GOAL_LINES)} / ${T_GOAL_LINES}`);
     this.textScore?.setText(String(this.score));
-    const g = this.pipsG;
-    if (g) {
-      g.clear();
-      const x0 = T_PX + T_PW - 22 - (T_GOAL_LINES - 1) * 38 - 12;
-      for (let i = 0; i < T_GOAL_LINES; i++) {
-        const cx = x0 + i * 38 + 14;
-        const cy = -138;
-        g.fillStyle(i < this.lines ? 0xffc24a : 0xf3dcd2, 1);
-        g.fillCircle(cx, cy, 15);
-        g.lineStyle(2.5, i < this.lines ? 0xe09a22 : 0xe3cfc4, 1);
-        g.strokeCircle(cx, cy, 15);
-        if (i < this.lines) {
-          g.fillStyle(0xffffff, 0.6);
-          g.fillCircle(cx - 4, cy - 4, 5);
-        }
-      }
-    }
+    this.textLines?.setText(String(this.lines));
+    const best = this.ui.store.data.minigames.bestTetris;
+    const shown = Math.max(best, this.score);
+    this.textRecord?.setText(best > 0 && this.score >= best ? 'Рекорд побит!' : `Рекорд: ${shown}`);
     if (this.textReward) {
       const left = this.ui.store.mgRewardsLeft();
-      this.textReward.setText(`Награда: +${GAME_INFO.tetris.reward} монет за победу · сегодня ещё ${left} из ${MG_DAILY_LIMIT}`);
+      this.textReward.setText(this.rewardHint());
       this.textReward.setColor(left > 0 ? GOLD_TEXT : COLORS.brownSoft);
     }
   }
 
-  private killOverlay(): void {
-    if (this.overlayRoot) {
-      this.overlayRoot.destroy();
-      this.overlayRoot = null;
-    }
-  }
-
-  private finish(win: boolean): void {
+  private finish(): void {
     if (this.status !== 'playing') return;
-    this.status = win ? 'win' : 'lose';
+    this.status = 'ended';
     this.busy = true;
-    audio.play(win ? 'success' : 'error');
-    const res = this.ui.finishGame('tetris', win, this.score);
-    this.lastResult = res;
-    const reward = res.coins > 0
-      ? `+${res.coins} монет`
-      : win
-        ? 'Награды на сегодня закончились — играйте в удовольствие!'
-        : 'Стакан заполнился доверху. Попробуйте ещё раз!';
+    this.clearDrag();
+    audio.play('error');
+    const res = this.submitRun();
+    // межстраничная реклама — только в естественной паузе после результативной партии
+    if (this.score >= MG_PAY_MIN.tetris) void this.ui.maybeInterstitial();
     this.overlayRoot = this.ui.showResult({
       root: this.root,
-      x: T_BX,
-      y: T_BY,
-      w: T_BOARD_W + 24,
-      h: T_BOARD_H + 24,
-      win,
-      title: win ? 'Ура, победа!' : 'Стакан переполнен',
-      subtitle: `Линии: ${this.lines} · Очки: ${this.score}${win && res.best ? ' · рекорд!' : ''}`,
-      reward,
+      x: BP_BX,
+      y: BP_BY,
+      w: BP_BOARD + 24,
+      h: BP_BOARD + 24,
+      win: res.best,
+      title: res.best ? 'Новый рекорд!' : 'Фигурки не помещаются',
+      subtitle: `Очки: ${this.score} · убрано линий: ${this.lines}${res.best ? ' · рекорд!' : ''}`,
+      reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
+      ad: this.revived
+        ? null
+        : {
+            label: 'Продолжить за рекламу',
+            onClick: () => {
+              void this.reviveForAd();
+            },
+          },
       onRestart: () => this.ui.startGame('tetris'),
     });
   }
 
-  /** Состояние для отладки и тестов. */
-  debugState(): { status: GameStatus; lines: number; score: number; pieces: number; board: number[]; piece: { k: number; rot: number; x: number; y: number } | null; next: number } {
+  /** «Продолжить за рекламу»: ролик площадки → очищаем два самых загруженных квадрата 3×3
+   *  и даём «передышку» из трёх лёгких фигурок, чтобы можно было догнать рекорд. */
+  private async reviveForAd(): Promise<void> {
+    if (!this.alive || this.status !== 'ended' || this.revived) return;
+    const ok = await this.ui.watchAd(AD_PLACEMENTS.minigameRevive);
+    if (!this.alive || !ok || this.status !== 'ended' || this.revived) return;
+    this.revived = true;
+    this.submitted = false; // итог продолженной партии зафиксируем заново — с большим счётом
+    this.killOverlay();
+    this.status = 'playing';
+    this.busy = false;
+    const cleared = bpReviveClear(this.board, 2);
+    for (const i of cleared) {
+      const img = this.cellImgs[i];
+      this.cellImgs[i] = null;
+      if (!img) continue;
+      const bs = this.bs;
+      this.scene.tweens.add({ targets: img, alpha: 0, scaleX: bs * 0.05, scaleY: bs * 0.05, duration: 220, ease: 'Back.easeIn', onComplete: () => img.destroy() });
+    }
+    for (const i of cleared) {
+      if (i % 3 === 0) burst(this.scene, this.root, this.cellXY(i).x, this.cellXY(i).y, ['p_star', 'p_sparkle'], 1, 34, 18, 520);
+    }
+    audio.play('upgrade');
+    floatText(this.scene, this.root, BP_BX, BP_BY, 'Ещё раунд!', '#4FA987', 30);
+    this.newTriple(true);
+  }
+
+  /* ---------------- отладка и тесты ---------------- */
+
+  /** Первое подходящее место для фигурки из слота (или null). */
+  findSpot(slot: number): { col: number; row: number } | null {
+    const piece = this.pieces[slot];
+    if (!piece) return null;
+    return bpFindPlacement(this.board, BP_SHAPES[piece.shape]);
+  }
+
+  /** Авто-ход для тестов: самую первую помещающуюся фигурку — на первое свободное место. */
+  debugAutoDrop(): boolean {
+    if (!this.alive || this.status !== 'playing' || this.drag) return false;
+    for (let s = 0; s < this.pieces.length; s++) {
+      const spot = this.findSpot(s);
+      if (spot) return this.placePiece(s, spot.col, spot.row);
+    }
+    this.finish();
+    return false;
+  }
+
+  /** Мгновенно завершить партию (для проверки экрана поражения в тестах). */
+  debugForceLose(): void {
+    if (this.alive && this.status === 'playing') {
+      this.board = new Array<number>(BP_N * BP_N).fill(0);
+      this.board[0] = -1;
+      this.syncCells();
+      this.finish();
+    }
+  }
+
+  debugState(): {
+    status: GameStatus;
+    score: number;
+    lines: number;
+    revived: boolean;
+    board: number[];
+    pieces: Array<(BpPiece & { w: number; h: number; size: number }) | null>;
+  } {
     return {
       status: this.status,
-      lines: this.lines,
       score: this.score,
-      pieces: this.pieces,
+      lines: this.lines,
+      revived: this.revived,
       board: [...this.board],
-      piece: this.piece ? { ...this.piece } : null,
-      next: this.nextK,
+      pieces: this.pieces.map((p) => (p ? { ...p, w: BP_SHAPES[p.shape].w, h: BP_SHAPES[p.shape].h, size: BP_SHAPES[p.shape].size } : null)),
     };
   }
 
   destroy(): void {
     this.alive = false;
-    this.ticker?.remove();
+    this.clearDrag();
     this.killOverlay();
-    const kb = this.scene.input.keyboard;
-    for (const [name, h] of this.keyHandlers) kb?.off(name, h);
-    this.keyHandlers = [];
+    this.scene.input.off('pointermove', this.moveHandler);
+    this.scene.input.off('pointerup', this.upHandler);
+    this.scene.input.off('pointerupoutside', this.upHandler);
     this.root.destroy();
   }
 }
 
 /* =========================================================================
- *  «Пазл»: портрет питомца 3×3, кусочки на подносе справа
+ *  «Пазл» (v1.16): портреты питомцев 4×4 один за другим — очки копятся без конца
  * ========================================================================= */
 
-// v1.15: картина и поднос «Пазла» крупнее (клетка 118→150, поднос 78→96)
-const PZ_CELL = 150;
-const PZ_BX = -306;
-const PZ_BY = 36;
+const PZ_CELL = 116;
+const PZ_BX = -296;
+const PZ_BY = 22;
 const PZ_BOARD = PZ_CELL * PZ_N;
-const PZ_TRAY_CELL = 96;
-const PZ_TX = 244;
-const PZ_TY = 20;
-const PZ_FRAME = 208;
-const PZ_PX = -56;
-const PZ_PW = 600;
+const PZ_TRAY_CELL = 84;
+const PZ_TX = 104;
+const PZ_TY = 22;
+/** Кадр кусочка в текстуре портрета 624×624 (4×4). */
+const PZ_FRAME = 156;
+const PZ_PX = 306;
+const PZ_PW = 286;
 
-export class PuzzleGame {
+export class PuzzleGame extends BaseGame {
   readonly id: GameId = 'puzzle';
   petId: PetId;
   tray: number[] = [];
@@ -1413,15 +1657,13 @@ export class PuzzleGame {
   moves = 0;
   mistakes = 0;
   elapsed = 0;
-  status: GameStatus = 'playing';
+  portraits = 0;
   rng: () => number = Math.random;
   ready = false;
   busy = false;
-  lastResult: WinResult | null = null;
+  /** Текущий показываемый питомец (может отличаться от petId, пока грузится следующий портрет). */
+  private chosenPet: PetId | null = null;
 
-  private alive = true;
-  private scene: Phaser.Scene;
-  private root: Phaser.GameObjects.Container;
   private boardLayer!: Phaser.GameObjects.Container;
   private trayLayer!: Phaser.GameObjects.Container;
   private trayImgs: Array<Phaser.GameObjects.Image | null> = new Array(PZ_COUNT).fill(null);
@@ -1429,21 +1671,25 @@ export class PuzzleGame {
   private placedImgs: Array<Phaser.GameObjects.Image | null> = new Array(PZ_COUNT).fill(null);
   private selG!: Phaser.GameObjects.Graphics;
   private hintG!: Phaser.GameObjects.Graphics;
-  private overlayRoot: Phaser.GameObjects.Container | null = null;
-  private textMoves!: Phaser.GameObjects.Text;
-  private textTime!: Phaser.GameObjects.Text;
+  private textScore!: Phaser.GameObjects.Text;
+  private textRecord!: Phaser.GameObjects.Text;
+  private textPortraits!: Phaser.GameObjects.Text;
+  private textStats!: Phaser.GameObjects.Text;
   private textReward!: Phaser.GameObjects.Text;
   private loadingText!: Phaser.GameObjects.Text;
   private timer: Phaser.Time.TimerEvent;
+  private order: PetId[] = [];
+  private orderIdx = 0;
 
-  constructor(private ui: MinigamesUI, content: Phaser.GameObjects.Container, petId: PetId) {
+  constructor(ui: MinigamesUI, content: Phaser.GameObjects.Container, petId: PetId) {
+    super(ui, content);
     this.petId = petId;
-    this.scene = ui.scene;
-    this.root = this.scene.add.container(0, 0);
-    content.add(this.root);
     this.buildLayout();
     this.timer = this.scene.time.addEvent({ delay: 500, loop: true, callback: () => this.onTimer() });
-    void this.loadPicture();
+    this.order = [...PZ_PETS];
+    const start = Math.max(0, PZ_PETS.indexOf(petId));
+    this.orderIdx = start;
+    this.newGame();
   }
 
   private boardPos(i: number): { x: number; y: number } {
@@ -1474,17 +1720,10 @@ export class PuzzleGame {
     this.boardLayer = sc.add.container(0, 0);
     this.root.add(this.boardLayer);
 
-    // правая панель
-    const x0 = PZ_PX;
-    const w = PZ_PW;
-    addCard(this.root, sc, x0, -190, w, 56, { fill: 0xffffff, fillAlpha: 0.9, radius: 20 });
-    const def = getPetDef(this.petId);
-    this.root.add(addText(sc, x0 + 22, -174, `Портрет: ${def?.name ?? 'любимец'}`, 24, COLORS.brown).setOrigin(0, 0.5));
-    this.root.add(addText(sc, x0 + 22, -148, 'Выберите кусочек справа и нажмите на его место на картине', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-
-    // поднос 3×3
+    // поднос 4×4
     const trayBg = sc.add.graphics();
-    drawPanel(trayBg, PZ_TX - PZ_TRAY_CELL * 1.5 - 10, PZ_TY - PZ_TRAY_CELL * 1.5 - 10, PZ_TRAY_CELL * 3 + 20, PZ_TRAY_CELL * 3 + 20, {
+    const trayHalf = (PZ_TRAY_CELL * PZ_N) / 2 + 10;
+    drawPanel(trayBg, PZ_TX - trayHalf, PZ_TY - trayHalf, trayHalf * 2, trayHalf * 2, {
       radius: 22,
       fill: 0xfffaf4,
       border: 0xf0dccd,
@@ -1505,47 +1744,86 @@ export class PuzzleGame {
     this.hintG = sc.add.graphics();
     this.root.add(this.hintG);
 
-    addCard(this.root, sc, x0, 186, w, 58, { fill: 0xffffff, fillAlpha: 0.9, radius: 18 });
-    this.textMoves = addText(sc, x0 + 22, 215, 'Ходы: 0', 20, COLORS.brown).setOrigin(0, 0.5);
-    this.root.add(this.textMoves);
-    this.textTime = addText(sc, x0 + w - 22, 215, 'Время: 0:00', 18, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5);
-    this.root.add(this.textTime);
+    // правая колонка: очки, статистика, правила, кнопки
+    const x0 = PZ_PX;
+    const w = PZ_PW;
+    const cx = x0 + w / 2;
+    addCard(this.root, sc, x0, -214, w, 112, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 18, -194, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textScore = addText(sc, x0 + 18, -170, '0', 38, COLORS.brown).setOrigin(0, 0);
+    this.root.add(this.textScore);
+    this.textRecord = addText(sc, x0 + w - 18, -134, 'Рекорд: 0', 19, GOLD_TEXT).setOrigin(1, 0.5);
+    this.root.add(this.textRecord);
+
+    addCard(this.root, sc, x0, -92, w, 98, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    const def = getPetDef(this.petId);
+    this.textPortraits = addText(sc, x0 + 18, -74, `Портрет: ${def?.name ?? 'любимец'}`, 19, COLORS.brown).setOrigin(0, 0.5);
+    this.root.add(this.textPortraits);
+    this.textStats = addText(sc, x0 + 18, -46, 'Ходов: 0 · промахов: 0', 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    this.root.add(this.textStats);
+
+    this.root.add(
+      addText(sc, x0 + 2, 18, GAME_INFO.puzzle.rules, 14.5, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        wordWrap: { width: w - 4 },
+        lineSpacing: 2,
+      }).setOrigin(0, 0),
+    );
 
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 160,
-        y: 280,
-        w: 220,
-        h: 52,
+        x: cx,
+        y: 152,
+        w: w - 14,
+        h: 46,
         icon: 'icon_sparkle',
         label: 'Подсказка',
         color: 'gold',
-        fontSize: 19,
-        radius: 26,
+        fontSize: 18,
+        radius: 23,
         onClick: () => this.hint(),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 420,
-        y: 280,
-        w: 220,
-        h: 52,
+        x: cx,
+        y: 202,
+        w: w - 14,
+        h: 46,
         icon: 'icon_replay',
         label: 'Заново',
         color: 'cream',
-        fontSize: 19,
-        radius: 26,
+        fontSize: 18,
+        radius: 23,
         onClick: () => this.ui.startGame('puzzle'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 324, '', 15, GOLD_TEXT, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.root.add(
+      new UIButton(sc, {
+        x: cx,
+        y: 254,
+        w: w - 14,
+        h: 50,
+        icon: 'icon_star',
+        label: 'Закончить',
+        color: 'pink',
+        fontSize: 19,
+        radius: 25,
+        onClick: () => this.finishRun(),
+      }),
+    );
+    this.textReward = addText(sc, cx, 290, '', 13.5, GOLD_TEXT, {
+      fontStyle: 'normal',
+      align: 'center',
+      wordWrap: { width: w - 8 },
+      lineSpacing: 1,
+    }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
 
     this.loadingText = addText(sc, PZ_BX, PZ_BY, 'Рисуем портрет…', 22, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
     this.root.add(this.loadingText);
 
-    // кликабельные места на картине (зоны)
+    // кликабельные места на картине (зоны) — создаются один раз
     for (let i = 0; i < PZ_COUNT; i++) {
       const p = this.boardPos(i);
       const z = sc.add.zone(p.x, p.y, PZ_CELL, PZ_CELL).setInteractive({ useHandCursor: true });
@@ -1557,13 +1835,14 @@ export class PuzzleGame {
     }
   }
 
-  private async loadPicture(): Promise<void> {
-    const key = `mgpz_${this.petId}`;
+  /** Загружает (при необходимости) текстуру портрета питомца и нарезает её на 16 кусочков. */
+  private async ensurePortrait(petId: PetId): Promise<void> {
+    const key = `mgpz_${petId}`;
     if (!this.scene.textures.exists(key)) {
-      const def = hires({ key, svg: petSVG(this.petId, 'trimmed', 'happy'), w: 520, h: 520 }, 1.2);
+      const def = hires({ key, svg: petSVG(petId, 'trimmed', 'happy'), w: 520, h: 520 }, 1.2);
       await addSvgTexture(this.scene, key, def.svg);
     }
-    if (!this.alive) return;
+    if (!this.scene.textures.exists(key)) return;
     const tex = this.scene.textures.get(key);
     if (tex) {
       for (let i = 0; i < PZ_COUNT; i++) {
@@ -1573,33 +1852,53 @@ export class PuzzleGame {
         }
       }
     }
-    this.ready = true;
-    this.loadingText?.setVisible(false);
-    this.newGame();
   }
 
   private texKey(): string {
     return `mgpz_${this.petId}`;
   }
 
+  /** Новая партия с самого начала: счёт, портреты и таймер сброшены. */
   newGame(): void {
     this.alive = true;
     this.killOverlay();
     this.status = 'playing';
-    this.busy = false;
+    this.busy = true;
+    this.ready = false;
     this.selected = null;
     this.moves = 0;
     this.mistakes = 0;
     this.elapsed = 0;
+    this.portraits = 0;
+    this.score = 0;
+    this.submitted = false;
     this.lastResult = null;
+    // порядок портретов — со случайного места, чтобы каждая партия начиналась с нового питомца
+    const start = Math.floor(this.rng() * PZ_PETS.length) % PZ_PETS.length;
+    this.order = [...PZ_PETS.slice(start), ...PZ_PETS.slice(0, start)];
+    this.orderIdx = 0;
+    this.loadingText?.setVisible(true);
+    void this.startPortrait(this.order[0]);
+  }
+
+  /** Начать очередной портрет: загрузить картинку и разложить кусочки по подносу. */
+  private async startPortrait(petId: PetId): Promise<void> {
+    this.petId = petId;
+    this.busy = true;
+    this.ready = false;
+    await this.ensurePortrait(petId);
+    if (!this.alive || this.status !== 'playing') return;
+    this.loadingText?.setVisible(false);
+    this.chosenPet = petId;
     this.placed = new Array<boolean>(PZ_COUNT).fill(false);
     this.tray = pzShuffle(this.rng);
+    this.selected = null;
     this.boardLayer.removeAll(true);
     this.placedImgs = new Array(PZ_COUNT).fill(null);
     this.ghostImgs = new Array(PZ_COUNT).fill(null);
     for (let i = 0; i < PZ_COUNT; i++) {
       const p = this.boardPos(i);
-      const ghost = this.scene.add.image(p.x, p.y, this.texKey(), `p${i}`).setDisplaySize(PZ_CELL - 8, PZ_CELL - 8).setAlpha(0.17);
+      const ghost = this.scene.add.image(p.x, p.y, this.texKey(), `p${i}`).setDisplaySize(PZ_CELL - 8, PZ_CELL - 8).setAlpha(0.15);
       this.boardLayer.add(ghost);
       this.ghostImgs[i] = ghost;
     }
@@ -1609,8 +1908,13 @@ export class PuzzleGame {
       grid.lineStyle(2, 0xffffff, 0.85);
       grid.strokeRoundedRect(p.x - PZ_CELL / 2 + 2, p.y - PZ_CELL / 2 + 2, PZ_CELL - 4, PZ_CELL - 4, 14);
     }
+    // более заметные рамки четвертей 2×2
+    grid.lineStyle(3, 0xc9b8f2, 0.7);
+    grid.strokeRoundedRect(PZ_BX - PZ_BOARD / 2 + 2, PZ_BY - PZ_BOARD / 2 + 2, PZ_BOARD - 4, PZ_BOARD - 4, 16);
     this.boardLayer.add(grid);
+    this.ready = true;
     this.rebuildTray();
+    this.busy = false;
     this.updateHud();
   }
 
@@ -1623,7 +1927,7 @@ export class PuzzleGame {
       const pieceId = this.tray[s];
       if (pieceId === undefined || pieceId < 0) continue;
       const p = this.trayPos(s);
-      const img = this.scene.add.image(p.x, p.y, this.texKey(), `p${pieceId}`).setDisplaySize(PZ_TRAY_CELL - 14, PZ_TRAY_CELL - 14);
+      const img = this.scene.add.image(p.x, p.y, this.texKey(), `p${pieceId}`).setDisplaySize(PZ_TRAY_CELL - 10, PZ_TRAY_CELL - 10);
       img.setInteractive({ useHandCursor: true });
       img.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
         ev.stopPropagation();
@@ -1652,7 +1956,7 @@ export class PuzzleGame {
     this.selected = this.selected === s ? null : s;
     this.hintG.clear();
     this.drawSelection();
-    const base = (PZ_TRAY_CELL - 14) / PZ_FRAME;
+    const base = (PZ_TRAY_CELL - 10) / PZ_FRAME;
     for (let k = 0; k < this.trayImgs.length; k++) {
       const img = this.trayImgs[k];
       if (!img) continue;
@@ -1685,7 +1989,7 @@ export class PuzzleGame {
     this.selected = null;
     const from = this.trayPos(s);
     const to = this.boardPos(i);
-    const base = (PZ_TRAY_CELL - 14) / PZ_FRAME;
+    const base = (PZ_TRAY_CELL - 10) / PZ_FRAME;
     const fly = this.scene.add.image(from.x, from.y, this.texKey(), `p${pieceId}`).setScale(base);
     this.root.add(fly);
     this.drawSelection();
@@ -1694,8 +1998,8 @@ export class PuzzleGame {
       targets: fly,
       x: to.x,
       y: to.y,
-      scaleX: base * 1.55,
-      scaleY: base * 1.55,
+      scaleX: base * 1.5,
+      scaleY: base * 1.5,
       duration: 230,
       ease: 'Cubic.easeOut',
       onComplete: () => {
@@ -1703,6 +2007,7 @@ export class PuzzleGame {
         fly.destroy();
         this.placed[i] = true;
         this.tray[s] = -1;
+        this.score += PZ_PIECE_SCORE;
         const img = this.scene.add.image(to.x, to.y, this.texKey(), `p${pieceId}`).setDisplaySize(PZ_CELL - 6, PZ_CELL - 6);
         this.root.add(img);
         this.placedImgs[i] = img;
@@ -1714,9 +2019,36 @@ export class PuzzleGame {
         audio.play('coin');
         this.rebuildTray();
         this.updateHud();
-        if (this.placed.every(Boolean)) this.finish(true);
+        if (this.placed.every(Boolean) && this.status === 'playing') this.portraitDone();
         else this.busy = false;
       },
+    });
+  }
+
+  /** Портрет собран: бонус, праздник и сразу следующий портрет — партия продолжается. */
+  private portraitDone(): void {
+    this.portraits += 1;
+    this.score += PZ_PORTRAIT_BONUS;
+    this.updateHud();
+    audio.play('quest');
+    burst(this.scene, this.root, PZ_BX, PZ_BY - 40, ['p_star', 'p_sparkle', 'p_heart', 'p_coin'], 24, 200, 26, 900);
+    floatText(this.scene, this.root, PZ_BX, PZ_BY - 60, `Портрет собран! +${PZ_PORTRAIT_BONUS}`, '#F0A52A', 30);
+    for (let i = 0; i < PZ_COUNT; i++) {
+      const img = this.placedImgs[i];
+      if (!img || !img.active) continue;
+      this.scene.tweens.add({ targets: img, y: img.y - 10, duration: 150, delay: i * 35, yoyo: true, ease: 'Sine.easeOut' });
+    }
+    this.scene.time.delayedCall(1050, () => {
+      if (!this.alive || this.status !== 'playing') return;
+      this.orderIdx = (this.orderIdx + 1) % this.order.length;
+      if (this.orderIdx === 0) {
+        // круг замкнулся — перемешиваем порядок питомцев для следующего круга
+        for (let i = this.order.length - 1; i > 0; i--) {
+          const j = Math.floor(this.rng() * (i + 1));
+          [this.order[i], this.order[j]] = [this.order[j], this.order[i]];
+        }
+      }
+      void this.startPortrait(this.order[this.orderIdx]);
     });
   }
 
@@ -1767,64 +2099,74 @@ export class PuzzleGame {
   }
 
   private updateHud(): void {
-    this.textMoves?.setText(`Ходы: ${this.moves}${this.mistakes > 0 ? ` · промахов: ${this.mistakes}` : ''}`);
+    const def = getPetDef(this.chosenPet ?? this.petId);
+    this.textPortraits?.setText(`Портрет: ${def?.name ?? 'любимец'} · собрано: ${this.portraits}`);
+    this.textScore?.setText(String(this.score));
+    const best = this.ui.store.data.minigames.bestPuzzle;
+    this.textRecord?.setText(best > 0 && this.score >= best ? 'Рекорд побит!' : `Рекорд: ${Math.max(best, this.score)}`);
     const sec = Math.floor(this.elapsed);
     const mm = Math.floor(sec / 60);
     const ss = String(sec % 60).padStart(2, '0');
-    this.textTime?.setText(`Время: ${mm}:${ss}`);
+    this.textStats?.setText(`Ходов: ${this.moves} · промахов: ${this.mistakes} · ${mm}:${ss}`);
     if (this.textReward) {
-      const mg = this.ui.store.data.minigames;
       const left = this.ui.store.mgRewardsLeft();
-      const best = mg.bestPuzzle > 0 ? ` · рекорд: ${mg.bestPuzzle} ${mg.bestPuzzle === 1 ? 'ход' : mg.bestPuzzle < 5 ? 'хода' : 'ходов'}` : '';
-      this.textReward.setText(`Награда: +${GAME_INFO.puzzle.reward} монет · сегодня ещё ${left} из ${MG_DAILY_LIMIT}${best}`);
+      this.textReward.setText(this.rewardHint());
       this.textReward.setColor(left > 0 ? GOLD_TEXT : COLORS.brownSoft);
     }
   }
 
-  private killOverlay(): void {
-    if (this.overlayRoot) {
-      this.overlayRoot.destroy();
-      this.overlayRoot = null;
-    }
-  }
-
-  private finish(win: boolean): void {
-    if (this.status !== 'playing') return;
-    this.status = win ? 'win' : 'lose';
+  /** «Закончить»: партия завершается по желанию игрока — очки идут в рекорд. */
+  finishRun(): void {
+    if (!this.alive || this.status !== 'playing' || !this.ready) return;
+    this.status = 'ended';
     this.busy = true;
+    this.selected = null;
+    this.drawSelection();
     const def = getPetDef(this.petId);
     if (def) audio.voice(this.petId, def.kind, 'happy');
-    const res = this.ui.finishGame('puzzle', win, this.moves);
-    this.lastResult = res;
-    // волна радости по собранной картине
-    for (let i = 0; i < PZ_COUNT; i++) {
-      const img = this.placedImgs[i];
-      if (!img || !img.active) continue;
-      this.scene.tweens.add({ targets: img, y: img.y - 10, duration: 150, delay: i * 45, yoyo: true, ease: 'Sine.easeOut' });
-    }
-    const reward = res.coins > 0
-      ? `+${res.coins} монет`
-      : win
-        ? 'Награды на сегодня закончились — играйте в удовольствие!'
-        : '';
+    const res = this.submitRun();
     this.overlayRoot = this.ui.showResult({
       root: this.root,
       x: PZ_BX,
       y: PZ_BY,
       w: PZ_BOARD + 24,
       h: PZ_BOARD + 24,
-      win,
-      title: win ? 'Портрет собран!' : 'Почти получилось!',
-      subtitle: `Ходов: ${this.moves}${win && res.best ? ' · новый рекорд!' : ''}`,
-      reward,
+      win: res.best,
+      title: res.best ? 'Новый рекорд!' : 'Партия завершена',
+      subtitle: `Очки: ${this.score} · портретов: ${this.portraits}`,
+      reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
       onRestart: () => this.ui.startGame('puzzle'),
     });
   }
 
   /** Состояние для отладки и тестов. */
-  debugState(): { status: GameStatus; moves: number; mistakes: number; tray: number[]; placed: boolean[]; selected: number | null; petId: PetId } {
-    return { status: this.status, moves: this.moves, mistakes: this.mistakes, tray: [...this.tray], placed: [...this.placed], selected: this.selected, petId: this.petId };
+  debugState(): {
+    status: GameStatus;
+    score: number;
+    moves: number;
+    mistakes: number;
+    portraits: number;
+    tray: number[];
+    placed: boolean[];
+    selected: number | null;
+    petId: PetId;
+    ready: boolean;
+    busy: boolean;
+  } {
+    return {
+      status: this.status,
+      score: this.score,
+      moves: this.moves,
+      mistakes: this.mistakes,
+      portraits: this.portraits,
+      tray: [...this.tray],
+      placed: [...this.placed],
+      selected: this.selected,
+      petId: this.chosenPet ?? this.petId,
+      ready: this.ready,
+      busy: this.busy,
+    };
   }
 
   /** Автосборка для тестов: выбрать кусочек на подносе и поставить на его место. */
@@ -1845,3 +2187,5 @@ export class PuzzleGame {
     this.root.destroy();
   }
 }
+
+export type { BaseGame };

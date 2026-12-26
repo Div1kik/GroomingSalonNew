@@ -420,6 +420,11 @@ export class SalonScene extends Phaser.Scene {
   private idleLeft = 0;
   private idleClockFrom = 0;
   private idleClockTo = 0;
+  /**
+   * Отложенный запуск «свободной минутки» (v1.16): ждёт, пока закроется открытое окно,
+   * и не теряется, если игрок успел что-то открыть в первые мгновения после входа в салон.
+   */
+  private pendingIdle = false;
   private idleRoot!: Phaser.GameObjects.Container;
 
   /* --- коготки и реклама --- */
@@ -486,6 +491,7 @@ export class SalonScene extends Phaser.Scene {
     this.started = false;
     this.petHold = false;
     this.idleActive = false;
+    this.pendingIdle = false;
     this.idleLeft = 0;
     this.idleClockFrom = 0;
     this.idleClockTo = 0;
@@ -639,19 +645,15 @@ export class SalonScene extends Phaser.Scene {
       if (window.__GS_DEBUG__?.salon === this) window.__GS_DEBUG__.salon = null;
     });
 
-    // старт первого дня: сначала рисуем адаптивный фон, затем — свободная минутка
-    // (v1.15: гостя приглашает сам игрок, поэтому мини-игры и обустройство доступны сразу)
+    // старт первого дня: свободная минутка включается сразу, не дожидаясь тяжёлой отрисовки фона —
+    // фон проявится сам, когда будет готов (v1.16: убрали «зависание» на экране «Салон открывается…»).
+    // Гостя приглашает сам игрок, поэтому мини-игры и обустройство доступны с первой секунды.
     this.started = true;
     const d = this.store.data;
     showToast(this, `День ${d.day} · ${formatDate(d.day)} — салон открыт!`, { icon: 'icon_calendar', y: 96 });
-    void this.refreshBg(this.theme, true).then(() => {
-      const token = ++this.flowToken;
-      if (!this.started || token !== this.flowToken) return;
-      this.time.delayedCall(600, () => {
-        if (!this.started || token !== this.flowToken || this.modal.isOpen) return;
-        this.enterIdle();
-      });
-    });
+    this.flowToken += 1;
+    this.pendingIdle = true;
+    void this.refreshBg(this.theme, true);
   }
 
   private onModalChange(open: boolean): void {
@@ -1032,6 +1034,10 @@ export class SalonScene extends Phaser.Scene {
         if (this.gamesUI === ui) this.gamesUI = null;
         this.refreshGamesButton();
       },
+      // v1.16: реклама в мини-играх — «продолжить за рекламу» после поражения в «Блоках»
+      // и редкая межстраничная между долгими партиями (только на площадках с рекламой)
+      watchAd: (placement) => this.hooks.showRewarded(placement as AdPlacementId),
+      showInterstitial: () => this.hooks.showInterstitial(),
     });
     this.gamesUI = ui;
     ui.open();
@@ -1847,7 +1853,8 @@ export class SalonScene extends Phaser.Scene {
       ev.stopPropagation();
     });
     tab.on('pointerup', () => {
-      if (this.modal.isOpen || !this.current) return;
+      // v1.16: карточку можно свернуть и в «свободную минутку», когда клиента ещё нет
+      if (this.modal.isOpen) return;
       this.toggleClipboard();
     });
     tab.on('pointerover', () => {
@@ -2612,6 +2619,12 @@ export class SalonScene extends Phaser.Scene {
     }
     if (!this.started) return;
     this.updateEmployeesFx(rawDt);
+
+    // отложенный старт «свободной минутки»: срабатывает, как только закрыты все окна
+    if (this.pendingIdle && !this.modal.isOpen) {
+      this.pendingIdle = false;
+      if (!this.idleActive && !this.current && !this.closing) this.enterIdle();
+    }
 
     // «свободная минутка» между клиентами: время на обустройство салона
     if (this.idleActive) {
@@ -3642,6 +3655,7 @@ export class SalonScene extends Phaser.Scene {
   private finishIdle(_skipped: boolean): void {
     if (!this.idleActive) return;
     this.idleActive = false;
+    this.pendingIdle = false;
     this.idleRoot.setVisible(false);
     this.refreshGamesButton();
     const slot = this.schedule[this.slotIndex];
@@ -4855,10 +4869,12 @@ export class SalonScene extends Phaser.Scene {
     audio.play('open');
     void this.store.saveNow();
     // v1.15: новый день тоже начинается со свободной минутки — гостя приглашает игрок
+    // v1.16: запуск отложенный и «липкий» — не теряется, если в этот момент открыто окно
     const token = ++this.flowToken;
-    this.time.delayedCall(700, () => {
-      if (token !== this.flowToken || this.modal.isOpen) return;
-      this.enterIdle();
+    this.pendingIdle = false;
+    this.time.delayedCall(450, () => {
+      if (token !== this.flowToken) return;
+      this.pendingIdle = true;
     });
   }
 

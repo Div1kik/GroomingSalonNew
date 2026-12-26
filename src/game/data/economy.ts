@@ -121,6 +121,8 @@ export const AD_PLACEMENTS = {
   dayBonus: 'day_bonus',
   /** Лавка: подарочный набор средств, лакомств, игрушек и украшений (1 раз в день). */
   itemBundle: 'item_bundle',
+  /** Мини-игра «Блоки»: продолжить партию после поражения (1 раз за партию). */
+  minigameRevive: 'minigame_revive',
 } as const;
 
 export type AdPlacementId = (typeof AD_PLACEMENTS)[keyof typeof AD_PLACEMENTS];
