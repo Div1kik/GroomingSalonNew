@@ -113,7 +113,7 @@ export function buildBootTextureDefs(): SvgDef[] {
  * Увеличены в 1,25–2× относительно дизайна — чёткие на HiDPI и при zoom камеры до 2×.
  * Порядок важен: сначала то, что видно сразу при входе в салон.
  */
-export function buildSalonTextureDefs(): SvgDef[] {
+export function buildSalonCoreDefs(): SvgDef[] {
   const defs: SvgDef[] = [];
   const boot = new Set(buildBootTextureDefs().map((d) => d.key));
   const f = iconFactor();
@@ -160,16 +160,54 @@ export function buildSalonTextureDefs(): SvgDef[] {
   for (const id of PET_IDS) {
     defs.push(hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, pf >= 1.25 ? 1.25 : 1));
   }
-  // «Обустройство салона»: спрайты мебели и иконки для витрины/обстановки
+  // мини-игры (v1.13): мордочки зверят для плиток и фигурок
+  for (const d of MG_FACES) defs.push(hires(d, f));
+  return defs;
+}
+
+/**
+ * Необязательные тяжёлые группы текстур (v1.22): спрайты и иконки мебели и «надеваемые»
+ * украшения. Раньше они грузились вместе с салоном в меню; теперь — по требованию
+ * (открылось окно «Обустройство», в зале есть расставленная мебель, начался визит с украшениями).
+ */
+export function buildSalonExtraDefs(): SvgDef[] {
+  const defs: SvgDef[] = [];
+  const f = iconFactor();
+  const pf = petFactor();
   const decorF = Math.min(1.5, Math.max(1, Math.round(worldZoom() * 4) / 4));
   for (const it of DECOR_ITEMS) {
     defs.push(hires(decorSprite(it.id), decorF));
     defs.push(hires(decorIcon(it.id), f));
   }
   for (const d of WEAR_TEXTURES) defs.push(hires(d, pf));
-  // мини-игры (v1.13): мордочки зверят для плиток и фигурок
-  for (const d of MG_FACES) defs.push(hires(d, f));
   return defs;
+}
+
+/** Все текстуры салона разом (ядро + необязательные группы). */
+export function buildSalonTextureDefs(): SvgDef[] {
+  return [...buildSalonCoreDefs(), ...buildSalonExtraDefs()];
+}
+
+/** Готовы ли текстуры мебели (спрайты и иконки всех предметов). */
+export function decorTexturesReady(scene: Phaser.Scene): boolean {
+  return DECOR_ITEMS.every((it) => scene.textures.exists(`decor_${it.id}`) && scene.textures.exists(`dicon_${it.id}`));
+}
+
+/** Догрузка текстур мебели по требованию: для указанных предметов или для всех. */
+export async function ensureDecorTextures(scene: Phaser.Scene, ids?: string[]): Promise<void> {
+  const f = iconFactor();
+  const decorF = Math.min(1.5, Math.max(1, Math.round(worldZoom() * 4) / 4));
+  const list = ids && ids.length > 0 ? DECOR_ITEMS.filter((it) => ids.includes(it.id)) : DECOR_ITEMS;
+  for (const it of list) {
+    if (!scene.textures.exists(`decor_${it.id}`)) await addSvgTexture(scene, `decor_${it.id}`, hires(decorSprite(it.id), decorF).svg);
+    if (!scene.textures.exists(`dicon_${it.id}`)) await addSvgTexture(scene, `dicon_${it.id}`, hires(decorIcon(it.id), f).svg);
+  }
+}
+
+/** Догрузка «надеваемых» украшений по требованию (открылось окно финального штриха). */
+export async function ensureWearTextures(scene: Phaser.Scene): Promise<void> {
+  const pf = petFactor();
+  for (const d of WEAR_TEXTURES) if (!scene.textures.exists(d.key)) await addSvgTexture(scene, d.key, hires(d, pf).svg);
 }
 
 /** Полный список базовых текстур (для отладки и проверок). */
@@ -186,14 +224,15 @@ const yieldForIdle = (): Promise<void> => new Promise((resolve) => setTimeout(re
 let salonTexturesPromise: Promise<void> | null = null;
 
 /**
- * Фоновая догрузка текстур салона (запускается из меню после первого кадра).
- * Текстуры растеризуются и загружаются в GPU по одной с уступом браузеру,
- * поэтому меню остаётся отзывчивым, а к нажатию «Играть» всё уже готово.
+ * Фоновая догрузка текстур салона (запускается из меню после первого кадра): только ядро
+ * (оборудование, инструменты, товары, иконки, наложения, мордочки мини-игр). Мебель и украшения
+ * с v1.22 грузятся по требованию (ensureDecorTextures / ensureWearTextures) — меньше пикселей и
+ * памяти в меню и быстрее вход в салон.
  */
 export function preloadSalonTextures(scene: Phaser.Scene): Promise<void> {
   if (!salonTexturesPromise) {
     salonTexturesPromise = (async () => {
-      const defs = buildSalonTextureDefs();
+      const defs = buildSalonCoreDefs();
       const total = defs.length;
       let done = 0;
       for (const d of defs) {

@@ -35,6 +35,7 @@ import {
   type EmployeeBonuses,
 } from '../data/decor';
 import type { StorageAdapter } from './Storage';
+import { analytics } from './Analytics';
 
 export const SAVE_VERSION = 1;
 
@@ -667,6 +668,7 @@ export class GameStore {
     if (!check.ok) return false;
     this.data.coins -= check.cost;
     this.data.upgrades[id] += 1;
+    analytics.track('purchase', { upgrade: 1 });
     if (id === 'interior') {
       // декор обновляется в SalonScene по уровню interior
     }
@@ -695,6 +697,7 @@ export class GameStore {
     if (!chk.ok) return false;
     this.data.coins -= chk.cost;
     this.data.reno[zone] = chk.next;
+    analytics.track('purchase', { reno: 1 });
     this.requestSave();
     return true;
   }
@@ -713,6 +716,7 @@ export class GameStore {
     this.data.coins -= chk.cost;
     this.data.stylesOwned.push(id);
     this.data.style = id;
+    analytics.track('purchase', { style: 1 });
     this.requestSave();
     return true;
   }
@@ -870,6 +874,7 @@ export class GameStore {
     if (!chk.ok) return false;
     if (!this.spendCoins(chk.price)) return false;
     this.data.decor.owned.push(id);
+    analytics.track('purchase', { decor: 1 });
     this.requestSave();
     return true;
   }
@@ -1001,6 +1006,7 @@ export class GameStore {
     this.data.coins += amount;
     this.data.stats.totalCoins += amount;
     this.data.lastSeen = Date.now();
+    analytics.track('offline_claim', { doubled: doubled ? 1 : 0, coins: Math.min(99999, amount) });
     this.requestSave();
     return amount;
   }

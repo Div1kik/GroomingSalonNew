@@ -11,6 +11,7 @@
  * На обычном сайте и в приложении RuStore используется localStorage — интернет не нужен.
  */
 import { VK_CHUNK_BYTES, VK_CHUNK_PREFIX, VK_SAVE_KEY, chunkUtf8, detectVKEnv, initVKBridge, isChunkedMarker, subscribeVKBridge } from './vk';
+import { analytics } from './Analytics';
 
 export interface StorageAdapter {
   readonly name: 'local' | 'memory' | 'yandex' | 'vk';
@@ -372,6 +373,16 @@ export class PlatformHooks {
    * В обычном браузере / APK рекламы нет — сразу false (интерфейс покажет мягкое уведомление).
    */
   showRewarded(placementId: string): Promise<boolean> {
+    // v1.22: обезличенный учёт запросов рекламы (локально, без сети)
+    analytics.track('ad_request', { [String(placementId).replace(/[^a-z0-9_]/gi, '_')]: 1 });
+    const settle = (ok: boolean): boolean => {
+      analytics.track(ok ? 'ad_rewarded' : 'ad_unavailable');
+      return ok;
+    };
+    return this.showRewardedRaw(placementId).then(settle, () => settle(false));
+  }
+
+  private showRewardedRaw(placementId: string): Promise<boolean> {
     const sdk = this.info.sdk;
     try {
       if (this.info.platform === 'yandex' && sdk?.adv?.showRewardedVideo) {
@@ -424,6 +435,7 @@ export class PlatformHooks {
     try {
       if (this.info.platform === 'yandex' && sdk?.adv?.showFullscreenAdv) {
         this.lastInterstitialAt = now;
+        analytics.track('interstitial');
         return new Promise<void>((resolve) => {
           let settled = false;
           const done = (): void => {
@@ -437,6 +449,7 @@ export class PlatformHooks {
       }
       if (this.info.platform === 'vk' && sdk?.send) {
         this.lastInterstitialAt = now;
+        analytics.track('interstitial');
         return sdk
           .send('VKWebAppShowNativeAds', { ad_format: 'interstitial' })
           .then(() => undefined)

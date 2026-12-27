@@ -190,6 +190,16 @@ async function main() {
   const giftAfter = await page.evaluate(() => ({ modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name, coins: window.__GS_DEBUG__.store.data.coins, gift: window.__GS_DEBUG__.store.data.dailyGift }));
   check('Подарок получен: +25 монет, окно закрылось', giftAfter.modal === null && giftAfter.coins === giftInfo.coins + 25 && !!giftAfter.gift.lastKey && giftAfter.gift.streak === 1, JSON.stringify(giftAfter));
   check('Повторно подарок в тот же день не предлагается', (await page.evaluate(() => window.__GS_DEBUG__.store.dailyGift().available)) === false);
+  // v1.22: локальная аналитика — сессия, готовность меню и подарок
+  const an0 = await page.evaluate(() => {
+    const a = window.__GS_DEBUG__.analytics;
+    return { ok: !!a && a.enabled === true, r: a ? a.report() : null, exported: a ? a.export() : '', stored: !!localStorage.getItem('grooming-salon-analytics-v1') };
+  });
+  check(
+    'Аналитика (v1.22): сессия, готовность меню и подарок отмечены; сводка и экспорт работают, данные — на устройстве',
+    an0.ok && an0.r.sessions === 1 && an0.r.counters.app_open === 1 && an0.r.counters.menu_ready === 1 && an0.r.counters.daily_gift === 1 && an0.r.daysActive === 1 && (an0.r.funnel.menuReadyMs ?? 0) > 0 && an0.exported.includes('"sessions"') && an0.stored === true,
+    JSON.stringify({ sessions: an0.r?.sessions, counters: an0.r?.counters, funnel: an0.r?.funnel }),
+  );
   await shot('01-menu.png');
   const menuOk = await page.evaluate(() => window.__GS_DEBUG__.game.scene.isActive('Menu'));
   check('Меню загружено', menuOk);
@@ -224,8 +234,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.21.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.21.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.22.0, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.22.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -329,6 +339,16 @@ async function main() {
     'Старт дня: свободная минутка и активная кнопка «Игры» без приглашённого гостя',
     s?.idle === true && s?.stage === null && startGames.alpha === 1,
     JSON.stringify({ idle: s?.idle, stage: s?.stage, alpha: startGames.alpha }),
+  );
+  // v1.22: в салон грузится только ядро текстур — мебель и украшения подгружаются по требованию
+  const texLazy = await page.evaluate(() => {
+    const t = window.__GS_DEBUG__.salon.textures;
+    return { eq: t.exists('eq_table'), ov: t.exists('ov_dirt'), games: t.exists('icon_games'), decor: t.exists('decor_wall_clock'), dicon: t.exists('dicon_wall_clock'), wear: t.exists('wear_bow_pink') };
+  });
+  check(
+    'Текстуры (v1.22): при входе в салон загружено ядро (оборудование, наложения, иконки), а мебель и украшения — ещё нет',
+    texLazy.eq && texLazy.ov && texLazy.games && !texLazy.decor && !texLazy.dicon && !texLazy.wear,
+    JSON.stringify(texLazy),
   );
   // v1.16: карточку «Ждём клиента» можно свернуть стрелочкой и вернуть обратно, хотя гостя ещё нет
   const clipIdle0 = await page.evaluate(() => {
@@ -720,6 +740,14 @@ async function main() {
   check('Клиент обслужен, показан экран награды', s?.modal === 'result', `stars=${s?.lastReward?.stars}, coins=${s?.lastReward?.coins}`);
   const reward = s?.lastReward;
   check('Награда начислена (монеты/звёзды выросли)', (s?.coins ?? 0) > 60 && (s?.stars ?? 0) >= 1, `coins=${s?.coins}, stars=${s?.stars}`);
+  // v1.22: аналитика воронки и ленивая догрузка украшений
+  const an1 = await page.evaluate(() => ({ r: window.__GS_DEBUG__.analytics.report(), wear: window.__GS_DEBUG__.salon.textures.exists('wear_bow_pink') }));
+  check(
+    'Аналитика (v1.22): визит учтён в воронке (visit_done=1, звёзды/монеты, время до первого визита)',
+    an1.r.counters.visit_done === 1 && an1.r.counters.visit_start === 1 && (an1.r.counters['visit_done.stars'] ?? 0) >= 1 && an1.r.funnel.firstVisitSec !== null && an1.r.funnel.visitDone === 1,
+    JSON.stringify({ c: an1.r.counters, f: an1.r.funnel }).slice(0, 220),
+  );
+  check('Текстуры (v1.22): украшения догрузились по требованию к финальному штриху (wear_bow_pink)', an1.wear === true);
   check('Учтён характер (боится фена → шкаф)', reward?.dryMethod === 'cabinet' && reward?.triggerBonus >= 10, `bonus=${reward?.triggerBonus}`);
   check(
     'Свобода выбора учтена в награде: в отчёте бальзам и бантик, бантик даёт +20% опыта',
@@ -1510,6 +1538,13 @@ async function main() {
     energyLimit.adLeft === 0 && gText.includes('+2 лапки за рекламу (0)') && gText.includes('Лапки: 2 из 5'),
     JSON.stringify({ adLeft: energyLimit.adLeft, text: gText.slice(-120) }),
   );
+  // v1.22: аналитика мини-игр и энергии
+  const anMg = await page.evaluate(() => window.__GS_DEBUG__.analytics.report());
+  check(
+    'Аналитика (v1.22): мини-игры и энергия учтены (minigame_start/end, minigames_open, energy_empty, energy_ad, energy_coins)',
+    anMg.counters.minigame_start >= 3 && anMg.counters.minigame_end >= 1 && anMg.counters.minigames_open >= 1 && (anMg.counters.energy_empty ?? 0) >= 1 && (anMg.counters.energy_ad ?? 0) >= 1 && (anMg.counters.energy_coins ?? 0) >= 1,
+    JSON.stringify(Object.fromEntries(Object.entries(anMg.counters).filter(([k]) => /minigame|energy|minigames/.test(k)))).slice(0, 240),
+  );
   await page.evaluate(() => {
     const h = window.__GS_DEBUG__.game.registry.get('hooks');
     if (window.__realShowRewarded) h.showRewarded = window.__realShowRewarded;
@@ -1996,8 +2031,11 @@ async function main() {
     window.__GS_DEBUG__.salon.refreshHudBadges();
     window.__GS_DEBUG__.salon.openDecorModal('shop');
   });
-  s = await waitFor((x) => x.modal === 'decor', 4000);
+  // v1.22: мебель догружается по требованию перед открытием окна — даём запас времени
+  s = await waitFor((x) => x.modal === 'decor', 15000);
   check('Окно «Обустройство салона» открывается (вкладка «Мебель»)', s?.modal === 'decor', `modal=${s?.modal}`);
+  const decorTexNow = await page.evaluate(() => ({ sprite: window.__GS_DEBUG__.salon.textures.exists('decor_wall_clock'), icon: window.__GS_DEBUG__.salon.textures.exists('dicon_wall_clock') }));
+  check('Текстуры (v1.22): при открытии «Обустройства» мебель догружается по требованию (спрайты и иконки)', decorTexNow.sprite && decorTexNow.icon, JSON.stringify(decorTexNow));
   await sleep(450);
   await shot('35-decor-shop.png');
   // v1.7: окно «Обустройство» не закрывается случайным касанием
@@ -2417,6 +2455,12 @@ async function main() {
   );
   check('Прогресс смены сохранён (обслужено и номер следующего клиента)', afterReloadDay.served === questGuard.served && afterReloadDay.daySlot === questGuard.daySlot, `served=${afterReloadDay.served}, daySlot=${afterReloadDay.daySlot}`);
   check('Счётчик сыгранных дней не растёт от перезагрузок', afterReloadDay.daysPlayed === 1, `daysPlayed=${afterReloadDay.daysPlayed}`);
+  const anReload = await page.evaluate(() => window.__GS_DEBUG__.analytics.report());
+  check(
+    'Аналитика (v1.22): перезагрузка страницы — новая сессия, счётчики накапливаются',
+    anReload.sessions === 2 && anReload.counters.app_open === 2 && anReload.counters.visit_done >= 2 && anReload.daysActive === 1,
+    JSON.stringify({ sessions: anReload.sessions, appOpen: anReload.counters.app_open, visitDone: anReload.counters.visit_done }),
+  );
   await refreshBox();
   await shot('14-menu-after-reload.png');
 
@@ -2735,6 +2779,9 @@ async function main() {
   const combStart = s?.comb ?? 1;
   await shot('39b-comb.png');
   await workUntil((x) => x.stage !== 'comb' || x.modalOpen, 45000);
+  // этап переходит в следующий через ~430 мс после завершения (анимация) — дожидаемся перехода
+  await waitFor((x) => x.stage !== 'comb' && (x.routeIdx ?? 0) >= 1, 4000).catch(() => null);
+  await sleep(150);
   const combAfter = await page.evaluate(() => ({ mats: window.__GS_DEBUG__.store.data.stats.matsCombed, steps: window.__GS_DEBUG__.store.data.stats.careSteps }));
   s = await snap();
   check(
@@ -3081,8 +3128,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.21.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.21.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.22.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.22.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

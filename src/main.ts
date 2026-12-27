@@ -21,6 +21,7 @@ import type { PetDef } from './game/types';
 import { audio } from './game/systems/AudioEngine';
 import { viewport, snapLayoutOnCanvas, type Layout } from './game/systems/Viewport';
 import type { MinigamesUI } from './game/ui/minigames';
+import { analytics, mountStatsOverlay } from './game/systems/Analytics';
 
 export interface GSDebug {
   game: Phaser.Game;
@@ -36,6 +37,8 @@ export interface GSDebug {
   petDef: (id: string) => PetDef | undefined;
   /** Сгенерировать клиента по сиду (для тестов). */
   generatePet: (seed: number, exotic?: boolean) => PetDef;
+  /** Локальная продуктовая аналитика (v1.22): report(), export(), reset(). */
+  analytics: typeof analytics;
 }
 
 declare global {
@@ -47,6 +50,8 @@ declare global {
 
 async function start(): Promise<void> {
   const platform = await initPlatform();
+  // локальная аналитика: считает сессии, воронку и события; данные остаются на устройстве (v1.22)
+  analytics.start(platform.platform);
   const hooks = new PlatformHooks(platform);
   let store: GameStore;
   try {
@@ -59,15 +64,17 @@ async function start(): Promise<void> {
   // сброс дневной статистики при каждом запуске/перезагрузке страницы
   store.prepareDay();
 
-  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, games: null, errors: [], viewport, audio, petDef: getPetDef, generatePet: generatePetDef };
+  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, games: null, errors: [], viewport, audio, petDef: getPetDef, generatePet: generatePetDef, analytics };
   window.__GS_DEBUG__ = debug;
   window.addEventListener('error', (e) => {
     debug.errors.push(String(e.message));
     if (debug.errors.length > 12) debug.errors.shift();
+    analytics.trackThrottled('js_error');
   });
   window.addEventListener('unhandledrejection', (e) => {
     debug.errors.push(`rejection: ${String((e as PromiseRejectionEvent).reason)}`);
     if (debug.errors.length > 12) debug.errors.shift();
+    analytics.trackThrottled('js_error');
   });
 
   // ---- адаптивный холст: буфер = CSS × DPR (≤2560 px), камера сама вписывает мир ----
@@ -178,15 +185,29 @@ async function start(): Promise<void> {
     emitApp('app-visible');
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') suspendGame(false);
-    else resumeGame();
+    if (document.visibilityState === 'hidden') {
+      analytics.pause();
+      suspendGame(false);
+    } else {
+      analytics.resume();
+      resumeGame();
+    }
   });
   window.addEventListener('blur', () => {
     // в браузере потеря фокуса окном тоже ставит игру на паузу (требование площадок)
     emitApp('app-blur');
   });
-  window.addEventListener('pagehide', () => suspendGame(false));
-  window.addEventListener('pageshow', () => resumeGame());
+  window.addEventListener('pagehide', () => {
+    analytics.pause();
+    analytics.flush();
+    suspendGame(false);
+  });
+  window.addEventListener('pageshow', () => {
+    analytics.resume();
+    resumeGame();
+  });
+  // панель сводки аналитики для тестеров: откройте игру с ?stats=1
+  mountStatsOverlay();
   // нативные события из Android-оболочки (MainActivity: onPause/onResume)
   window.addEventListener('gs-pause', () => suspendGame(false));
   window.addEventListener('gs-resume', () => resumeGame());

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { addSvgTexture, avatarKey, ensurePetTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
+import { analytics } from '../systems/Analytics';
+import { addSvgTexture, avatarKey, decorTexturesReady, ensureDecorTextures, ensurePetTextures, ensureWearTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
 import { ALL_PET_ORDER, getPetDef, TRIGGERS } from '../data/pets';
 import {
   STAGE_INFO,
@@ -581,6 +582,15 @@ export class SalonScene extends Phaser.Scene {
 
     this.buildStationsAndPet();
     this.refreshDecorations();
+    // v1.22: текстуры мебели грузятся по требованию — дорисуем расставленное, когда они придут
+    {
+      const placedIds = Object.values(this.store.data.decor.placed);
+      if (placedIds.length > 0) {
+        void ensureDecorTextures(this, placedIds).then(() => {
+          if (this.scene.isActive()) this.refreshDecorations();
+        });
+      }
+    }
     this.buildToolAndBubble();
     this.buildItemTray();
     this.buildHintHand();
@@ -1026,6 +1036,7 @@ export class SalonScene extends Phaser.Scene {
   /** Открывает «Игровой уголок» (мини-игры). Доступно в свободную минутку между гостями. */
   private openMinigames(): void {
     if (this.modal.isOpen) return;
+    analytics.track('minigames_open', { salon: 1 });
     this.stopWorkLoop();
     audio.stopAllLoops();
     const ui = new MinigamesUI(this, this.modal, this.store, {
@@ -3727,6 +3738,7 @@ export class SalonScene extends Phaser.Scene {
       return;
     }
     this.slotIndex += 1;
+    analytics.track('visit_start', { day: this.store.data.day });
 
     // ленивая генерация текстур питомца + освобождение текстур предыдущего
     // сначала только лохматый вид — он нужен сразу; подстриженный догружаем фоном, пока идёт стрижка
@@ -3743,6 +3755,8 @@ export class SalonScene extends Phaser.Scene {
 
     // индивидуальный маршрут ухода для этого визита
     const route = routineFor(def, this.store.data.day, this.slotIndex - 1, routineIndex(def.id));
+    // украшения понадобятся в финальном штрихе — начинаем догрузку в фоне уже сейчас (v1.22)
+    void ensureWearTextures(this);
 
     // готовим питомца у входа; камера возвращается к обзору всего зала
     this.resetCameraView(true);
@@ -4094,6 +4108,8 @@ export class SalonScene extends Phaser.Scene {
   private openStyleChoice(c: ClientRuntime): void {
     this.stopWorkLoop();
     audio.stopAllLoops();
+    // v1.22: украшения грузятся по требованию — к выбору финального штриха они уже обычно готовы
+    void ensureWearTextures(this);
     const w = 920;
     const h = 580;
     const gap = 10;
@@ -4403,6 +4419,16 @@ export class SalonScene extends Phaser.Scene {
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
     const freshTrophies = s.ensureCollection();
     if (freshTrophies.length) this.pendingTrophyToasts.push(...freshTrophies);
+    // продуктовые счётчики (v1.22): локальная аналитика воронки
+    analytics.track('visit_done', {
+      stars: r.stars,
+      coins: Math.min(9999, r.coins),
+      sec: Math.round(r.elapsed),
+      exotic: r.exotic ? 1 : 0,
+      vip: r.vip ? 1 : 0,
+      new: r.firstMeet ? 1 : 0,
+      panics: r.panics,
+    });
     // визит обслужен: следующая точка возврата — следующий клиент дня
     s.saveDayProgress(this.slotIndex, this.clock, this.dayPanics);
     this.refreshTopBar();
@@ -4662,6 +4688,7 @@ export class SalonScene extends Phaser.Scene {
   private openLevelUp(from: number, to: number): void {
     const w = 640;
     const h = 480;
+    analytics.track('level_up', { level: to });
     audio.play('levelup');
     this.fx.confetti(640, 180, 34);
     const bonusCoins = (to - from) * 25;
@@ -4751,6 +4778,7 @@ export class SalonScene extends Phaser.Scene {
     this.store.saveDayProgress(this.schedule.length, this.clock, panics);
     let bonus = 0;
     const perfect = served >= 3 && panics === 0;
+    if (firstEnd) analytics.track('day_done', { day: d.day, served, coins: Math.min(99999, d.dayCoins), perfect: perfect ? 1 : 0 });
     if (firstEnd && perfect) {
       bonus = 50;
       this.store.addCoins(bonus);
@@ -5469,7 +5497,22 @@ export class SalonScene extends Phaser.Scene {
     }
   }
 
+  /** «Обустройство салона»: сначала догружаем текстуры мебели (v1.22 — только по требованию), затем открываем окно. */
   private openDecorModal(tab: DecorTab = 'place'): void {
+    if (this.modal.isOpen) return;
+    if (decorTexturesReady(this)) {
+      this.openDecorModalNow(tab);
+      return;
+    }
+    this.stopWorkLoop();
+    audio.stopAllLoops();
+    void ensureDecorTextures(this).then(() => {
+      if (!this.scene.isActive() || this.modal.isOpen) return;
+      this.openDecorModalNow(tab);
+    });
+  }
+
+  private openDecorModalNow(tab: DecorTab = 'place'): void {
     if (this.modal.isOpen) return;
     this.stopWorkLoop();
     audio.stopAllLoops();

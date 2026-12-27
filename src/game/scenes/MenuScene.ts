@@ -12,6 +12,7 @@ import { addSoundControls } from '../ui/soundPanel';
 import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, type NativeUpdater, type UpdateInfo } from '../version';
 import { MinigamesUI } from '../ui/minigames';
 import type { AdPlacementId } from '../data/economy';
+import { analytics } from '../systems/Analytics';
 
 /** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
@@ -127,6 +128,7 @@ export class MenuScene extends Phaser.Scene {
     window.__GS_READY__ = true;
     // Яндекс Игры: сообщаем площадке, что игра готова (LoadingAPI.ready) — меню уже на экране (v1.20)
     this.hooks.gameReady();
+    analytics.track('menu_ready', { ms: Math.round(performance.now()) });
     // текстуры салона догружаются в фоне по одной, пока игрок в меню: старт больше не «замерзает».
     // Вслед за ними готовим и текстуры первого клиента дня, чтобы вход в салон был мгновенным.
     window.setTimeout(() => {
@@ -450,6 +452,7 @@ export class MenuScene extends Phaser.Scene {
           if (this.adBusy) return;
           const got = this.store.collectOffline(doubled);
           if (got > 0) {
+            analytics.track('offline_modal', { doubled: doubled ? 1 : 0, coins: Math.min(99999, got) });
             audio.play('coin');
             showToast(this, `Зачислено +${got} монет!`, { icon: 'icon_coin', color: 'gold', y: 96 });
           }
@@ -571,6 +574,7 @@ export class MenuScene extends Phaser.Scene {
         const claim = (): void => {
           const got = this.store.claimDailyGift();
           if (got > 0) {
+            analytics.track('daily_gift', { streak: info.streak });
             audio.play('coin');
             showToast(this, `Ежедневный подарок: +${got} монет!`, { icon: 'icon_gift', color: 'gold', y: 96 });
             this.refreshStatsCard();
@@ -1046,6 +1050,7 @@ export class MenuScene extends Phaser.Scene {
   /** «Игровой уголок» из главного меню (v1.21): лапки, рекорды и реклама — как в салоне. */
   private openMinigames(): void {
     if (this.starting || !this.built || this.modal.isOpen) return;
+    analytics.track('minigames_open', { menu: 1 });
     audio.unlock();
     audio.startAmbient();
     audio.play('click');

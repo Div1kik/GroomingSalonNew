@@ -60,6 +60,7 @@ import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import type { PetId } from '../types';
 import { addCard, addCloseButton, addModalHeader } from './infoModals';
+import { analytics } from '../systems/Analytics';
 import { addText, COLORS, drawPanel, showToast, UIButton, type ModalHost } from './widgets';
 
 // v1.15: окно «Игрового уголка» почти во весь экран (1280×720) — поля и интерфейс крупнее
@@ -234,6 +235,7 @@ export class MinigamesUI {
     this.hideEnergyDialog();
     this.pendingGame = null;
     this.screen = id;
+    analytics.track('minigame_start', { [id]: 1 });
     this.render();
   }
 
@@ -308,6 +310,7 @@ export class MinigamesUI {
       this.refreshEnergyUi();
       return;
     }
+    analytics.track('energy_empty');
     const sc = this.scene;
     const ov = sc.add.container(0, 0);
     this.content.add(ov);
@@ -398,7 +401,10 @@ export class MinigamesUI {
     const ok = await this.watchAd(AD_PLACEMENTS.minigameEnergy);
     this.adBusy = false;
     if (this.disposed) return;
-    if (ok && this.store.mgAddEnergyForAd()) this.opts.onCoins?.();
+    if (ok && this.store.mgAddEnergyForAd()) {
+      analytics.track('energy_ad');
+      this.opts.onCoins?.();
+    }
     this.refreshEnergyUi();
   }
 
@@ -410,6 +416,7 @@ export class MinigamesUI {
       showToast(this.scene, 'Не хватает монет на лапку', { icon: 'icon_coin', y: 96, duration: 1800 });
       return;
     }
+    analytics.track('energy_coins');
     audio.play('coin');
     this.opts.onCoins?.();
     this.refreshEnergyUi();
@@ -418,6 +425,7 @@ export class MinigamesUI {
   /** Итог партии: рекорд и монеты (до 5 результативных партий в день). */
   submitRun(id: GameId, result: number): WinResult {
     const res = this.store.addMinigameWin(id, result);
+    analytics.track('minigame_end', { [id]: 1, score: Math.min(99999, Math.max(0, Math.round(result))), coins: res.coins });
     if (res.coins > 0) {
       audio.play('coin');
       this.opts.onCoins?.();
@@ -1346,6 +1354,7 @@ export class Match3Game extends BaseGame {
     if (!this.alive || this.status !== 'ended' || this.revived || this.movesLeft > 0) return;
     const ok = await this.ui.watchAd(AD_PLACEMENTS.minigameRevive);
     if (!this.alive || !ok || this.status !== 'ended' || this.revived) return;
+    analytics.track('minigame_revive');
     this.revived = true;
     this.submitted = false; // итог продолженной партии зафиксируем заново — с большим счётом
     this.killOverlay();
@@ -1993,6 +2002,7 @@ export class BlockGame extends BaseGame {
     if (!this.alive || this.status !== 'ended' || this.revived) return;
     const ok = await this.ui.watchAd(AD_PLACEMENTS.minigameRevive);
     if (!this.alive || !ok || this.status !== 'ended' || this.revived) return;
+    analytics.track('minigame_revive');
     this.revived = true;
     this.submitted = false; // итог продолженной партии зафиксируем заново — с большим счётом
     this.killOverlay();
