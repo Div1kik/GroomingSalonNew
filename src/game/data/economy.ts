@@ -123,6 +123,8 @@ export const AD_PLACEMENTS = {
   itemBundle: 'item_bundle',
   /** Мини-игра «Блоки»: продолжить партию после поражения (1 раз за партию). */
   minigameRevive: 'minigame_revive',
+  /** Игровой уголок: +1 лапка энергии (не больше 4 раз в день). */
+  minigameEnergy: 'minigame_energy',
 } as const;
 
 export type AdPlacementId = (typeof AD_PLACEMENTS)[keyof typeof AD_PLACEMENTS];

@@ -1,5 +1,5 @@
 /**
- * «Игровой уголок» (v1.13 → v1.18): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
+ * «Игровой уголок» (v1.13 → v1.19): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
  * Доступно в свободную минутку между гостями. В v1.16 игры стали бесконечными
  * «таймкиллерами»: рекорд — лучшие очки за партию, награды — до 5 результативных партий
  * в день. В v1.17: «Блоки» — большое поле 9×9 (576 px) и плавное перетаскивание фигурок,
@@ -25,6 +25,7 @@ import {
   M3_ROUND_MOVES,
   M3_ROWS,
   MG_DAILY_LIMIT,
+  MG_ENERGY_MAX,
   MG_PAY_MIN,
   PZ_COUNT,
   PZ_N,
@@ -151,6 +152,21 @@ export class MinigamesUI {
   private puzzleSeq = 0;
   /** Последняя межстраничная реклама между партиями (не чаще раза в 2 минуты). */
   private lastInterstitialAt = 0;
+  // v1.19: энергия мини-игр («лапки») — обновление подписей раз в полсекунды и окно «Лапки закончились»
+  private uiTick: Phaser.Time.TimerEvent | null = null;
+  private energyOverlay: Phaser.GameObjects.Container | null = null;
+  private pendingGame: GameId | null = null;
+  private adBusy = false;
+  private lobbyEnergyText: Phaser.GameObjects.Text | null = null;
+  private lobbyEnergyTimer: Phaser.GameObjects.Text | null = null;
+  private lobbyPaws: Phaser.GameObjects.Image[] = [];
+  private lobbyAdBtn: UIButton | null = null;
+  private lobbyCoinBtn: UIButton | null = null;
+  private gameEnergyText: Phaser.GameObjects.Text | null = null;
+  private dialogEnergyTimer: Phaser.GameObjects.Text | null = null;
+  private dialogPaws: Phaser.GameObjects.Image[] = [];
+  private dialogAdBtn: UIButton | null = null;
+  private dialogCoinBtn: UIButton | null = null;
 
   constructor(
     readonly scene: Phaser.Scene,
@@ -176,6 +192,7 @@ export class MinigamesUI {
         this.render();
       },
     });
+    this.uiTick = this.scene.time.addEvent({ delay: 500, loop: true, callback: () => this.refreshEnergyUi() });
     if (window.__GS_DEBUG__) window.__GS_DEBUG__.games = this;
   }
 
@@ -183,6 +200,9 @@ export class MinigamesUI {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.uiTick?.remove();
+    this.uiTick = null;
+    this.hideEnergyDialog();
     this.active?.flushRun();
     this.active?.destroy();
     this.active = null;
@@ -196,13 +216,199 @@ export class MinigamesUI {
   }
 
   goLobby(): void {
+    this.hideEnergyDialog();
+    this.pendingGame = null;
     this.screen = 'lobby';
     this.render();
   }
 
+  /** Запуск партии: стоит 1 лапку энергии. Нет лапок — окно «Лапки закончились» с вариантами. */
   startGame(id: GameId): void {
+    if (!this.store.mgSpendEnergy()) {
+      this.showEnergyDialog(id);
+      return;
+    }
+    this.hideEnergyDialog();
+    this.pendingGame = null;
     this.screen = id;
     this.render();
+  }
+
+  /* ---------------- энергия мини-игр (v1.19) ---------------- */
+
+  private static fmtTime(ms: number): string {
+    const sec = Math.max(0, Math.ceil(ms / 1000));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }
+
+  private paintPaws(paws: Phaser.GameObjects.Image[], energy: number): void {
+    paws.forEach((img, i) => {
+      if (img.active) img.setAlpha(i < energy ? 1 : 0.22);
+    });
+  }
+
+  /** Обновляет счётчики лапок в лобби, в игре и в окне «Лапки закончились». */
+  private refreshEnergyUi(): void {
+    if (this.disposed) return;
+    const info = this.store.mgEnergyInfo();
+    const full = info.energy >= info.max;
+    const timerStr = info.nextInMs > 0 ? `следующая через ${MinigamesUI.fmtTime(info.nextInMs)}` : 'запас полон';
+    if (this.lobbyEnergyText) this.lobbyEnergyText.setText(`Лапки: ${info.energy} из ${info.max}`);
+    if (this.lobbyEnergyTimer) this.lobbyEnergyTimer.setText(timerStr);
+    this.paintPaws(this.lobbyPaws, info.energy);
+    if (this.lobbyAdBtn) {
+      this.lobbyAdBtn.setLabel(`+1 лапка за рекламу (${info.adLeft})`);
+      this.lobbyAdBtn.setEnabled(!full && info.adLeft > 0 && !this.adBusy);
+    }
+    if (this.lobbyCoinBtn) {
+      this.lobbyCoinBtn.setLabel(`+1 лапка за ${info.coinPrice} монет`);
+      this.lobbyCoinBtn.setEnabled(!full && this.store.data.coins >= info.coinPrice);
+    }
+    if (this.gameEnergyText) this.gameEnergyText.setText(`Лапки: ${info.energy} из ${info.max}`);
+    if (this.energyOverlay) {
+      if (this.dialogEnergyTimer) this.dialogEnergyTimer.setText(info.nextInMs > 0 ? `Следующая лапка через ${MinigamesUI.fmtTime(info.nextInMs)}` : 'Запас лапок полон');
+      this.paintPaws(this.dialogPaws, info.energy);
+      if (this.dialogAdBtn) {
+        this.dialogAdBtn.setLabel(info.adLeft > 0 ? `Смотреть рекламу: +1 лапка (${info.adLeft})` : 'Реклама на сегодня исчерпана');
+        this.dialogAdBtn.setEnabled(info.adLeft > 0 && !this.adBusy && !full);
+      }
+      if (this.dialogCoinBtn) {
+        this.dialogCoinBtn.setLabel(`Купить за ${info.coinPrice} монет`);
+        this.dialogCoinBtn.setEnabled(!full && this.store.data.coins >= info.coinPrice);
+      }
+      // лапка восстановилась сама, пока окно открыто, — запускаем партию, которую хотел игрок
+      if (this.pendingGame && info.energy > 0 && !this.adBusy) {
+        const g = this.pendingGame;
+        this.startGame(g);
+      }
+    }
+  }
+
+  private hideEnergyDialog(): void {
+    if (this.energyOverlay) {
+      this.energyOverlay.destroy();
+      this.energyOverlay = null;
+    }
+    this.dialogEnergyTimer = null;
+    this.dialogPaws = [];
+    this.dialogAdBtn = null;
+    this.dialogCoinBtn = null;
+    this.adBusy = false;
+  }
+
+  /** Окно «Лапки закончились»: подождать восстановления, получить лапку за рекламу или купить за монеты. */
+  private showEnergyDialog(id: GameId): void {
+    if (!this.content || this.disposed) return;
+    this.pendingGame = id;
+    if (this.energyOverlay) {
+      this.refreshEnergyUi();
+      return;
+    }
+    const sc = this.scene;
+    const ov = sc.add.container(0, 0);
+    this.content.add(ov);
+    this.energyOverlay = ov;
+    const shade = sc.add.rectangle(0, 0, MW, MH, 0x3a2636, 0.35).setInteractive();
+    shade.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => ev.stopPropagation());
+    ov.add(shade);
+    const pw = 500;
+    const ph = 392;
+    const g = sc.add.graphics();
+    drawPanel(g, -pw / 2, -ph / 2, pw, ph, { radius: 28, fill: 0xfffdf9, border: 0xf0c060, shadow: true, shadowAlpha: 0.24, highlight: false });
+    ov.add(g);
+    const cap = sc.add.graphics();
+    cap.fillStyle(0xfff3d0, 0.9);
+    cap.fillRoundedRect(-pw / 2 + 10, -ph / 2 + 10, pw - 20, 64, 22);
+    ov.add(cap);
+    ov.add(addText(sc, 0, -ph / 2 + 42, 'Лапки закончились', 29, '#D95F86').setOrigin(0.5));
+    ov.add(
+      addText(sc, 0, -ph / 2 + 100, 'Каждая партия в мини-играх стоит 1 лапку.\nЛапки восстанавливаются сами — по одной каждые 8 минут.', 15.5, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        align: 'center',
+        lineSpacing: 3,
+      }).setOrigin(0.5),
+    );
+    this.dialogEnergyTimer = addText(sc, 0, -ph / 2 + 150, '', 18, GOLD_TEXT).setOrigin(0.5);
+    ov.add(this.dialogEnergyTimer);
+    this.dialogPaws = [];
+    for (let i = 0; i < MG_ENERGY_MAX; i++) {
+      const paw = sc.add.image(-((MG_ENERGY_MAX - 1) * 36) / 2 + i * 36, -ph / 2 + 190, 'icon_paw').setDisplaySize(30, 30);
+      ov.add(paw);
+      this.dialogPaws.push(paw);
+    }
+    this.dialogAdBtn = new UIButton(sc, {
+      x: 0,
+      y: -ph / 2 + 246,
+      w: pw - 72,
+      h: 50,
+      icon: 'icon_ad',
+      label: 'Смотреть рекламу: +1 лапка',
+      color: 'gold',
+      fontSize: 18,
+      radius: 25,
+      onClick: () => {
+        void this.onEnergyAd();
+      },
+    });
+    ov.add(this.dialogAdBtn);
+    this.dialogCoinBtn = new UIButton(sc, {
+      x: 0,
+      y: -ph / 2 + 306,
+      w: pw - 72,
+      h: 50,
+      icon: 'icon_coin',
+      label: 'Купить лапку',
+      color: 'cream',
+      fontSize: 18,
+      radius: 25,
+      onClick: () => this.onEnergyCoins(),
+    });
+    ov.add(this.dialogCoinBtn);
+    ov.add(
+      new UIButton(sc, {
+        x: 0,
+        y: -ph / 2 + 358,
+        w: 200,
+        h: 42,
+        label: 'Назад',
+        color: 'cream',
+        fontSize: 17,
+        radius: 21,
+        onClick: () => {
+          audio.play('click');
+          this.pendingGame = null;
+          this.hideEnergyDialog();
+        },
+      }),
+    );
+    this.refreshEnergyUi();
+  }
+
+  /** «+1 лапка за рекламу» (и в лобби, и в окне «Лапки закончились»). */
+  private async onEnergyAd(): Promise<void> {
+    if (this.adBusy) return;
+    const info = this.store.mgEnergyInfo();
+    if (info.adLeft <= 0 || info.energy >= info.max) return;
+    this.adBusy = true;
+    this.refreshEnergyUi();
+    const ok = await this.watchAd(AD_PLACEMENTS.minigameEnergy);
+    this.adBusy = false;
+    if (this.disposed) return;
+    if (ok && this.store.mgAddEnergyForAd()) this.opts.onCoins?.();
+    this.refreshEnergyUi();
+  }
+
+  /** «+1 лапка за монеты» (и в лобби, и в окне «Лапки закончились»). */
+  private onEnergyCoins(): void {
+    const info = this.store.mgEnergyInfo();
+    if (info.energy >= info.max) return;
+    if (!this.store.mgBuyEnergy()) {
+      showToast(this.scene, 'Не хватает монет на лапку', { icon: 'icon_coin', y: 96, duration: 1800 });
+      return;
+    }
+    audio.play('coin');
+    this.opts.onCoins?.();
+    this.refreshEnergyUi();
   }
 
   /** Итог партии: рекорд и монеты (до 5 результативных партий в день). */
@@ -256,9 +462,17 @@ export class MinigamesUI {
   private render(): void {
     if (!this.content || this.disposed) return;
     this.flushActive();
+    this.hideEnergyDialog();
     this.content.removeAll(true);
+    this.lobbyEnergyText = null;
+    this.lobbyEnergyTimer = null;
+    this.lobbyPaws = [];
+    this.lobbyAdBtn = null;
+    this.lobbyCoinBtn = null;
+    this.gameEnergyText = null;
     if (this.screen === 'lobby') this.buildLobby(this.content);
     else this.buildGame(this.content, this.screen);
+    this.refreshEnergyUi();
   }
 
   private buildLobby(c: Phaser.GameObjects.Container): void {
@@ -269,7 +483,7 @@ export class MinigamesUI {
     const mg = this.store.data.minigames;
     const left = this.store.mgRewardsLeft();
     c.add(
-      addText(this.scene, 0, -224, `Оплачиваемых партий сегодня: ${left} из ${MG_DAILY_LIMIT} · сыграно партий: ${mg.totalWins}`, 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
+      addText(this.scene, 0, -224, `Оплачиваемых партий сегодня: ${left} из ${MG_DAILY_LIMIT} · сыграно партий: ${mg.totalWins} · партия — 1 лапка`, 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
         fontStyle: 'normal',
       }).setOrigin(0.5),
     );
@@ -332,11 +546,48 @@ export class MinigamesUI {
       );
     });
 
-    // мордочки зверят внизу — настроение игрового уголка
-    const facesY = 286;
-    for (let i = 0; i < 7; i++) {
-      c.add(sc.add.image(-210 + i * 70, facesY, mgFaceKey(i)).setDisplaySize(52, 52).setAngle(((i % 3) - 1) * 5));
+    // v1.19: энергия мини-игр — «лапки»: запас, таймер восстановления и способы получить ещё
+    const strip = sc.add.graphics();
+    drawPanel(strip, -300, 236, 600, 46, { radius: 23, fill: 0xfffaf4, border: 0xf0dccd, shadow: false, highlight: false, strokeWidth: 2.5 });
+    c.add(strip);
+    this.lobbyEnergyText = addText(sc, -278, 259, '', 17, COLORS.brown).setOrigin(0, 0.5);
+    c.add(this.lobbyEnergyText);
+    this.lobbyPaws = [];
+    for (let i = 0; i < MG_ENERGY_MAX; i++) {
+      const paw = sc.add.image(-96 + i * 32, 259, 'icon_paw').setDisplaySize(28, 28);
+      c.add(paw);
+      this.lobbyPaws.push(paw);
     }
+    this.lobbyEnergyTimer = addText(sc, 282, 259, '', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5);
+    c.add(this.lobbyEnergyTimer);
+    this.lobbyAdBtn = new UIButton(sc, {
+      x: -136,
+      y: 316,
+      w: 268,
+      h: 42,
+      icon: 'icon_ad',
+      label: '+1 лапка за рекламу',
+      color: 'gold',
+      fontSize: 16,
+      radius: 21,
+      onClick: () => {
+        void this.onEnergyAd();
+      },
+    });
+    c.add(this.lobbyAdBtn);
+    this.lobbyCoinBtn = new UIButton(sc, {
+      x: 150,
+      y: 316,
+      w: 256,
+      h: 42,
+      icon: 'icon_coin',
+      label: '+1 лапка за монеты',
+      color: 'cream',
+      fontSize: 16,
+      radius: 21,
+      onClick: () => this.onEnergyCoins(),
+    });
+    c.add(this.lobbyCoinBtn);
   }
 
   private buildGame(c: Phaser.GameObjects.Container, id: GameId): void {
@@ -361,6 +612,9 @@ export class MinigamesUI {
         },
       }),
     );
+    // остаток лапок под кнопкой «К играм» (обновляется тиком)
+    this.gameEnergyText = addText(sc, -MW / 2 + 94, -MH / 2 + 82, '', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
+    c.add(this.gameEnergyText);
     if (id === 'match3') this.active = new Match3Game(this, c);
     else if (id === 'tetris') this.active = new BlockGame(this, c);
     else {

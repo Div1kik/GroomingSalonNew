@@ -224,8 +224,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.18.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.18.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.19.0, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.19.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -781,6 +781,17 @@ async function main() {
     gText.includes('Три в ряд') && gText.includes('Блоки') && gText.includes('ДЕВЯТЬ КВАДРАТОВ') && gText.includes('Пазл') && gText.includes('+12 монет за партию') && gText.includes('+10 монет за партию') && gText.includes('Оплачиваемых партий сегодня: 5 из 5'),
     gText.slice(0, 160),
   );
+  check(
+    'Энергия мини-игр (v1.19): в лобби запас «Лапки: 5 из 5», «запас полон», партия стоит 1 лапку, есть кнопки «+1 лапка за рекламу (4)» и «+1 лапка за 30 монет»',
+    gText.includes('Лапки: 5 из 5') && gText.includes('запас полон') && gText.includes('партия — 1 лапка') && gText.includes('+1 лапка за рекламу (4)') && gText.includes('+1 лапка за 30 монет'),
+    gText.slice(-260),
+  );
+  const energyStart = await page.evaluate(() => ({ info: window.__GS_DEBUG__.store.mgEnergyInfo(), energy: window.__GS_DEBUG__.store.data.minigames.energy }));
+  check(
+    'Энергия мини-игр: старт с полным запасом (5), рекламных лапок сегодня 4, цена лапки 30 монет',
+    energyStart.info.energy === 5 && energyStart.info.max === 5 && energyStart.info.nextInMs === 0 && energyStart.info.adLeft === 4 && energyStart.info.adLimit === 4 && energyStart.info.coinPrice === 30 && energyStart.energy === 5,
+    JSON.stringify(energyStart),
+  );
   await sleep(350);
   await shot('13a-games-lobby.png');
   const idleG0 = (await snap())?.idleLeft ?? 0;
@@ -810,6 +821,19 @@ async function main() {
     }, prefix);
   await page.evaluate(() => window.__GS_DEBUG__.games.startGame('match3'));
   await sleep(700);
+  // v1.19: каждая партия стоит 1 лапку энергии — проверяем списание при запуске
+  const m3Energy = await page.evaluate(() => ({
+    energy: window.__GS_DEBUG__.store.data.minigames.energy,
+    nextInMs: window.__GS_DEBUG__.store.mgEnergyInfo().nextInMs,
+    screen: window.__GS_DEBUG__.games.screen,
+  }));
+  check(
+    'Энергия мини-игр: запуск партии списывает 1 лапку и запускает таймер восстановления',
+    m3Energy.energy === 4 && m3Energy.screen === 'match3' && m3Energy.nextInMs > 0 && m3Energy.nextInMs <= 480000,
+    JSON.stringify(m3Energy),
+  );
+  gText = await gameText();
+  check('В экране игры виден остаток лапок («Лапки: 4 из 5»)', gText.includes('Лапки: 4 из 5'), gText.slice(-160));
   const m3a = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
   check(
     '«Три в ряд»: поле 8×8 без готовых троек, раунд 1 с целью 250 и запасом 18 ходов, подсказка есть',
@@ -1304,6 +1328,126 @@ async function main() {
   gText = await gameText();
   check('После партий лобби показывает рекорды по очкам и оставшиеся награды (1 из 5)', gText.includes('Оплачиваемых партий сегодня: 1 из 5') && gText.includes('Рекорд:') && !gText.includes('Рекорд: пока нет'), gText.slice(0, 160));
   await shot('13i-games-lobby-after.png');
+
+  // --- v1.19: энергия мини-игр («лапки») — запас, восстановление, реклама, монеты и окно «Лапки закончились»
+  const energyLobby = await page.evaluate(() => ({ info: window.__GS_DEBUG__.store.mgEnergyInfo(), energy: window.__GS_DEBUG__.store.data.minigames.energy }));
+  check(
+    'Энергия мини-игр: три сыгранные партии списали 3 лапки (осталось 2 из 5), в лобби виден остаток',
+    energyLobby.energy === 2 && energyLobby.info.energy === 2 && gText.includes('Лапки: 2 из 5') && gText.includes('следующая через'),
+    JSON.stringify({ energy: energyLobby.energy, info: energyLobby.info }),
+  );
+  // восстановление: одна лапка приходит по истечении 8 минут (проверяем сдвигом таймера в прошлое)
+  const energyRegen = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const mg = st.data.minigames;
+    mg.energy = 0;
+    mg.nextEnergyAt = Date.now() - 1;
+    const info = st.mgEnergyInfo();
+    return { energy: info.energy, nextInMs: info.nextInMs };
+  });
+  await sleep(700);
+  gText = await gameText();
+  check(
+    'Энергия мини-игр: лапка восстанавливается сама по таймеру (8 минут) и счётчик в лобби обновляется',
+    energyRegen.energy === 1 && energyRegen.nextInMs > 0 && energyRegen.nextInMs <= 480000 && gText.includes('Лапки: 1 из 5'),
+    JSON.stringify({ ...energyRegen, text: gText.slice(-120) }),
+  );
+  // покупка лапки за монеты (30 монет) кнопкой в лобби
+  const coinsBeforeBuy = await page.evaluate(() => window.__GS_DEBUG__.store.data.coins);
+  const coinBtnPos = await findTextPos('+1 лапка за 30');
+  if (coinBtnPos) await clickW(coinBtnPos.x, coinBtnPos.y);
+  await sleep(400);
+  const energyBought = await page.evaluate(() => ({
+    energy: window.__GS_DEBUG__.store.data.minigames.energy,
+    coinUsed: window.__GS_DEBUG__.store.data.minigames.energyCoinUsed,
+    coins: window.__GS_DEBUG__.store.data.coins,
+  }));
+  check(
+    'Энергия мини-игр: «+1 лапка за 30 монет» списывает 30 монет и добавляет лапку (2 из 5)',
+    !!coinBtnPos && energyBought.energy === 2 && energyBought.coinUsed === 1 && energyBought.coins === coinsBeforeBuy - 30,
+    JSON.stringify({ energyBought, coinsBeforeBuy }),
+  );
+  // +1 лапка за рекламу (Rewarded) кнопкой в лобби
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    window.__realShowRewarded = h.showRewarded;
+    h.showRewarded = () => Promise.resolve(true);
+  });
+  const adViewsE0 = await page.evaluate(() => window.__GS_DEBUG__.store.data.stats.adViews);
+  const adBtnPos = await findTextPos('+1 лапка за рекламу');
+  if (adBtnPos) await clickW(adBtnPos.x, adBtnPos.y);
+  await sleep(600);
+  const energyAd = await page.evaluate(() => ({
+    energy: window.__GS_DEBUG__.store.data.minigames.energy,
+    adUsed: window.__GS_DEBUG__.store.data.minigames.energyAdUsed,
+    adViews: window.__GS_DEBUG__.store.data.stats.adViews,
+  }));
+  gText = await gameText();
+  check(
+    'Энергия мини-игр: «+1 лапка за рекламу» показывает ролик, засчитывает просмотр и добавляет лапку (3 из 5, осталось 3 рекламы)',
+    !!adBtnPos && energyAd.energy === 3 && energyAd.adUsed === 1 && energyAd.adViews === adViewsE0 + 1 && gText.includes('+1 лапка за рекламу (3)'),
+    JSON.stringify({ energyAd, adViewsE0 }),
+  );
+  // нет лапок: клик «Играть» открывает окно «Лапки закончились»; «Смотреть рекламу» возвращает в игру
+  await page.evaluate(() => {
+    const mg = window.__GS_DEBUG__.store.data.minigames;
+    mg.energy = 0;
+    mg.nextEnergyAt = Date.now() + 300000;
+  });
+  await sleep(700);
+  const playBtnPos = await findTextPos('Играть');
+  if (playBtnPos) await clickW(playBtnPos.x, playBtnPos.y);
+  await sleep(500);
+  gText = await gameText();
+  check(
+    'Энергия мини-игр: без лапок партия не начинается — окно «Лапки закончились» с таймером, рекламой и покупкой за монеты',
+    gText.includes('Лапки закончились') && gText.includes('Следующая лапка через') && gText.includes('Смотреть рекламу: +1 лапка (3)') && gText.includes('Купить за 30 монет') && gText.includes('Лапки: 0 из 5'),
+    gText.slice(-220),
+  );
+  await sleep(200);
+  await shot('13j-games-no-energy.png');
+  const adViewsE1 = await page.evaluate(() => window.__GS_DEBUG__.store.data.stats.adViews);
+  const dialogAdPos = await findTextPos('Смотреть рекламу');
+  if (dialogAdPos) await clickW(dialogAdPos.x, dialogAdPos.y);
+  await page.waitForFunction(() => window.__GS_DEBUG__.games.screen === 'match3' && !!window.__GS_DEBUG__.games.active, null, { timeout: 6000 }).catch(() => undefined);
+  await sleep(500);
+  const energyDialogRes = await page.evaluate(() => ({
+    screen: window.__GS_DEBUG__.games.screen,
+    game: window.__GS_DEBUG__.games.active?.id ?? null,
+    energy: window.__GS_DEBUG__.store.data.minigames.energy,
+    adUsed: window.__GS_DEBUG__.store.data.minigames.energyAdUsed,
+    adViews: window.__GS_DEBUG__.store.data.stats.adViews,
+  }));
+  check(
+    'Энергия мини-игр: в окне «Лапки закончились» реклама даёт лапку и сразу запускает выбранную партию',
+    !!dialogAdPos && energyDialogRes.screen === 'match3' && energyDialogRes.game === 'match3' && energyDialogRes.energy === 0 && energyDialogRes.adUsed === 2 && energyDialogRes.adViews === adViewsE1 + 1,
+    JSON.stringify(energyDialogRes),
+  );
+  await shot('13j2-games-energy-started.png');
+  // дневной лимит рекламных лапок: 4 в день
+  await page.evaluate(() => {
+    window.__GS_DEBUG__.games.goLobby();
+    const mg = window.__GS_DEBUG__.store.data.minigames;
+    mg.energy = 2;
+    mg.nextEnergyAt = 0;
+    mg.energyAdUsed = 4;
+  });
+  await sleep(700);
+  gText = await gameText();
+  const energyLimit = await page.evaluate(() => window.__GS_DEBUG__.store.mgEnergyInfo());
+  check(
+    'Энергия мини-игр: лимит рекламных лапок — 4 в день (кнопка «+1 лапка за рекламу (0)» неактивна)',
+    energyLimit.adLeft === 0 && gText.includes('+1 лапка за рекламу (0)') && gText.includes('Лапки: 2 из 5'),
+    JSON.stringify({ adLeft: energyLimit.adLeft, text: gText.slice(-120) }),
+  );
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    if (window.__realShowRewarded) h.showRewarded = window.__realShowRewarded;
+    // к концу блока — полный запас лапок, чтобы не влиять на оставшиеся проверки
+    const mg = window.__GS_DEBUG__.store.data.minigames;
+    mg.energy = 5;
+    mg.nextEnergyAt = 0;
+  });
   await setGameTimeScale(1);
   await page.keyboard.press('Escape');
   await sleep(600);
@@ -2752,8 +2896,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.18.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.18.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.19.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.19.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

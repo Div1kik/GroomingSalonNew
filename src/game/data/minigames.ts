@@ -1,5 +1,5 @@
 /**
- * Мини-игры «Игрового уголка» (v1.13 → v1.18): «Три в ряд», «Блоки» (поле 9×9 из девяти
+ * Мини-игры «Игрового уголка» (v1.13 → v1.19): «Три в ряд», «Блоки» (поле 9×9 из девяти
  * квадратов 3×3, фигурки перетаскивают на поле) и «Пазл» (бесконечная череда портретов).
  * Чистая игровая логика без Phaser: доска три-в-ряд, поле и фигурки «Блоков» с генератором
  * наборов, перемешивание пазла, награды и рекорды (сохраняются в сейве).
@@ -68,6 +68,22 @@ export const GAME_INFO: Record<GameId, GameInfo> = {
   },
 };
 
+/* =========================================================================
+ *  Энергия мини-игр (v1.19): «лапки». Одна партия стоит 1 лапку, запас
+ *  восстанавливается со временем; лапку можно получить за рекламу или купить за монеты.
+ * ========================================================================= */
+
+/** Максимальный запас лапок. */
+export const MG_ENERGY_MAX = 5;
+/** Через сколько миллисекунд восстанавливается одна лапка (8 минут, полный запас — 40 минут). */
+export const MG_ENERGY_REGEN_MS = 8 * 60 * 1000;
+/** Сколько лапок стоит одна партия. */
+export const MG_ENERGY_COST = 1;
+/** Сколько лапок в день можно получить за рекламу. */
+export const MG_ENERGY_AD_LIMIT = 4;
+/** Цена одной лапки в монетах. */
+export const MG_ENERGY_COIN_PRICE = 30;
+
 /** Сохранение мини-игр (внутри SaveData). */
 export interface MinigamesSave {
   /** День, к которому относится счётчик paidWins. */
@@ -80,10 +96,32 @@ export interface MinigamesSave {
   bestMatch3: number;
   bestTetris: number;
   bestPuzzle: number;
+  /** Запас «лапок» — энергия мини-игр (v1.19), 0..MG_ENERGY_MAX. */
+  energy: number;
+  /** Время (ms) следующего восстановления лапки; 0 — запас полон или таймер ещё не запущен. */
+  nextEnergyAt: number;
+  /** День, к которому относятся счётчики лапок за рекламу и монеты. */
+  energyDay: number;
+  /** Сколько лапок сегодня получено за рекламу. */
+  energyAdUsed: number;
+  /** Сколько лапок сегодня куплено за монеты. */
+  energyCoinUsed: number;
 }
 
 export function defaultMinigames(): MinigamesSave {
-  return { day: 0, paidWins: 0, totalWins: 0, bestMatch3: 0, bestTetris: 0, bestPuzzle: 0 };
+  return {
+    day: 0,
+    paidWins: 0,
+    totalWins: 0,
+    bestMatch3: 0,
+    bestTetris: 0,
+    bestPuzzle: 0,
+    energy: MG_ENERGY_MAX,
+    nextEnergyAt: 0,
+    energyDay: 0,
+    energyAdUsed: 0,
+    energyCoinUsed: 0,
+  };
 }
 
 function toInt(v: unknown, fallback = 0): number {
@@ -97,6 +135,9 @@ export function sanitizeMinigames(raw: unknown): MinigamesSave {
   // До v1.16 рекорд «Пазла» считался в ходах (9–25). Теперь это очки за партию (≥ 1000 за портрет),
   // поэтому старые маленькие значения сбрасываем — иначе они выглядели бы как «рекорд 9 очков».
   const oldPuzzle = toInt(r.bestPuzzle, 0);
+  // Старые сейвы (до v1.19) без энергии получают полный запас лапок.
+  const energy = r.energy === undefined ? MG_ENERGY_MAX : Math.min(MG_ENERGY_MAX, toInt(r.energy, MG_ENERGY_MAX));
+  const nextEnergyAt = energy >= MG_ENERGY_MAX ? 0 : toInt(r.nextEnergyAt, 0);
   return {
     day: toInt(r.day, 0),
     paidWins: Math.min(MG_DAILY_LIMIT, toInt(r.paidWins, 0)),
@@ -104,7 +145,52 @@ export function sanitizeMinigames(raw: unknown): MinigamesSave {
     bestMatch3: toInt(r.bestMatch3, 0),
     bestTetris: toInt(r.bestTetris, 0),
     bestPuzzle: oldPuzzle >= 100 ? oldPuzzle : 0,
+    energy,
+    nextEnergyAt,
+    energyDay: toInt(r.energyDay, 0),
+    energyAdUsed: Math.min(MG_ENERGY_AD_LIMIT, toInt(r.energyAdUsed, 0)),
+    energyCoinUsed: toInt(r.energyCoinUsed, 0),
   };
+}
+
+/**
+ * Применяет накопленное восстановление лапок (мутирует сохранение). Возвращает, сколько лапок добавилось.
+ * Таймер идёт, пока запас не полон; каждая лапка — MG_ENERGY_REGEN_MS.
+ */
+export function mgRegenEnergy(mg: MinigamesSave, now: number): number {
+  if (mg.energy >= MG_ENERGY_MAX) {
+    mg.nextEnergyAt = 0;
+    return 0;
+  }
+  if (!mg.nextEnergyAt || mg.nextEnergyAt <= 0) {
+    mg.nextEnergyAt = now + MG_ENERGY_REGEN_MS;
+    return 0;
+  }
+  let added = 0;
+  while (mg.energy < MG_ENERGY_MAX && now >= mg.nextEnergyAt) {
+    mg.energy += 1;
+    added += 1;
+    mg.nextEnergyAt += MG_ENERGY_REGEN_MS;
+  }
+  if (mg.energy >= MG_ENERGY_MAX) mg.nextEnergyAt = 0;
+  return added;
+}
+
+/** Списать лапки за партию (мутирует сохранение). false — лапок не хватило. */
+export function mgSpendEnergy(mg: MinigamesSave, now: number, n = MG_ENERGY_COST): boolean {
+  mgRegenEnergy(mg, now);
+  if (mg.energy < n) return false;
+  mg.energy -= n;
+  if (!mg.nextEnergyAt) mg.nextEnergyAt = now + MG_ENERGY_REGEN_MS;
+  return true;
+}
+
+/** Добавить лапки (за рекламу или монеты; мутирует сохранение). */
+export function mgAddEnergy(mg: MinigamesSave, now: number, n = 1): void {
+  mgRegenEnergy(mg, now);
+  mg.energy = Math.min(MG_ENERGY_MAX, mg.energy + n);
+  if (mg.energy >= MG_ENERGY_MAX) mg.nextEnergyAt = 0;
+  else if (!mg.nextEnergyAt) mg.nextEnergyAt = now + MG_ENERGY_REGEN_MS;
 }
 
 /** Детерминированный ГПСЧ (для воспроизводимых партий в тестах). */

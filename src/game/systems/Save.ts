@@ -17,7 +17,7 @@ import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineI
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import { VK_KIT } from '../data/economy';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
-import { GAME_INFO, MG_DAILY_LIMIT, MG_PAY_MIN, defaultMinigames, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
+import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -1013,6 +1013,64 @@ export class GameStore {
     }
     this.requestSave();
     return { coins, paid: coins > 0, best };
+  }
+
+  /* ------------------------- Энергия мини-игр (v1.19) ------------------------- */
+
+  /** Применяет восстановление лапок и сбрасывает дневные счётчики лапок. */
+  private mgEnergyTick(): MinigamesSave {
+    this.ensureMinigamesDay();
+    const mg = this.data.minigames;
+    if (mg.energyDay !== this.data.day) {
+      mg.energyDay = this.data.day;
+      mg.energyAdUsed = 0;
+      mg.energyCoinUsed = 0;
+    }
+    if (mgRegenEnergy(mg, Date.now()) > 0) this.requestSave();
+    return mg;
+  }
+
+  /** Состояние энергии мини-игр: запас, время до следующей лапки, лимит рекламы и цена. */
+  mgEnergyInfo(): { energy: number; max: number; nextInMs: number; adLeft: number; adLimit: number; coinPrice: number } {
+    const mg = this.mgEnergyTick();
+    const nextInMs = mg.energy >= MG_ENERGY_MAX ? 0 : Math.max(0, (mg.nextEnergyAt || Date.now() + MG_ENERGY_REGEN_MS) - Date.now());
+    return {
+      energy: Math.min(MG_ENERGY_MAX, mg.energy),
+      max: MG_ENERGY_MAX,
+      nextInMs,
+      adLeft: Math.max(0, MG_ENERGY_AD_LIMIT - mg.energyAdUsed),
+      adLimit: MG_ENERGY_AD_LIMIT,
+      coinPrice: MG_ENERGY_COIN_PRICE,
+    };
+  }
+
+  /** Списать лапку за новую партию. false — лапок нет. */
+  mgSpendEnergy(n = 1): boolean {
+    const mg = this.mgEnergyTick();
+    const ok = mgSpendEnergy(mg, Date.now(), n);
+    if (ok) this.requestSave();
+    return ok;
+  }
+
+  /** +1 лапка за просмотренную рекламу (не больше MG_ENERGY_AD_LIMIT в день). false — лимит исчерпан. */
+  mgAddEnergyForAd(): boolean {
+    const mg = this.mgEnergyTick();
+    if (mg.energyAdUsed >= MG_ENERGY_AD_LIMIT) return false;
+    mg.energyAdUsed += 1;
+    mgAddEnergy(mg, Date.now(), 1);
+    this.requestSave();
+    return true;
+  }
+
+  /** +1 лапка за монеты (MG_ENERGY_COIN_PRICE). false — не хватило монет или запас полон. */
+  mgBuyEnergy(): boolean {
+    const mg = this.mgEnergyTick();
+    if (mg.energy >= MG_ENERGY_MAX) return false;
+    if (!this.spendCoins(MG_ENERGY_COIN_PRICE)) return false;
+    mg.energyCoinUsed += 1;
+    mgAddEnergy(mg, Date.now(), 1);
+    this.requestSave();
+    return true;
   }
 
   /* ------------------------- Дни ------------------------- */
