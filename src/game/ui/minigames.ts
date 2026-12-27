@@ -1,5 +1,5 @@
 /**
- * «Игровой уголок» (v1.13 → v1.17): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
+ * «Игровой уголок» (v1.13 → v1.18): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
  * Доступно в свободную минутку между гостями. В v1.16 игры стали бесконечными
  * «таймкиллерами»: рекорд — лучшие очки за партию, награды — до 5 результативных партий
  * в день. В v1.17: «Блоки» — большое поле 9×9 (576 px) и плавное перетаскивание фигурок,
@@ -1141,20 +1141,24 @@ export class Match3Game extends BaseGame {
  *  «Блоки» (v1.16 → v1.17): поле 9×9 из девяти квадратов 3×3, фигурки перетаскивают
  *  с подноса. Полный ряд, столбец или квадрат 3×3 исчезает. Игра бесконечная:
  *  она заканчивается, когда ни одна из трёх фигурок не помещается на поле.
- *  v1.17: поле крупное (576 px, почти вся высота окна), поднос — просто три фигурки
- *  на стандартном фоне под кнопками, а не отдельная панель с «карманами». При переносе
- *  фигурка плавно следует за пальцем/курсором, а поле подсвечивает место установки.
+ *  v1.17: поле крупное (почти вся высота окна), поднос — просто фигурки на стандартном
+ *  фоне, а не отдельная панель с «карманами»; при переносе фигурка плавно следует за
+ *  пальцем/курсором, а поле подсвечивает место установки.
+ *  v1.18: поле 558 px, а три фигурки стоят столбцом сразу справа от поля — тянуться далеко
+ *  не нужно; зона нажатия — вся фигурка целиком (Phaser сам центрирует её по контейнеру).
  * ========================================================================= */
 
-const BP_CELL = 64;
-const BP_BOARD = BP_N * BP_CELL; // 576
-const BP_BX = -318;
-const BP_BY = 44;
-const BP_TRAY_CELL = 34;
-const BP_TRAY_Y = 244;
-const BP_TRAY_GAP = 190;
-const BP_PX = 2;
-const BP_PW = 604;
+const BP_CELL = 62;
+const BP_BOARD = BP_N * BP_CELL; // 558
+const BP_BX = -333;
+const BP_BY = 35;
+/** Столбец подноса справа от поля: центр по X и шаг по Y между тремя слотами. */
+const BP_TRAY_X = 52;
+const BP_TRAY_Y0 = 35;
+const BP_TRAY_GAP = 146;
+const BP_TRAY_CELL = 28;
+const BP_PX = 146;
+const BP_PW = 464;
 
 export class BlockGame extends BaseGame {
   readonly id: GameId = 'tetris';
@@ -1223,9 +1227,13 @@ export class BlockGame extends BaseGame {
     };
   }
 
-  /** Центр слота подноса — в правой колонке под кнопками (а не под полем). */
-  private slotX(slot: number): number {
-    return BP_PX + BP_PW / 2 + (slot - 1) * BP_TRAY_GAP;
+  /** Столбец подноса сразу справа от поля: фигурки стоят друг под другом. */
+  private slotX(_slot: number): number {
+    return BP_TRAY_X;
+  }
+
+  private slotY(slot: number): number {
+    return BP_TRAY_Y0 + (slot - 1) * BP_TRAY_GAP;
   }
 
   /** Точка указателя в локальных координатах корня игры (работает при любой камере/масштабе). */
@@ -1299,50 +1307,51 @@ export class BlockGame extends BaseGame {
     this.root.add(this.textLines);
 
     this.root.add(
-      addText(sc, x0 + 6, -20, GAME_INFO.tetris.rules, 15, COLORS.brownSoft, {
+      addText(sc, x0 + 6, -22, GAME_INFO.tetris.rules, 14.5, COLORS.brownSoft, {
         fontStyle: 'normal',
-        wordWrap: { width: w - 14 },
+        wordWrap: { width: w - 12 },
         lineSpacing: 3,
       }).setOrigin(0, 0),
     );
 
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 152,
-        y: 66,
-        w: 280,
-        h: 52,
+        x: x0 + 108,
+        y: 98,
+        w: 204,
+        h: 48,
         icon: 'icon_sparkle',
         label: 'Подсказка',
         color: 'gold',
-        fontSize: 19,
-        radius: 26,
+        fontSize: 18,
+        radius: 24,
         onClick: () => this.hint(),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 452,
-        y: 66,
-        w: 280,
-        h: 52,
+        x: x0 + 352,
+        y: 98,
+        w: 204,
+        h: 48,
         icon: 'icon_replay',
         label: 'Заново',
         color: 'cream',
-        fontSize: 19,
-        radius: 26,
+        fontSize: 18,
+        radius: 24,
         onClick: () => this.ui.startGame('tetris'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 100, '', 14, GOLD_TEXT, {
+    this.textReward = addText(sc, x0 + w / 2, 132, '', 13.5, GOLD_TEXT, {
       fontStyle: 'normal',
       align: 'center',
       wordWrap: { width: w - 16 },
       lineSpacing: 2,
     }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
+    // подпись над столбцом фигурок (сам столбец — сразу справа от поля)
     this.root.add(
-      addText(sc, x0 + w / 2, 138, 'Фигурки — перетащите на поле', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+      addText(sc, BP_TRAY_X, -226, 'Фигурки', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
     );
   }
 
@@ -1403,7 +1412,7 @@ export class BlockGame extends BaseGame {
       const piece = this.pieces[s];
       if (!piece) continue;
       const shape = BP_SHAPES[piece.shape];
-      const cont = this.scene.add.container(this.slotX(s), BP_TRAY_Y);
+      const cont = this.scene.add.container(this.slotX(s), this.slotY(s));
       for (const [c, r] of shape.cells) {
         const img = this.scene.add
           .image((c - (shape.w - 1) / 2) * BP_TRAY_CELL, (r - (shape.h - 1) / 2) * BP_TRAY_CELL, mgFaceKey(piece.kind))
@@ -1413,8 +1422,9 @@ export class BlockGame extends BaseGame {
       const w = shape.w * BP_TRAY_CELL;
       const h = shape.h * BP_TRAY_CELL;
       cont.setSize(w, h);
-      // зона нажатия — по центру фигурки (контейнер стоит в её центре)
-      cont.setInteractive(new Phaser.Geom.Rectangle(-w / 2, -h / 2, w, h), Phaser.Geom.Rectangle.Contains);
+      // Phaser сам прибавляет к локальной точке displayOrigin (для контейнера это w/2, h/2),
+      // поэтому прямоугольник (0,0,w,h) закрывает фигурку целиком — от центра в обе стороны
+      cont.setInteractive(new Phaser.Geom.Rectangle(0, 0, w, h), Phaser.Geom.Rectangle.Contains);
       if (cont.input) cont.input.cursor = 'grab';
       cont.on('pointerdown', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
         ev.stopPropagation();
@@ -1434,7 +1444,7 @@ export class BlockGame extends BaseGame {
     const th = shape.h * BP_TRAY_CELL;
     // доля, за которую «схватили» фигурку (0..1 по каждой оси)
     const fracX = Phaser.Math.Clamp((pt.x - (this.slotX(slot) - tw / 2)) / tw, 0, 0.999);
-    const fracY = Phaser.Math.Clamp((pt.y - (BP_TRAY_Y - th / 2)) / th, 0, 0.999);
+    const fracY = Phaser.Math.Clamp((pt.y - (this.slotY(slot) - th / 2)) / th, 0, 0.999);
     // при касании поднимаем фигурку над пальцем, чтобы её было видно
     const lift = p.wasTouch ? -46 : 0;
     audio.play('click');
@@ -1547,8 +1557,17 @@ export class BlockGame extends BaseGame {
   }
 
   /** Геометрия для отладки и smoke-теста (координаты внутри контента окна). */
-  debugLayout(): { bx: number; by: number; cell: number; slotX: number[]; trayY: number; trayCell: number } {
-    return { bx: BP_BX, by: BP_BY, cell: BP_CELL, slotX: [0, 1, 2].map((s) => this.slotX(s)), trayY: BP_TRAY_Y, trayCell: BP_TRAY_CELL };
+  debugLayout(): { bx: number; by: number; cell: number; slotX: number[]; slotY: number[]; trayCell: number; px: number; pw: number } {
+    return {
+      bx: BP_BX,
+      by: BP_BY,
+      cell: BP_CELL,
+      slotX: [0, 1, 2].map((s) => this.slotX(s)),
+      slotY: [0, 1, 2].map((s) => this.slotY(s)),
+      trayCell: BP_TRAY_CELL,
+      px: BP_PX,
+      pw: BP_PW,
+    };
   }
 
   /** Поставить фигурку из слота на поле (col,row). Возвращает false, если нельзя. */
@@ -1840,10 +1859,11 @@ function pzCutFor(petId: string): PzCut {
 }
 
 /** Одно ребро кусочка: прямое или с замком-«грибком» (sign: 0 — прямое, +1 — выступ наружу, -1 — выемка внутрь). */
-function pzEdge(path: Path2D, A: [number, number], B: [number, number], N: [number, number], sign: number, L: number): void {
+function pzEdgePoints(A: [number, number], B: [number, number], N: [number, number], sign: number, L: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
   if (sign === 0) {
-    path.lineTo(B[0], B[1]);
-    return;
+    out.push(B);
+    return out;
   }
   const dx = (B[0] - A[0]) / L;
   const dy = (B[1] - A[1]) / L;
@@ -1852,8 +1872,7 @@ function pzEdge(path: Path2D, A: [number, number], B: [number, number], N: [numb
     A[1] + dy * u * L + N[1] * sign * v * L,
   ];
   const to = (u: number, v: number): void => {
-    const q = point(u, v);
-    path.lineTo(q[0], q[1]);
+    out.push(point(u, v));
   };
   // основание и левая «шея» замка
   to(0.40, 0);
@@ -1889,17 +1908,26 @@ function pzEdge(path: Path2D, A: [number, number], B: [number, number], N: [numb
       mt * mt * neckR[0][1] + 2 * mt * t * neckR[1][1] + t * t * neckR[2][1],
     );
   }
-  path.lineTo(B[0], B[1]);
+  out.push(B);
+  return out;
 }
 
-/** Контур кусочка (r,c) в локальных координатах клетки L×L. */
+/** Точки замкнутого контура кусочка (r,c) в локальных координатах клетки L×L. */
+function pzPiecePoints(r: number, c: number, cut: PzCut, L: number): Array<[number, number]> {
+  const pts: Array<[number, number]> = [[0, 0]];
+  pts.push(...pzEdgePoints([0, 0], [L, 0], [0, -1], r === 0 ? 0 : -cut.v[r - 1][c], L));
+  pts.push(...pzEdgePoints([L, 0], [L, L], [1, 0], c === PZ_N - 1 ? 0 : cut.h[r][c], L));
+  pts.push(...pzEdgePoints([L, L], [0, L], [0, 1], r === PZ_N - 1 ? 0 : cut.v[r][c], L));
+  pts.push(...pzEdgePoints([0, L], [0, 0], [-1, 0], c === 0 ? 0 : -cut.h[r][c - 1], L));
+  return pts;
+}
+
+/** Контур кусочка (r,c) как Path2D (для вырезки в атласе). */
 function pzPiecePath(r: number, c: number, cut: PzCut, L: number): Path2D {
+  const pts = pzPiecePoints(r, c, cut, L);
   const path = new Path2D();
-  path.moveTo(0, 0);
-  pzEdge(path, [0, 0], [L, 0], [0, -1], r === 0 ? 0 : -cut.v[r - 1][c], L);
-  pzEdge(path, [L, 0], [L, L], [1, 0], c === PZ_N - 1 ? 0 : cut.h[r][c], L);
-  pzEdge(path, [L, L], [0, L], [0, 1], r === PZ_N - 1 ? 0 : cut.v[r][c], L);
-  pzEdge(path, [0, L], [0, 0], [-1, 0], c === 0 ? 0 : -cut.h[r][c - 1], L);
+  path.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) path.lineTo(pts[i][0], pts[i][1]);
   path.closePath();
   return path;
 }
@@ -1923,7 +1951,8 @@ export class PuzzleGame extends BaseGame {
   private boardLayer!: Phaser.GameObjects.Container;
   private trayLayer!: Phaser.GameObjects.Container;
   private trayImgs: Array<Phaser.GameObjects.Image | null> = new Array(PZ_COUNT).fill(null);
-  private ghostImgs: Array<Phaser.GameObjects.Image | null> = new Array(PZ_COUNT).fill(null);
+  /** Полупрозрачная картина-подсказка на поле (целиком, без квадратной сетки — поле под кусочки-пазлы). */
+  private ghostImg: Phaser.GameObjects.Image | null = null;
   private placedImgs: Array<Phaser.GameObjects.Image | null> = new Array(PZ_COUNT).fill(null);
   private selG!: Phaser.GameObjects.Graphics;
   private hintG!: Phaser.GameObjects.Graphics;
@@ -2190,22 +2219,15 @@ export class PuzzleGame extends BaseGame {
     // старые собранные кусочки лежат в boardLayer — removeAll убирает их вместе с подсказками
     this.boardLayer.removeAll(true);
     this.placedImgs = new Array(PZ_COUNT).fill(null);
-    this.ghostImgs = new Array(PZ_COUNT).fill(null);
-    for (let i = 0; i < PZ_COUNT; i++) {
-      const p = this.boardPos(i);
-      const ghost = this.scene.add.image(p.x, p.y, this.texKey(), `p${i}`).setDisplaySize(PZ_CELL, PZ_CELL).setAlpha(0.16);
-      this.boardLayer.add(ghost);
-      this.ghostImgs[i] = ghost;
-    }
-    const grid = this.scene.add.graphics();
-    for (let i = 0; i < PZ_COUNT; i++) {
-      const p = this.boardPos(i);
-      grid.lineStyle(2, 0xffffff, 0.7);
-      grid.strokeRoundedRect(p.x - PZ_CELL / 2 + 3, p.y - PZ_CELL / 2 + 3, PZ_CELL - 6, PZ_CELL - 6, 14);
-    }
-    grid.lineStyle(3, 0xc9b8f2, 0.7);
-    grid.strokeRoundedRect(PZ_BX - PZ_BOARD / 2 + 2, PZ_BY - PZ_BOARD / 2 + 2, PZ_BOARD - 4, PZ_BOARD - 4, 16);
-    this.boardLayer.add(grid);
+    // поле-подсказка под кусочки-пазлы: вся картина целиком, полупрозрачно и без квадратной сетки —
+    // кусочки с замками ложатся на неё как на настоящую картину-пазл
+    // кадр __BASE — вся картинка целиком (после нарезки на кадры p0…p15 первым кадром текстуры становится p0)
+    this.ghostImg = this.scene.add.image(PZ_BX, PZ_BY, this.texKey(), '__BASE').setDisplaySize(PZ_BOARD, PZ_BOARD).setAlpha(0.15);
+    this.boardLayer.add(this.ghostImg);
+    const frame = this.scene.add.graphics();
+    frame.lineStyle(3, 0xc9b8f2, 0.75);
+    frame.strokeRoundedRect(PZ_BX - PZ_BOARD / 2 + 2, PZ_BY - PZ_BOARD / 2 + 2, PZ_BOARD - 4, PZ_BOARD - 4, 18);
+    this.boardLayer.add(frame);
     this.ready = true;
     this.rebuildTray();
     this.busy = false;
@@ -2366,12 +2388,15 @@ export class PuzzleGame extends BaseGame {
     this.mistakes += 1;
     audio.play('error');
     const to = this.boardPos(i);
-    floatText(this.scene, this.root, to.x, to.y - 34, 'Мимо!', '#D95F86', 22);
-    const ghost = this.ghostImgs[i];
-    if (ghost) {
-      this.scene.tweens.killTweensOf(ghost);
-      this.scene.tweens.add({ targets: ghost, x: to.x + 6, duration: 45, yoyo: true, repeat: 3, ease: 'Sine.easeInOut', onComplete: () => ghost.setX(to.x) });
-    }
+    floatText(this.scene, this.root, to.x, to.y - 44, 'Мимо!', '#D95F86', 22);
+    // клетка-цель мягко вспыхивает розовым, кусочек на подносе качает головой
+    const g = this.hintG;
+    g.clear();
+    g.fillStyle(0xd95f86, 0.14);
+    g.fillRoundedRect(to.x - PZ_CELL / 2 + 5, to.y - PZ_CELL / 2 + 5, PZ_CELL - 10, PZ_CELL - 10, 16);
+    g.lineStyle(4, 0xd95f86, 0.85);
+    g.strokeRoundedRect(to.x - PZ_CELL / 2 + 5, to.y - PZ_CELL / 2 + 5, PZ_CELL - 10, PZ_CELL - 10, 16);
+    this.scene.time.delayedCall(550, () => g.clear());
     const img = this.trayImgs[s];
     if (img) {
       const a0 = img.angle;
@@ -2391,15 +2416,23 @@ export class PuzzleGame extends BaseGame {
     const target = this.tray[this.selected];
     if (target === undefined || target < 0) return;
     audio.play('click');
+    // подсветка — по контуру самого кусочка-пазла (с замками), а не по квадрату клетки
     const p = this.boardPos(target);
-    this.hintG.clear();
-    this.hintG.lineStyle(5, 0xffc24a, 1);
-    this.hintG.strokeRoundedRect(p.x - PZ_CELL / 2 + 3, p.y - PZ_CELL / 2 + 3, PZ_CELL - 6, PZ_CELL - 6, 14);
-    this.scene.time.delayedCall(1300, () => this.hintG?.clear());
-    const ghost = this.ghostImgs[target];
-    if (ghost) {
-      const bs = PZ_CELL / PZ_FRAME;
-      this.scene.tweens.add({ targets: ghost, scaleX: bs * 1.06, scaleY: bs * 1.06, alpha: 0.45, duration: 220, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
+    const pts = pzPiecePoints(Math.floor(target / PZ_N), target % PZ_N, pzCutFor(this.petId), PZ_CELL).map(
+      ([x, y]) => new Phaser.Math.Vector2(p.x - PZ_CELL / 2 + x, p.y - PZ_CELL / 2 + y),
+    );
+    const g = this.hintG;
+    g.clear();
+    g.fillStyle(0xffc24a, 0.34);
+    g.fillPoints(pts, true);
+    g.lineStyle(4, 0xffc24a, 1);
+    g.strokePoints(pts, true, true);
+    this.scene.time.delayedCall(1300, () => g.clear());
+    if (this.ghostImg) {
+      const ghost = this.ghostImg;
+      this.scene.tweens.killTweensOf(ghost);
+      ghost.setAlpha(0.15);
+      this.scene.tweens.add({ targets: ghost, alpha: 0.32, duration: 220, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
     }
   }
 

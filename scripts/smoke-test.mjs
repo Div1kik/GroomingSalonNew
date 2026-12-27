@@ -224,8 +224,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.17.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.17.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.18.0, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.18.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -812,8 +812,8 @@ async function main() {
   await sleep(700);
   const m3a = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
   check(
-    '«Три в ряд»: поле 8×8 без готовых троек, раунд 1 с целью 250 и запасом 20 ходов, подсказка есть',
-    m3a.status === 'playing' && m3a.board.length === 64 && m3a.moves === 0 && m3a.round === 1 && m3a.goal === 250 && m3a.movesLeft === 20 && m3a.roundGained === 0 && Array.isArray(m3a.hint) && m3a.hint.length === 2,
+    '«Три в ряд»: поле 8×8 без готовых троек, раунд 1 с целью 250 и запасом 18 ходов, подсказка есть',
+    m3a.status === 'playing' && m3a.board.length === 64 && m3a.moves === 0 && m3a.round === 1 && m3a.goal === 250 && m3a.movesLeft === 18 && m3a.roundGained === 0 && Array.isArray(m3a.hint) && m3a.hint.length === 2,
     JSON.stringify({ status: m3a.status, cells: m3a.board.length, moves: m3a.moves, round: m3a.round, goal: m3a.goal, movesLeft: m3a.movesLeft, hint: m3a.hint }),
   );
   const tileScreen = (i) => ({ x: 352 + ((i % 8) - 3.5) * 68, y: 402 + (Math.floor(i / 8) - 3.5) * 68 });
@@ -843,8 +843,8 @@ async function main() {
   await sleep(500);
   const m3b2 = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
   check(
-    'Зверята меняются местами по клику и собирают ряд: очки растут, ход засчитан (осталось 19), партия продолжается',
-    m3b?.moves === 1 && m3b2.score > 0 && m3b2.movesLeft === 19 && m3b2.roundGained === m3b2.score && m3b2.status === 'playing',
+    'Зверята меняются местами по клику и собирают ряд: очки растут, ход засчитан (осталось 17), партия продолжается',
+    m3b?.moves === 1 && m3b2.score > 0 && m3b2.movesLeft === 17 && m3b2.roundGained === m3b2.score && m3b2.status === 'playing',
     JSON.stringify({ score: m3b2.score, moves: m3b2.moves, movesLeft: m3b2.movesLeft, status: m3b2.status }),
   );
   await shot('13b-match3.png');
@@ -863,7 +863,7 @@ async function main() {
     a.rng = mk(1);
     a.newGame();
     await new Promise((r) => setTimeout(r, 400));
-    // проходим первый раунд авто-игрой (лучший ход): цель 250 за 20 ходов набирается с запасом
+    // проходим первый раунд авто-игрой (лучший ход): цель 250 за 18 ходов набирается с запасом
     let steps = 0;
     while (a.debugState().status === 'playing' && a.debugState().round < 2 && steps < 40) {
       const mv = a.bestMove();
@@ -887,8 +887,8 @@ async function main() {
   });
   await setGameTimeScale(6);
   check(
-    '«Три в ряд»: цель раунда набрана — начинается раунд 2 с целью 320, полным запасом ходов и бонусом за сэкономленные',
-    m3end.afterRound.status === 'playing' && m3end.afterRound.round === 2 && m3end.afterRound.goal === 320 && m3end.afterRound.movesLeft === 20 && m3end.afterRound.roundGained === 0 && m3end.afterRound.score >= 250,
+    '«Три в ряд»: цель раунда набрана — начинается раунд 2 с целью 380, полным запасом ходов и бонусом за сэкономленные',
+    m3end.afterRound.status === 'playing' && m3end.afterRound.round === 2 && m3end.afterRound.goal === 380 && m3end.afterRound.movesLeft === 18 && m3end.afterRound.roundGained === 0 && m3end.afterRound.score >= 250,
     JSON.stringify({ round: m3end.afterRound.round, goal: m3end.afterRound.goal, movesLeft: m3end.afterRound.movesLeft, score: m3end.afterRound.score, moves: m3end.afterRound.moves }),
   );
   check(
@@ -947,14 +947,26 @@ async function main() {
     return { ...a.debugState(), layout: a.debugLayout(), spots: [a.findSpot(0), a.findSpot(1), a.findSpot(2)] };
   });
   check(
-    '«Блоки»: крупное поле 9×9 (клетка 64 px, поле 576 px) из девяти квадратов 3×3, три фигурки на подносе, первая помещается',
-    b0.status === 'playing' && b0.board.length === 81 && b0.layout.cell === 64 && b0.layout.cell * 9 === 576 && b0.pieces.length === 3 && b0.pieces.every(Boolean) && b0.spots[0] !== null,
+    '«Блоки»: крупное поле 9×9 (клетка 62 px, поле 558 px) из девяти квадратов 3×3, три фигурки на подносе, первая помещается',
+    b0.status === 'playing' && b0.board.length === 81 && b0.layout.cell === 62 && b0.layout.cell * 9 === 558 && b0.pieces.length === 3 && b0.pieces.every(Boolean) && b0.spots[0] !== null,
     JSON.stringify({ layout: b0.layout, pieces: b0.pieces, spots: b0.spots }),
   );
   check(
-    '«Блоки»: поднос — три фигурки на общем фоне справа под кнопками (не под полем и не на панели)',
-    b0.layout.slotX.every((x) => x > b0.layout.bx + (b0.layout.cell * 9) / 2 + 20) && b0.layout.trayY > 200,
-    JSON.stringify({ slots: b0.layout.slotX, boardRight: b0.layout.bx + (b0.layout.cell * 9) / 2, trayY: b0.layout.trayY }),
+    '«Блоки»: поднос — столбец из трёх фигурок сразу справа от поля (на общем фоне, не на панели и не поверх поля)',
+    (() => {
+      const L = b0.layout;
+      const boardRight = L.bx + (L.cell * 9) / 2;
+      const half = (L.trayCell * 5) / 2;
+      return (
+        L.slotX.every((x) => x === L.slotX[0]) &&
+        L.slotX[0] - half > boardRight + 12 &&
+        L.slotX[0] + half < L.px &&
+        L.slotY[0] < L.slotY[1] &&
+        L.slotY[1] < L.slotY[2] &&
+        L.slotY[1] === L.by
+      );
+    })(),
+    JSON.stringify({ slotX: b0.layout.slotX, slotY: b0.layout.slotY, boardRight: b0.layout.bx + (b0.layout.cell * 9) / 2, panelX: b0.layout.px }),
   );
   await shot('13d-blocks.png');
   const bDrag = await page.evaluate(() => {
@@ -963,9 +975,9 @@ async function main() {
     const pc = a.debugState().pieces[0];
     if (!spot || !pc) return null;
     const L = a.debugLayout();
-    // берём фигурку не строго за центр, а левее и выше на 10 px — зона нажатия по всей фигурке
-    const ox = -10;
-    const oy = -10;
+    // берём фигурку не за центр, а правее и ниже на 10 px — зона нажатия по всей фигурке, а не по четверти
+    const ox = 10;
+    const oy = 10;
     const k = L.cell / L.trayCell;
     return {
       spot,
@@ -973,7 +985,7 @@ async function main() {
       h: pc.h,
       size: pc.size,
       slotX: 640 + L.slotX[0] + ox,
-      slotY: 360 + L.trayY + oy,
+      slotY: 360 + L.slotY[0] + oy,
       cellX: 640 + L.bx - (L.cell * 9) / 2 + (spot.col + pc.w / 2) * L.cell + ox * k,
       cellY: 360 + L.by - (L.cell * 9) / 2 + (spot.row + pc.h / 2) * L.cell + oy * k,
       k,
@@ -1012,7 +1024,7 @@ async function main() {
     if (b1) break;
   }
   check(
-    '«Блоки»: фигурка хватается за любую точку и плавно следует за курсором (призрак не прыгает по клеткам)',
+    '«Блоки»: фигурка хватается за любую точку (и правее-ниже центра) и плавно следует за курсором (призрак не прыгает по клеткам)',
     !!bGhost && Math.abs(bGhost.x - bGhost.expectX) < 4 && Math.abs(bGhost.y - bGhost.expectY) < 4,
     JSON.stringify(bGhost),
   );
@@ -1165,12 +1177,19 @@ async function main() {
       boardRight: L.bx + 2 * L.cell + 12,
       cardsX: L.px,
     };
-    return { ready: a.ready, st, tex: a.scene.textures.exists('mgpz_' + st.petId), atlas, jitter };
+    const ghosts = a.boardLayer.list.filter((o) => o.texture && o.texture.key === 'mgpz_' + st.petId).length;
+    const gridLines = a.boardLayer.list.filter((o) => o.type === 'Graphics').length;
+    return { ready: a.ready, st, tex: a.scene.textures.exists('mgpz_' + st.petId), atlas, jitter, ghosts, gridLines };
   });
   check(
     '«Пазл»: портрет 4×4 загружен и нарезан на 16 кусочков-пазлов — у всех 24 внутренних границ замок с одной стороны и выемка с другой',
     pz0.ready && pz0.tex && !!pz0.atlas && pz0.atlas.frames && pz0.atlas.corner === 0 && pz0.atlas.pairs === 24 && pz0.atlas.complement === 24 && pz0.atlas.tabs > 0 && pz0.atlas.tabs < 24,
     JSON.stringify({ atlas: pz0.atlas }),
+  );
+  check(
+    '«Пазл»: поле под кусочки-пазлы — одна полупрозрачная картина целиком, без квадратной сетки клеток',
+    pz0.ghosts === 1 && pz0.gridLines === 1,
+    JSON.stringify({ ghosts: pz0.ghosts, gridGraphics: pz0.gridLines }),
   );
   check(
     '«Пазл»: кусочки на подносе вперемешку и слегка развёрнуты; поднос на фоне и не наползает ни на картину, ни на правую колонку',
@@ -2733,8 +2752,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.17.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.17.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.18.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.18.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');
