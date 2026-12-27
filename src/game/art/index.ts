@@ -18,6 +18,7 @@ import {
   TOOL_COTTON,
   TOOL_NAILS,
   TOOL_SCISSORS,
+  TOOL_COMB,
   TOOL_CARE,
   STAFF,
   STAFF_LIZA,
@@ -86,7 +87,7 @@ const MENU_TEXTURE_KEYS = new Set([
   'icon_ad', 'icon_arrow', 'icon_cabinet', 'icon_check', 'icon_clipper', 'icon_close', 'icon_coin',
   'icon_fullscreen', 'icon_gear', 'icon_gift', 'icon_heart', 'icon_info', 'icon_paw', 'icon_play',
   'icon_sound_off', 'icon_sound_on', 'icon_sparkle', 'icon_staff', 'icon_star', 'icon_trophy', 'icon_warning',
-  'icon_friends', 'icon_share',
+  'icon_friends', 'icon_share', 'icon_games',
 ]);
 
 /**
@@ -134,6 +135,7 @@ export function buildSalonTextureDefs(): SvgDef[] {
     TOOL_COTTON,
     TOOL_NAILS,
     TOOL_SCISSORS,
+    TOOL_COMB,
     TOOL_CARE,
     STAFF,
     STAFF_LIZA,
@@ -203,6 +205,17 @@ export function preloadSalonTextures(scene: Phaser.Scene): Promise<void> {
     })();
   }
   return salonTexturesPromise;
+}
+
+/**
+ * Текстуры мини-игр для «Игрового уголка» из главного меню (v1.21): иконки игр и мордочки зверят.
+ * В салоне они уже приходят с фоновой догрузкой; в меню догружаем недостающие при открытии.
+ */
+export async function ensureMinigameTextures(scene: Phaser.Scene): Promise<void> {
+  const f = iconFactor();
+  for (const d of [...MG_ICONS, ...MG_FACES]) {
+    if (!scene.textures.exists(d.key)) await addSvgTexture(scene, d.key, hires(d, f).svg);
+  }
 }
 
 /** Все ли текстуры салона уже в менеджере текстур. */

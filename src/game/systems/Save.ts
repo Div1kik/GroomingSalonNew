@@ -1,6 +1,6 @@
 import type { QuestState, UpgradeId } from '../types';
 import { emptyUpgrades, levelForXp, UPGRADE_BY_ID, computeBonuses, type Bonuses } from '../data/upgrades';
-import { generateDailyQuests, GOALS, QUEST_BY_ID, type GoalDef, type QuestMetric } from '../data/quests';
+import { generateDailyQuests, generateWeeklyGoals, weekOfDay, GOALS, QUEST_BY_ID, type GoalDef, type QuestMetric } from '../data/quests';
 import { OPEN_MINUTE, buildDaySchedule, type Slot } from '../data/schedule';
 import {
   STYLE_BY_ID,
@@ -91,6 +91,10 @@ export interface SaveData {
   lastSeen: number;
   /** Книга знакомств: id уникальных клиентов, которых уже обслуживали. */
   metClients: string[];
+  /** Альбом пород (v1.21): названия пород гостей, с которыми уже знакомились. */
+  metBreeds: string[];
+  /** Недельные заказы (v1.21): номер игровой недели и три крупные цели. */
+  weekGoals: { week: number; goals: QuestState[] };
   /** Ежедневный подарок: дата последнего получения (YYYY-MM-DD) и серия дней. */
   dailyGift: { lastKey: string; streak: number };
   /** Лимиты рекламных наград (сброс каждый игровой день) и межстраничной рекламы. */
@@ -135,6 +139,8 @@ export interface SaveData {
     earsCleaned: number;
     nailsClipped: number;
     scissorsUsed: number;
+    /** Колтуны (v1.21): сколько раз распутывали колтуны пуходёркой. */
+    matsCombed: number;
     careApplied: number;
     careSteps: number;
     /** Просмотры Rewarded-рекламы. */
@@ -176,6 +182,8 @@ export function createDefaultSave(muted = false): SaveData {
     social: { visitDay: 0, visited: [] },
     lastSeen: 0,
     metClients: [],
+    metBreeds: [],
+    weekGoals: { week: 1, goals: generateWeeklyGoals(1, 1) },
     dailyGift: { lastKey: '', streak: 0 },
     ads: { day: 0, extraCoinsUsed: 0, dayBonusDay: 0, lastInterstitialDay: 0, bundleDay: 0 },
     inventory: { ...STARTER_ITEMS },
@@ -206,6 +214,7 @@ export function createDefaultSave(muted = false): SaveData {
       earsCleaned: 0,
       nailsClipped: 0,
       scissorsUsed: 0,
+      matsCombed: 0,
       careApplied: 0,
       careSteps: 0,
       adViews: 0,
@@ -252,6 +261,8 @@ export function sanitizeSave(raw: unknown): SaveData {
     social: { visitDay: 0, visited: [] },
     lastSeen: Math.max(0, num(r.lastSeen, 0)),
     metClients: Array.isArray(r.metClients) ? r.metClients.filter((x): x is string => typeof x === 'string').slice(-400) : [],
+    metBreeds: Array.isArray(r.metBreeds) ? Array.from(new Set(r.metBreeds.filter((x): x is string => typeof x === 'string' && x.length > 0))).slice(0, 80) : [],
+    weekGoals: { week: 0, goals: [] },
     dailyGift: {
       lastKey: typeof (r.dailyGift as SaveData['dailyGift'] | undefined)?.lastKey === 'string' ? String((r.dailyGift as SaveData['dailyGift']).lastKey) : '',
       streak: Math.max(0, Math.round(num((r.dailyGift as SaveData['dailyGift'] | undefined)?.streak, 0))),
@@ -394,6 +405,35 @@ export function sanitizeSave(raw: unknown): SaveData {
       data.quests = generateDailyQuests(data.day, data.level);
     }
   }
+  // Недельные заказы (v1.21): из сейва, если та же игровая неделя; иначе — свежие на текущую неделю
+  {
+    const wk = weekOfDay(data.day);
+    const rawW = (r.weekGoals as { week?: unknown; goals?: unknown } | undefined) ?? {};
+    const rawGoals = Array.isArray(rawW.goals) ? (rawW.goals as QuestState[]) : [];
+    const savedWeek = Math.max(0, Math.round(num(rawW.week, 0)));
+    if (savedWeek === wk && rawGoals.length > 0) {
+      data.weekGoals = {
+        week: wk,
+        goals: rawGoals
+          .filter((q) => Boolean(q) && typeof q === 'object' && typeof q.templateId === 'string' && QUEST_BY_ID[q.templateId])
+          .slice(0, 3)
+          .map((q) => {
+            const target = Math.max(1, Math.round(num(q.target, 1)));
+            return {
+              templateId: q.templateId,
+              title: typeof q.title === 'string' ? q.title : (QUEST_BY_ID[q.templateId]?.title(target) ?? 'Заказ'),
+              target,
+              progress: Math.min(target, Math.max(0, Math.round(num(q.progress, 0)))),
+              reward: Math.max(0, Math.round(num(q.reward, 0))),
+              claimed: Boolean(q.claimed),
+            };
+          }),
+      };
+    } else {
+      data.weekGoals = { week: wk, goals: generateWeeklyGoals(wk, data.level) };
+    }
+    if (data.weekGoals.goals.length === 0) data.weekGoals = { week: wk, goals: generateWeeklyGoals(wk, data.level) };
+  }
   return data;
 }
 
@@ -521,10 +561,18 @@ export class GameStore {
     }
   }
 
-  /** Продвигает ежедневные задания по метрике (served, starsEarned, petsGiven, ...). */
+  /** Продвигает ежедневные и недельные задания по метрике (served, starsEarned, petsGiven, ...). */
   questProgress(metric: QuestMetric, amount = 1): void {
     let changed = false;
     for (const q of this.data.quests) {
+      const tpl = QUEST_BY_ID[q.templateId];
+      if (!tpl || tpl.metric !== metric || q.claimed || q.progress >= q.target) continue;
+      q.progress = Math.min(q.target, q.progress + amount);
+      changed = true;
+    }
+    // недельные заказы (v1.21) идут по тем же метрикам
+    this.ensureWeekGoals();
+    for (const q of this.data.weekGoals.goals) {
       const tpl = QUEST_BY_ID[q.templateId];
       if (!tpl || tpl.metric !== metric || q.claimed || q.progress >= q.target) continue;
       q.progress = Math.min(q.target, q.progress + amount);
@@ -543,6 +591,33 @@ export class GameStore {
     q.claimed = true;
     this.data.coins += q.reward;
     this.data.dayCoins += q.reward;
+    this.data.stats.totalCoins += q.reward;
+    this.requestSave();
+    return q.reward;
+  }
+
+  /* ------------------------- Недельные заказы (v1.21) ------------------------- */
+
+  /** Актуальные недельные заказы: при смене игровой недели — три новых задания. */
+  ensureWeekGoals(): void {
+    const wk = weekOfDay(this.data.day);
+    if (!this.data.weekGoals || this.data.weekGoals.week !== wk || this.data.weekGoals.goals.length === 0) {
+      this.data.weekGoals = { week: wk, goals: generateWeeklyGoals(wk, this.data.level) };
+      this.requestSave();
+    }
+  }
+
+  weeklyClaimable(): number {
+    this.ensureWeekGoals();
+    return this.data.weekGoals.goals.filter((q) => !q.claimed && q.progress >= q.target).length;
+  }
+
+  claimWeekGoal(index: number): number | null {
+    this.ensureWeekGoals();
+    const q = this.data.weekGoals.goals[index];
+    if (!q || q.claimed || q.progress < q.target) return null;
+    q.claimed = true;
+    this.data.coins += q.reward;
     this.data.stats.totalCoins += q.reward;
     this.requestSave();
     return q.reward;
@@ -695,9 +770,14 @@ export class GameStore {
     return this.data.metClients.includes(id);
   }
 
-  /** Записать нового знакомого; возвращает true, если он действительно новый. */
-  meetClient(id: string): boolean {
-    if (this.data.metClients.includes(id)) return false;
+  /** Записать нового знакомого (и его породу в альбом); возвращает true, если он действительно новый. */
+  meetClient(id: string, breed?: string): boolean {
+    if (this.data.metBreeds === undefined) this.data.metBreeds = [];
+    if (breed && !this.data.metBreeds.includes(breed)) this.data.metBreeds.push(breed);
+    if (this.data.metClients.includes(id)) {
+      if (breed) this.requestSave();
+      return false;
+    }
     this.data.metClients.push(id);
     if (this.data.metClients.length > 400) this.data.metClients.splice(0, this.data.metClients.length - 400);
     this.requestSave();
@@ -1170,6 +1250,7 @@ export class GameStore {
       d.dayCounted = d.day;
       d.stats.daysPlayed += 1;
     }
+    this.ensureWeekGoals();
     this.requestSave();
   }
 

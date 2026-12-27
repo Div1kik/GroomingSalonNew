@@ -224,8 +224,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.20.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.20.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.21.0, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.21.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -233,6 +233,36 @@ async function main() {
   await sleep(450);
   const aboutClosed = await page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
   check('Окно «Об игре» закрывается по Esc', aboutClosed === null, String(aboutClosed));
+
+  // v1.21: «Игровой уголок» доступен прямо из главного меню (те же лапки и рекорды)
+  await clickW(640, 566);
+  await sleep(800);
+  const menuGames = await page.evaluate(() => {
+    const g = window.__GS_DEBUG__.games;
+    const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.modal.panel);
+    return { modal: sc.modal.name ?? null, screen: g?.screen ?? null, text: out.join(' | ') };
+  });
+  check(
+    '«Игровой уголок» в главном меню: лобби мини-игр с лапками открывается из меню',
+    menuGames.modal === 'games' && menuGames.screen === 'lobby' && menuGames.text.includes('Три в ряд') && menuGames.text.includes('Блоки') && menuGames.text.includes('Пазл') && menuGames.text.includes('Лапки: 5 из 5'),
+    JSON.stringify({ modal: menuGames.modal, screen: menuGames.screen, tail: menuGames.text.slice(-90) }),
+  );
+  await shot('01b-menu-games.png');
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  const menuAfterGames = await page.evaluate(() => ({
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+    games: window.__GS_DEBUG__.games,
+    scenes: window.__GS_DEBUG__.game.scene.getScenes(true).map((s) => s.sys.settings.key),
+  }));
+  check('«Игровой уголок» закрывается по Esc и возвращает в меню', menuAfterGames.modal === null && menuAfterGames.games === null && menuAfterGames.scenes.includes('Menu'), JSON.stringify(menuAfterGames));
 
   // ================= 1b. Звук: окно настроек, ползунки, mute =================
   console.log('\n[1b] Звук: сэмпловый банк, адаптивная музыка, громкость');
@@ -1662,6 +1692,58 @@ async function main() {
   check('Окно заданий и целей открылось', s?.modal === 'quests');
   await sleep(350);
   await shot('12-quests.png');
+  // v1.21: вкладка «Неделя» — недельные заказы и альбом пород
+  const weekTabPos = await findTextPos('Неделя');
+  if (weekTabPos) await clickW(weekTabPos.x, weekTabPos.y);
+  await sleep(650);
+  const weekInfo = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const st = window.__GS_DEBUG__.store;
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.modal.panel);
+    const wk = window.__GS_DEBUG__.store.data.weekGoals;
+    return {
+      modal: sc.modal.name,
+      text: out.join(' | '),
+      week: wk.week,
+      goals: wk.goals.map((g) => ({ id: g.templateId, target: g.target, reward: g.reward })),
+      breeds: [...st.data.metBreeds],
+    };
+  });
+  check(
+    'Вкладка «Неделя» (v1.21): три недельных заказа с крупными целями и прогрессом за неделю',
+    !!weekTabPos && weekInfo.modal === 'quests' && weekInfo.text.includes('Недельные заказы · неделя 1') && weekInfo.text.includes('Прогресс за неделю:') && weekInfo.goals.length === 3 && weekInfo.goals[0].id === 'serve' && weekInfo.goals.every((g) => g.target >= 5 && g.reward >= 120),
+    JSON.stringify({ goals: weekInfo.goals, tail: weekInfo.text.slice(-120) }),
+  );
+  check(
+    'Альбом пород (v1.21): породы обслуженных гостей (Луна, Барсик) записаны в альбом, окно показывает счётчик',
+    weekInfo.breeds.includes('Сибирская кошка') && weekInfo.breeds.includes('Рыжий полосатик') && weekInfo.breeds.length === new Set(weekInfo.breeds).size && weekInfo.text.includes(`Альбом пород: ${weekInfo.breeds.length}`),
+    JSON.stringify(weekInfo.breeds),
+  );
+  await shot('12b-week-goals.png');
+  const weekClaim = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    st.questProgress('served', 999);
+    const before = st.data.coins;
+    const got = st.claimWeekGoal(0);
+    const again = st.claimWeekGoal(0);
+    return { got, again, gain: st.data.coins - before, claimed: st.data.weekGoals.goals[0].claimed };
+  });
+  if (weekClaim.got) expectedCoins += weekClaim.got;
+  check(
+    'Недельный заказ «Обслужи 14 питомцев»: награда начисляется один раз, повторно забрать нельзя',
+    weekClaim.got >= 140 && weekClaim.again === null && weekClaim.gain === weekClaim.got && weekClaim.claimed === true,
+    JSON.stringify(weekClaim),
+  );
+  // возвращаемся на вкладку «День», чтобы дальше закрыть окно как обычно
+  const dayTabPos = await findTextPos('День');
+  if (dayTabPos) await clickW(dayTabPos.x, dayTabPos.y);
+  await sleep(500);
   // окна магазина/заданий/паузы закрываются кликом по затемнению
   await clickW(60, 300);
   await sleep(500);
@@ -2630,6 +2712,42 @@ async function main() {
   await page.keyboard.press('Escape');
   await sleep(400);
 
+  // v1.21: колтуны у длинношёрстного гостя — перед стрижкой этап «Колтуны» (пуходёрка)
+  await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    // два слота в расписании: обслуживаем второй (slotIndex=1 → slotIndex-1 = 1), это средний вариант
+    // маршрута (variant 1) — у длинношёрстной Луны в нём колтуны перед стрижкой
+    sc.schedule = [{ minute: sc.clock, petId: 'barsik', night: false }, { minute: sc.clock, petId: 'luna', night: false }];
+    sc.slotIndex = 1;
+    sc.closing = false;
+    sc.clearClient();
+    void sc.startNextClient(++sc.flowToken);
+  });
+  s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'luna', 15000);
+  check(
+    'Колтуны (v1.21): у длинношёрстного гостя со средним маршрутом этап «Колтуны» идёт первым — пуходёркой',
+    s?.clientCardOpen === true && s?.route?.[0] === 'comb' && s?.route?.includes('scissors') && s?.route?.includes('cut'),
+    JSON.stringify(s?.route),
+  );
+  await sleep(300);
+  await page.keyboard.press('Enter');
+  s = await waitFor((x) => x.stage === 'comb' && !x.modalOpen && !x.clientCardOpen, 6000);
+  const combStart = s?.comb ?? 1;
+  await shot('39b-comb.png');
+  await workUntil((x) => x.stage !== 'comb' || x.modalOpen, 45000);
+  const combAfter = await page.evaluate(() => ({ mats: window.__GS_DEBUG__.store.data.stats.matsCombed, steps: window.__GS_DEBUG__.store.data.stats.careSteps }));
+  s = await snap();
+  check(
+    'Колтуны распутаны пуходёркой: этап пройден, статистика ухода учтена, следующий этап маршрута начался',
+    combStart > 0 && s?.stage !== 'comb' && combAfter.mats >= 1 && (s?.routeIdx ?? 0) >= 1,
+    JSON.stringify({ mats: combAfter.mats, steps: combAfter.steps, stage: s?.stage, routeIdx: s?.routeIdx }),
+  );
+  await page.evaluate(() => {
+    // убираем тестового клиента, чтобы не мешать следующему блоку (эксклюзивный Гоша подставит своё расписание)
+    const sc = window.__GS_DEBUG__.salon;
+    sc.clearClient();
+  });
+
   // эксклюзивный визит: подставляем Гошу (бородатая агама, любит тепло, не любит воду)
   const exBefore = await page.evaluate(() => ({
     rep: window.__GS_DEBUG__.store.data.reputation,
@@ -2963,8 +3081,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.20.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.20.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.21.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.21.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

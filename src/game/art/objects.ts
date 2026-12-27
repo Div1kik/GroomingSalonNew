@@ -439,6 +439,41 @@ export const TOOL_NAILS: SvgDef = {
   ),
 };
 
+export const TOOL_COMB: SvgDef = {
+  key: 'tool_comb',
+  w: 160,
+  h: 160,
+  svg: svgDoc(
+    160,
+    160,
+    `
+    <ellipse cx="80" cy="142" rx="48" ry="10" fill="#5A3A4A" opacity="0.15" filter="url(#soft)"/>
+    <g filter="url(#sh)" transform="rotate(-28 80 80)">
+      <!-- подушечка пуходёрки с мягкими зубчиками -->
+      <rect x="24" y="56" width="96" height="44" rx="20" fill="url(#pad)" stroke="#C98A5E" stroke-width="4"/>
+      <path d="M44 63 L44 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M53 63 L53 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M62 63 L62 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M71 63 L71 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M80 63 L80 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M89 63 L89 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M98 63 L98 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M107 63 L107 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/><path d="M116 63 L116 83" stroke="#B98D62" stroke-width="5" stroke-linecap="round"/>
+      <!-- ручка -->
+      <path d="M116 78 C130 74 138 66 146 58" fill="none" stroke="url(#coral)" stroke-width="13" stroke-linecap="round"/>
+      <circle cx="150" cy="50" r="15" fill="url(#coral)" stroke="#FFFFFF" stroke-width="3.5"/>
+      <circle cx="150" cy="50" r="6.5" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="0.75"/>
+      <path d="M36 64 Q72 58 108 64" stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.55"/>
+    </g>
+    <path d="M34 34 C35.5 44 39 47.5 49 49 C39 50.5 35.5 54 34 64 C32.5 54 29 50.5 19 49 C29 47.5 32.5 44 34 34 Z" fill="#FFF3B0"/>
+    <path d="M56 104 C57 110 59.5 112.5 65.5 114 C59.5 115.5 57 118 56 124 C55 118 52.5 115.5 46.5 114 C52.5 112.5 55 110 56 104 Z" fill="#FFFFFF" opacity="0.85"/>
+    <g fill="#F7B6CC"><circle cx="46" cy="80" r="3"/><circle cx="62" cy="70" r="2.4"/><circle cx="40" cy="68" r="2"/></g>
+    `,
+    `${lin('coral', [
+      [0, '#FFC6D2'],
+      [0.55, '#F68FA9'],
+      [1, '#E8658A'],
+    ])}${lin('pad', [
+      [0, '#FFE9C9'],
+      [0.6, '#F2C08A'],
+      [1, '#DE9F68'],
+    ])}${dropShadow('sh', 4, 5, '#7a4a4a', 0.25)}${blurFilter('soft', 6)}`,
+  ),
+};
+
 export const TOOL_SCISSORS: SvgDef = {
   key: 'tool_scissors',
   w: 160,

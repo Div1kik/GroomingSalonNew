@@ -47,6 +47,7 @@ export type StageId =
   | 'nails'
   | 'cut'
   | 'scissors'
+  | 'comb'
   | 'wash'
   | 'care'
   | 'towel'
@@ -178,6 +179,8 @@ export interface Snapshot {
   stage: StageId | null;
   petId: PetId | null;
   fur: number;
+  /** Колтуны (v1.21): 1 → 0, пока пуходёрка не распутала. */
+  comb: number;
   dirt: number;
   wet: number;
   dry: number;

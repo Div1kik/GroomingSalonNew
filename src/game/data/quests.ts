@@ -70,6 +70,45 @@ export function generateDailyQuests(day: number, level: number): QuestState[] {
   });
 }
 
+/* =========================================================================
+ *  Недельные заказы (v1.21): три крупные цели на игровую неделю (7 дней).
+ *  Повторяемая цель для D30+: прогресс идёт по тем же метрикам, что и у заданий дня.
+ * ========================================================================= */
+
+/** Цели недельных заказов [обычный уровень, уровень 4+]. */
+export const WEEKLY_TARGETS: Record<string, [number, number]> = {
+  serve: [14, 18],
+  stars: [30, 42],
+  calm: [55, 75],
+  nopanic: [10, 14],
+  cabinet: [8, 10],
+  three: [6, 9],
+  nails: [20, 28],
+};
+
+/** Номер игровой недели (день 1–7 — неделя 1, 8–14 — неделя 2, …). */
+export function weekOfDay(day: number): number {
+  return Math.floor((Math.max(1, Math.round(day)) - 1) / 7) + 1;
+}
+
+/** Три недельных заказа, детерминированы номером недели и уровнем салона. */
+export function generateWeeklyGoals(week: number, level: number): QuestState[] {
+  const rnd = seededRandom(week * 104729 + 91);
+  const tier = level >= 4 ? 1 : 0;
+  const picked: string[] = ['serve'];
+  const pool = QUEST_TEMPLATES.map((q) => q.id).filter((id) => id !== 'serve' && !(id === 'cabinet' && week < 2));
+  while (picked.length < 3 && pool.length > 0) {
+    const idx = Math.floor(rnd() * pool.length);
+    picked.push(pool.splice(idx, 1)[0]);
+  }
+  return picked.map((id) => {
+    const tpl = QUEST_BY_ID[id];
+    const target = WEEKLY_TARGETS[id]?.[tier] ?? tpl.targets[tier] * 5;
+    const reward = tpl.rewardBase * 4 + Math.min(80, (level - 1) * 8);
+    return { templateId: id, title: tpl.title(target), target, progress: 0, reward, claimed: false };
+  });
+}
+
 export interface GoalDef {
   id: string;
   title: string;

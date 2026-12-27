@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ensurePetTexture, ensurePetTextures, salonBackgroundView, addSvgTexture, preloadSalonTextures } from '../art';
+import { ensureMinigameTextures, ensurePetTexture, ensurePetTextures, salonBackgroundView, addSvgTexture, preloadSalonTextures } from '../art';
 import { DAILY_GIFT_REWARDS } from '../data/economy';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
@@ -10,6 +10,8 @@ import { addCloseButton, addModalHeader, openAboutModal, openHowToModal } from '
 import { AGE_RATING, COMPANY_NAME, GAME_NAME, LEGAL_SHORT, SUPPORT_URL } from '../company';
 import { addSoundControls } from '../ui/soundPanel';
 import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, type NativeUpdater, type UpdateInfo } from '../version';
+import { MinigamesUI } from '../ui/minigames';
+import type { AdPlacementId } from '../data/economy';
 
 /** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
@@ -30,6 +32,8 @@ export class MenuScene extends Phaser.Scene {
   private updateInfo: UpdateInfo | null = null;
   private updateShown = false;
   private updateBtn: UIButton | null = null;
+  /** «Игровой уголок» из главного меню (v1.21). */
+  private gamesUI: MinigamesUI | null = null;
 
   private bgImg: Phaser.GameObjects.Image | null = null;
   private bgKey = '';
@@ -76,6 +80,7 @@ export class MenuScene extends Phaser.Scene {
     this.updateInfo = null;
     this.updateShown = false;
     this.updateBtn = null;
+    this.gamesUI = null;
     this.modal = new ModalHost(this);
     // меню не панорамирует: «экранная подложка» в исходных координатах
     resetOverlay();
@@ -88,6 +93,8 @@ export class MenuScene extends Phaser.Scene {
     this.vkRow = null;
     this.bannerAsked = false;
     this.events.once('shutdown', () => {
+      this.gamesUI?.dispose();
+      this.gamesUI = null;
       if (this.bgKey && this.textures.exists(this.bgKey)) this.textures.remove(this.bgKey);
       void this.hooks?.hideBanner();
     });
@@ -101,7 +108,7 @@ export class MenuScene extends Phaser.Scene {
           this.onPrimary();
         }
       } else if (ev.key === 'Escape' && this.modal.isOpen) {
-        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update' || this.modal.name === 'about') this.modal.close();
+        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update' || this.modal.name === 'about' || this.modal.name === 'games') this.modal.close();
       }
     });
 
@@ -183,9 +190,10 @@ export class MenuScene extends Phaser.Scene {
     if (!this.updateBtn) {
       this.updateBtn = new UIButton(this, {
         x: 640,
-        y: 566,
+        // ниже кнопки «Игровой уголок» (566) и, во VK, ниже ряда соц. кнопок (612)
+        y: this.hooks?.socialAvailable ? 662 : 632,
         w: 300,
-        h: 46,
+        h: 44,
         icon: 'icon_arrow',
         label,
         color: 'gold',
@@ -737,6 +745,21 @@ export class MenuScene extends Phaser.Scene {
     });
     this.resetBtn.setDepth(30);
 
+    // v1.21: «Игровой уголок» доступен сразу из главного меню (те же лапки, рекорды и реклама)
+    const gamesBtn = new UIButton(this, {
+      x: 640,
+      y: 566,
+      w: 330,
+      h: 52,
+      icon: 'icon_games',
+      label: 'Игровой уголок',
+      color: 'lavender',
+      fontSize: 22,
+      radius: 26,
+      onClick: () => this.openMinigames(),
+    });
+    gamesBtn.setDepth(30);
+
     this.soundBtn = iconButton(this, 1236, 44, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.openSoundModal(), { size: 54 });
     this.soundBtn.setDepth(40);
     this.fsBtn = iconButton(this, 1172, 44, 'icon_fullscreen', () => toggleFullscreen(), { size: 54, silent: true });
@@ -1017,6 +1040,27 @@ export class MenuScene extends Phaser.Scene {
         );
         this.modal.primaryAction = () => this.modal.close();
       },
+    });
+  }
+
+  /** «Игровой уголок» из главного меню (v1.21): лапки, рекорды и реклама — как в салоне. */
+  private openMinigames(): void {
+    if (this.starting || !this.built || this.modal.isOpen) return;
+    audio.unlock();
+    audio.startAmbient();
+    audio.play('click');
+    void ensureMinigameTextures(this).then(() => {
+      if (!this.sys.isActive() || this.starting || this.modal.isOpen) return;
+      const ui = new MinigamesUI(this, this.modal, this.store, {
+        onCoins: () => this.refreshStatsCard(),
+        onClosed: () => {
+          if (this.gamesUI === ui) this.gamesUI = null;
+        },
+        watchAd: (placement) => this.hooks.showRewarded(placement as AdPlacementId),
+        showInterstitial: () => this.hooks.showInterstitial(),
+      });
+      this.gamesUI = ui;
+      ui.open();
     });
   }
 

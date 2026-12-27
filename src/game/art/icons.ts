@@ -226,6 +226,23 @@ export const UI_ICONS: SvgDef[] = [
      <g fill="none" stroke="url(#h)" stroke-width="6"><circle cx="20" cy="49" r="8"/><circle cx="44" cy="49" r="8"/></g>
      <circle cx="32" cy="30" r="3.4" fill="#8E7A6A"/></g>`,
   ),
+  // пуходёрка (колтуны, v1.21)
+  I(
+    'icon_comb',
+    `${lin('p', [
+      [0, '#FFE9C9'],
+      [1, '#E4A56C'],
+    ])}${lin('h', [
+      [0, '#FFB0C8'],
+      [1, '#EE7EA2'],
+    ])}${SH}`,
+    `<g filter="url(#sh)"><g transform="rotate(-24 32 32)">
+       <rect x="9" y="22" width="34" height="20" rx="9" fill="url(#p)" stroke="#C98A5E" stroke-width="2.6"/>
+       <g stroke="#B98D62" stroke-width="2.6" stroke-linecap="round"><path d="M16 26 L16 38"/><path d="M22 25 L22 39"/><path d="M28 25 L28 39"/><path d="M34 26 L34 38"/></g>
+       <path d="M43 32 L52 25" stroke="url(#h)" stroke-width="6" stroke-linecap="round"/>
+       <circle cx="55" cy="22" r="6" fill="none" stroke="url(#h)" stroke-width="5"/>
+     </g></g>`,
+  ),
   // машинка для стрижки
   I(
     'icon_clipper',

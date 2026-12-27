@@ -12,7 +12,7 @@
 import type { PetDef, PetId, StageId } from '../types';
 import { seededRandom } from './quests';
 
-export type WorkStageId = 'ears' | 'nails' | 'cut' | 'scissors' | 'wash' | 'care' | 'towel' | 'dry';
+export type WorkStageId = 'ears' | 'nails' | 'comb' | 'cut' | 'scissors' | 'wash' | 'care' | 'towel' | 'dry';
 
 export interface StageInfo {
   /** Короткая подпись для карточки клиента. */
@@ -59,6 +59,16 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
     baseSec: 9.5,
     color: 0xf59bb0,
     prompt: () => 'Води машинкой по шёрстке',
+  },
+  comb: {
+    short: 'Колтуны',
+    icon: 'icon_comb',
+    tool: 'tool_comb',
+    station: 'table',
+    // v1.21: разнообразие ухода — у длинношёрстных гостей бывают колтуны, их распутывают пуходёркой
+    baseSec: 5.0,
+    color: 0xd9a066,
+    prompt: () => 'Расчеши колтуны пуходёркой',
   },
   scissors: {
     short: 'Ножницы',
@@ -109,7 +119,7 @@ export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
   },
 };
 
-export const WORK_STAGES: WorkStageId[] = ['ears', 'nails', 'cut', 'scissors', 'wash', 'care', 'towel', 'dry'];
+export const WORK_STAGES: WorkStageId[] = ['ears', 'nails', 'comb', 'cut', 'scissors', 'wash', 'care', 'towel', 'dry'];
 
 export function isWorkStage(stage: StageId | null | undefined): stage is WorkStageId {
   return !!stage && (WORK_STAGES as string[]).includes(stage);
@@ -155,7 +165,18 @@ export function routineVariant(def: PetDef, day: number, slotIndex: number, petI
   return Math.floor(seededRandom(day * 911 + slotIndex * 53 + petIndex * 17 + 5)() * 3);
 }
 
-export function routineFor(def: PetDef, day: number, slotIndex: number, petIndex: number): StageId[] {
+/**
+ * Колтуны (v1.21): у длинношёрстных гостей перед стрижкой иногда есть колтуны — их распутывают
+ * пуходёркой. Детерминированно: средний вариант маршрута длинношёрстного (variant 1), кроме самого
+ * первого визита в игре (день 1, первый гость) — новичку этап не добавляем.
+ */
+export function hasMats(def: PetDef, day: number, slotIndex: number, petIndex: number): boolean {
+  if (!def.longHair) return false;
+  if (day === 1 && slotIndex === 0) return false;
+  return routineVariant(def, day, slotIndex, petIndex) === 1;
+}
+
+function routineBase(def: PetDef, day: number, slotIndex: number, petIndex: number): StageId[] {
   const sc = needsScissors(def);
   switch (routineVariant(def, day, slotIndex, petIndex)) {
     case 0:
@@ -165,6 +186,12 @@ export function routineFor(def: PetDef, day: number, slotIndex: number, petIndex
     default:
       return ['cut', 'ears', 'nails', 'wash', 'care', 'towel', 'dry', ...(sc ? (['scissors'] as StageId[]) : [])];
   }
+}
+
+export function routineFor(def: PetDef, day: number, slotIndex: number, petIndex: number): StageId[] {
+  const base = routineBase(def, day, slotIndex, petIndex);
+  // колтуны — первым делом: распутать до стрижки
+  return hasMats(def, day, slotIndex, petIndex) ? (['comb', ...base] as StageId[]) : base;
 }
 
 /** Короткая строка маршрута для карточки заказа: «Глазки и ушки → Коготки → Стрижка…». */

@@ -1,6 +1,6 @@
 # Публикация «Лапок и бантиков» (Этап 4)
 
-Издатель: **Easy Dopamine Games** · версия 1.20.0 (versionCode 31) · рейтинг 6+ · язык интерфейса — русский.
+Издатель: **Easy Dopamine Games** · версия 1.21.0 (versionCode 32) · рейтинг 6+ · язык интерфейса — русский.
 
 > **v1.20 (важно для магазинов):** самообновление APK из GitHub (`GSUpdater`, `REQUEST_INSTALL_PACKAGES`, `FileProvider`) теперь только в **debug**-сборке — в release-APK/AAB его нет (магазинные сборки обновляются через RuStore / Google Play). `targetSdk`/`compileSdk` — **36** (AGP 8.9.1). Релизная сборка без ключа из секретов CI **падает с ошибкой**, а не подписывается отладочным ключом. Публичные страницы документов: `https://div1kik.github.io/GroomingSalonNew/privacy.html` и `.../terms.html` (собираются из `docs/PRIVACY.md` / `docs/TERMS.md` скриптом `npm run build:legal`).
 

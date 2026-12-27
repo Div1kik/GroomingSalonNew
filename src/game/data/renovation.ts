@@ -173,6 +173,10 @@ export const TROPHIES: TrophyDef[] = [
   { id: 'meet10', name: 'Новые знакомые', desc: 'Познакомиться с 10 разными клиентами', reward: 60, progress: (d) => ({ value: d.metClients.length, target: 10 }) },
   { id: 'meet25', name: 'Душа компании', desc: 'Познакомиться с 25 клиентами', reward: 100, progress: (d) => ({ value: d.metClients.length, target: 25 }) },
   { id: 'meet50', name: 'Легенда района', desc: 'Познакомиться с 50 клиентами', reward: 160, progress: (d) => ({ value: d.metClients.length, target: 50 }) },
+  // Альбом пород (v1.21): считаем разные породы гостей (фиксированные + сгенерированные + экзотика)
+  { id: 'breed5', name: 'Знаток пород', desc: 'Познакомиться с 5 разными породами', reward: 50, progress: (d) => ({ value: (d.metBreeds ?? []).length, target: 5 }) },
+  { id: 'breed12', name: 'Кинолог-любитель', desc: 'Познакомиться с 12 разными породами', reward: 90, progress: (d) => ({ value: (d.metBreeds ?? []).length, target: 12 }) },
+  { id: 'breed25', name: 'Эксперт пород', desc: 'Познакомиться с 25 разными породами', reward: 160, progress: (d) => ({ value: (d.metBreeds ?? []).length, target: 25 }) },
 ];
 
 export const TROPHY_BY_ID: Record<string, TrophyDef> = Object.fromEntries(TROPHIES.map((t) => [t.id, t]));

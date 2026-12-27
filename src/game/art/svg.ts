@@ -30,12 +30,15 @@ export function hires(def: SvgDef, factor: number): SvgDef {
  * v1.20: перед загрузкой в WebGL картинка декодируется (img.decode) — иначе растеризация SVG
  * происходит синхронно внутри texImage2D и вешает кадр на сотни миллисекунд.
  */
+const inflight = new Map<string, Promise<void>>();
+
 export function addSvgTexture(scene: Phaser.Scene, key: string, svg: string): Promise<void> {
-  return new Promise((resolve) => {
-    if (scene.textures.exists(key)) {
-      resolve();
-      return;
-    }
+  if (scene.textures.exists(key)) return Promise.resolve();
+  // одна и та же текстура может запрашиваться из разных мест (меню, фоновая догрузка, мини-игры) —
+  // не создаём её дважды параллельно (v1.21)
+  const busy = inflight.get(key);
+  if (busy) return busy;
+  const job = new Promise<void>((resolve) => {
     const img = new Image();
     img.decoding = 'async';
     const commit = (): void => {
@@ -56,7 +59,11 @@ export function addSvgTexture(scene: Phaser.Scene, key: string, svg: string): Pr
       resolve();
     };
     img.src = svgUrl(svg);
+  }).finally(() => {
+    inflight.delete(key);
   });
+  inflight.set(key, job);
+  return job;
 }
 
 export function svgDoc(w: number, h: number, body: string, defs = ''): string {

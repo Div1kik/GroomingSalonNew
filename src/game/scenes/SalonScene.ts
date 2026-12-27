@@ -24,7 +24,7 @@ import {
   itemEffectText,
   type ItemDef,
 } from '../data/items';
-import { GOALS } from '../data/quests';
+import { GOALS, weekOfDay } from '../data/quests';
 import { MAX_RENO, STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
 import { GUESTS_PER_DAY, buildLeaderboard, guestsForDay, type GuestDef } from '../data/social';
 import {
@@ -103,6 +103,7 @@ const TOOL_ANCHOR: Record<string, { x: number; y: number }> = {
   tool_cotton: { x: -4, y: -4 },
   tool_nails: { x: -12, y: -8 },
   tool_scissors: { x: -28, y: 10 },
+  tool_comb: { x: -14, y: -4 },
   tool_care: { x: -14, y: -4 },
 };
 const BUBBLE_RADIUS = 60;
@@ -208,8 +209,9 @@ interface ClientRuntime {
   wet: number;
   /** 1 — мокрый, 0 — сухой. */
   dry: number;
-  /** Прогресс новых этапов: 1 → 0 (глазки/ушки, ножницы, уходовое средство). */
+  /** Прогресс новых этапов: 1 → 0 (глазки/ушки, колтуны, ножницы, уходовое средство). */
   ears: number;
+  comb: number;
   scissors: number;
   care: number;
   /** Коготки: 0..1 — доля подстриженных лапок. */
@@ -1693,7 +1695,7 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private refreshHudBadges(): void {
-    const q = this.store.questsClaimable() + this.store.goalsClaimable();
+    const q = this.store.questsClaimable() + this.store.weeklyClaimable() + this.store.goalsClaimable();
     this.questBadge?.setVisible(q > 0);
     this.questBadgeText?.setText(String(q));
     // подсказка о доступной покупке
@@ -2267,6 +2269,8 @@ export class SalonScene extends Phaser.Scene {
         return c.nailsDone / 4;
       case 'cut':
         return 1 - c.fur;
+      case 'comb':
+        return 1 - c.comb;
       case 'scissors':
         return 1 - c.scissors;
       case 'wash':
@@ -2667,6 +2671,7 @@ export class SalonScene extends Phaser.Scene {
 
     switch (c.stage) {
       case 'ears':
+      case 'comb':
       case 'cut':
       case 'scissors':
       case 'wash':
@@ -2745,8 +2750,10 @@ export class SalonScene extends Phaser.Scene {
       const speed =
         stage === 'cut'
           ? b.cutSpeed
-          : stage === 'scissors'
+          : stage === 'comb'
             ? 1 + 0.08 * u.clipper
+            : stage === 'scissors'
+              ? 1 + 0.08 * u.clipper
             : stage === 'wash'
               ? b.washSpeed
               : stage === 'care'
@@ -2761,6 +2768,7 @@ export class SalonScene extends Phaser.Scene {
       const step = rate * dt;
 
       if (stage === 'cut') c.fur = Math.max(0, c.fur - step);
+      else if (stage === 'comb') c.comb = Math.max(0, c.comb - step);
       else if (stage === 'scissors') c.scissors = Math.max(0, c.scissors - step);
       else if (stage === 'wash') c.dirt = Math.max(0, c.dirt - step);
       else if (stage === 'care') c.care = Math.max(0, c.care - step);
@@ -2776,6 +2784,11 @@ export class SalonScene extends Phaser.Scene {
         if (stage === 'cut') {
           this.fx.fur(px, py, 3);
           if (Math.random() < 0.3) audio.play('snip');
+        } else if (stage === 'comb') {
+          // распутываем колтуны: клочки шерсти и искорки
+          this.fx.fur(px, py, 1);
+          if (Math.random() < 0.35) this.fx.sparkles(px + Phaser.Math.Between(-18, 18), py - 8, 1);
+          if (Math.random() < 0.22) audio.play('snip');
         } else if (stage === 'scissors') {
           this.fx.fur(px, py, 2);
           if (Math.random() < 0.4) audio.play('snip');
@@ -2931,6 +2944,7 @@ export class SalonScene extends Phaser.Scene {
       if (c.stage === 'ears') decay = 0.7;
       else if (c.stage === 'nails') decay = 0.5;
       else if (c.stage === 'cut') decay = 1.0;
+      else if (c.stage === 'comb') decay = 0.9;
       else if (c.stage === 'scissors') decay = 0.8;
       else if (c.stage === 'wash') decay = 1.5;
       else if (c.stage === 'towel') decay = 0.85;
@@ -3010,7 +3024,10 @@ export class SalonScene extends Phaser.Scene {
 
   private checkStageProgress(c: ClientRuntime): void {
     if (this.transitioning) return;
-    if (c.stage === 'cut' && c.fur <= 0) {
+    if (c.stage === 'comb' && c.comb <= 0) {
+      c.comb = 0;
+      this.completeStage('Колтуны распутаны!');
+    } else if (c.stage === 'cut' && c.fur <= 0) {
       c.fur = 0;
       this.completeStage('Стрижка готова!');
     } else if (c.stage === 'scissors' && c.scissors <= 0) {
@@ -3055,6 +3072,11 @@ export class SalonScene extends Phaser.Scene {
       case 'cut':
         c.fur = 0;
         break;
+      case 'comb':
+        c.comb = 0;
+        st.matsCombed += 1;
+        st.careSteps += 1;
+        break;
       case 'scissors':
         c.scissors = 0;
         st.scissorsUsed += 1;
@@ -3087,7 +3109,7 @@ export class SalonScene extends Phaser.Scene {
       default:
         break;
     }
-    if (finished === 'nails' || finished === 'ears' || finished === 'scissors' || finished === 'care') {
+    if (finished === 'nails' || finished === 'ears' || finished === 'comb' || finished === 'scissors' || finished === 'care') {
       this.store.requestSave();
     }
     this.hidePawTargets();
@@ -3181,6 +3203,7 @@ export class SalonScene extends Phaser.Scene {
     this.toolBox.setVisible(false);
     switch (stage) {
       case 'ears':
+      case 'comb':
       case 'cut':
       case 'scissors':
       case 'nails':
@@ -3241,7 +3264,7 @@ export class SalonScene extends Phaser.Scene {
     let dirt = c.dirt;
     let wet = 0;
     let foam = 0;
-    if (c.stage === 'ears' || c.stage === 'nails' || c.stage === 'cut' || c.stage === 'scissors') {
+    if (c.stage === 'ears' || c.stage === 'nails' || c.stage === 'comb' || c.stage === 'cut' || c.stage === 'scissors') {
       wet = 0;
     } else if (c.stage === 'care') {
       // после мытья: чистый, слегка влажный, покрыт уходовым средством (блеск);
@@ -3417,7 +3440,7 @@ export class SalonScene extends Phaser.Scene {
       !workHint &&
       !c.panicked &&
       c.petCount === 0 &&
-      ((c.calm < 52 && (c.stage === 'cut' || c.stage === 'wash' || c.stage === 'towel' || c.stage === 'dry')) ||
+      ((c.calm < 52 && (c.stage === 'comb' || c.stage === 'cut' || c.stage === 'wash' || c.stage === 'towel' || c.stage === 'dry')) ||
         (teachPet && !(c.stage === 'cut' && c.fur > 0.62)));
     if (workHint) {
       this.hintHand.setVisible(true);
@@ -3744,6 +3767,7 @@ export class SalonScene extends Phaser.Scene {
       wet: 1,
       dry: 1,
       ears: 1,
+      comb: 1,
       scissors: 1,
       care: 1,
       nailsDone: 0,
@@ -4213,7 +4237,7 @@ export class SalonScene extends Phaser.Scene {
       if (this.current !== c) return;
       const result = this.computeReward(c);
       this.lastReward = result;
-      const xpInfo = this.applyReward(result);
+      const xpInfo = this.applyReward(result, c.def.breed);
       if (xpInfo.leveledUp) this.pendingLevel = { from: xpInfo.oldLevel, to: xpInfo.newLevel };
       this.transitioning = false;
       this.openResult(c, result);
@@ -4333,7 +4357,7 @@ export class SalonScene extends Phaser.Scene {
     };
   }
 
-  private applyReward(r: RewardResult): { oldLevel: number; newLevel: number; leveledUp: boolean } {
+  private applyReward(r: RewardResult, breed?: string): { oldLevel: number; newLevel: number; leveledUp: boolean } {
     const s = this.store;
     const d = s.data;
     s.addCoins(r.coins);
@@ -4355,7 +4379,7 @@ export class SalonScene extends Phaser.Scene {
     }
     // книга знакомств: первый визит нового клиента — запись в альбом и бонус монетами
     if (r.firstMeet && r.clientId) {
-      s.meetClient(r.clientId);
+      s.meetClient(r.clientId, breed);
       s.addCoins(NEW_CLIENT_BONUS);
     }
     // репутация салона тянется к свежей оценке клиента (эксклюзивы влияют сильнее)
@@ -5199,7 +5223,7 @@ export class SalonScene extends Phaser.Scene {
     const d = this.store.data;
     // «Книга знакомств»: сколько разных клиентов уже встретили — повод возвращаться за новыми
     c.add(
-      addText(this, 0, -158, `Книга знакомств: ${d.metClients.length} клиентов · каждая встреча с новым питомцем приносит +15 монет и приближает трофеи`, 15, '#7E68C8', {
+      addText(this, 0, -158, `Книга знакомств: ${d.metClients.length} клиентов, пород: ${(d.metBreeds ?? []).length} · каждая встреча с новым питомцем приносит +15 монет и приближает трофеи`, 15, '#7E68C8', {
         fontStyle: 'normal',
         align: 'center',
         wordWrap: { width: 1000 },
@@ -6915,12 +6939,17 @@ export class SalonScene extends Phaser.Scene {
    *  ЗАДАНИЯ И ЦЕЛИ
    * ==================================================================== */
 
-  private openQuests(): void {
+  /** Вкладка окна заданий: задания дня + цели салона («day») или недельные заказы и альбом пород («week»). */
+  private questTab: 'day' | 'week' = 'day';
+
+  private openQuests(tab: 'day' | 'week' = 'day'): void {
     if (this.modal.isOpen) return;
     this.stopWorkLoop();
     audio.stopAllLoops();
+    this.questTab = tab;
+    // v1.21: окно чуть выше (680) — под вкладки «День» / «Неделя»
     const w = 1100;
-    const h = 640;
+    const h = 680;
     this.questRefreshFns = [];
     const refreshModal = (): void => {
       this.questRefreshFns.forEach((f) => f());
@@ -6932,120 +6961,229 @@ export class SalonScene extends Phaser.Scene {
       w,
       h,
       dismissible: true,
-      build: (content) => {
-        addModalHeader(content, this, w, h, 'Задания и цели салона');
-        addCloseButton(content, this, w, h, () => this.modal.close());
-
-        const leftX = -w / 2 + 34;
-        const colW = 496;
-        const rightX = 16;
-        const rightW = 496;
-
-        // ----- Задания дня -----
-        content.add(addText(this, leftX, -h / 2 + 106, `Задания дня ${this.store.data.day}`, 22, COLORS.brown).setOrigin(0, 0.5));
-        content.add(
-          addText(this, leftX + colW, -h / 2 + 106, formatDate(this.store.data.day), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5),
-        );
-        this.store.data.quests.forEach((q0, idx) => {
-          const y = -h / 2 + 126 + idx * 142;
-          const ch = 130;
-          addCard(content, this, leftX, y, colW, ch, { fill: 0xffffff, fillAlpha: 0.82 });
-          content.add(addText(this, leftX + 20, y + 16, q0.title, 20, COLORS.brown, { wordWrap: { width: colW - 170 } }));
-          const rw = addText(this, leftX + colW - 20, y + 28, `+${q0.reward}`, 20, '#B0791E').setOrigin(1, 0.5);
-          content.add(rw);
-          content.add(this.add.image(leftX + colW - 20 - rw.width - 16, y + 28, 'icon_coin').setDisplaySize(26, 26));
-          const bar = this.add.graphics();
-          content.add(bar);
-          const ptxt = addText(this, leftX + 20, y + 98, '', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
-          content.add(ptxt);
-          const btn = new UIButton(this, {
-            x: leftX + colW - 88,
-            y: y + 96,
-            w: 146,
-            h: 44,
-            label: 'Получить',
-            color: 'mint',
-            fontSize: 17,
-            radius: 20,
-            onClick: () => {
-              const reward = this.store.claimQuest(idx);
-              if (reward) {
-                audio.play('quest');
-                showToast(this, `Награда получена: +${reward} монет!`, { icon: 'icon_coin', y: this.toastY() });
-                this.fx.coins(640, 420, 10);
-                refreshModal();
-              }
-            },
-          });
-          content.add(btn);
-          const update = (): void => {
-            const qq = this.store.data.quests[idx];
-            if (!qq) return;
-            // полоса прогресса заканчивается левее кнопки «Получить» (её левый край — leftX + 327)
-            const barW = colW - 212;
-            bar.clear();
-            bar.fillStyle(0xf3dcd2, 1);
-            bar.fillRoundedRect(leftX + 20, y + 74, barW, 14, 7);
-            const ratio = Phaser.Math.Clamp(qq.progress / qq.target, 0, 1);
-            if (ratio > 0) {
-              bar.fillStyle(qq.claimed ? 0xa7e0cb : 0xffc24a, 1);
-              bar.fillRoundedRect(leftX + 20, y + 74, Math.max(14, barW * ratio), 14, 7);
-            }
-            ptxt.setText(`Прогресс: ${Math.min(qq.progress, qq.target)} / ${qq.target}${qq.claimed ? ' · получено' : ''}`);
-            btn.setVisible(!qq.claimed);
-            btn.setEnabled(qq.progress >= qq.target);
-          };
-          this.questRefreshFns.push(update);
-          update();
-        });
-
-        // ----- Цели салона -----
-        content.add(addText(this, rightX, -h / 2 + 106, 'Цели салона', 22, COLORS.brown).setOrigin(0, 0.5));
-        GOALS.forEach((goal, idx) => {
-          const y = -h / 2 + 124 + idx * 59;
-          const ch = 52;
-          addCard(content, this, rightX, y, rightW, ch, { fill: 0xffffff, fillAlpha: 0.76, radius: 16 });
-          content.add(addText(this, rightX + 16, y + 8, goal.desc, 15, COLORS.brown, { wordWrap: { width: rightW - 160 } }));
-          const ptxt = addText(this, rightX + 16, y + 32, '', 13, COLORS.brownSoft, { fontStyle: 'normal' });
-          content.add(ptxt);
-          const btn = new UIButton(this, {
-            x: rightX + rightW - 72,
-            y: y + ch / 2,
-            w: 118,
+      build: (root) => {
+        addModalHeader(root, this, w, h, 'Задания и цели салона');
+        addCloseButton(root, this, w, h, () => this.modal.close());
+        // вкладки: «День» (задания дня и цели салона) и «Неделя» (недельные заказы + альбом пород)
+        const tabY = -h / 2 + 92;
+        const mkTab = (id: 'day' | 'week', x: number, label: string): void => {
+          const b = new UIButton(this, {
+            x,
+            y: tabY,
+            w: 200,
             h: 38,
-            label: '',
-            color: 'gold',
-            fontSize: 15,
-            radius: 18,
+            label,
+            color: id === this.questTab ? 'pink' : 'cream',
+            fontSize: 17,
+            radius: 19,
             onClick: () => {
-              const reward = this.store.claimGoal(goal.id);
-              if (reward) {
-                audio.play('quest');
-                showToast(this, `Цель достигнута: +${reward} монет!`, { icon: 'icon_trophy', y: this.toastY() });
-                this.fx.stars(640, 420, 10);
-                refreshModal();
-              }
+              if (id === this.questTab) return;
+              audio.play('click');
+              this.modal.closeSilent();
+              this.openQuests(id);
             },
           });
-          content.add(btn);
-          const update = (): void => {
-            const st = this.store.goalState(goal);
-            ptxt.setText(`${Math.min(st.value, st.target)} / ${st.target} · награда ${goal.reward}`);
-            if (st.claimed) {
-              btn.setColor('cream').setEnabled(false).setLabel('Готово');
-            } else if (st.done) {
-              btn.setColor('gold').setEnabled(true).setLabel(`+${goal.reward}`);
-            } else {
-              btn.setColor('cream').setEnabled(false).setLabel('…');
-            }
-          };
-          this.questRefreshFns.push(update);
-          update();
-        });
+          root.add(b);
+        };
+        mkTab('day', -w / 2 + 134, 'День');
+        mkTab('week', -w / 2 + 344, 'Неделя');
+        // контент сдвинут ниже вкладок
+        const body = this.add.container(0, 30);
+        root.add(body);
+        if (this.questTab === 'week') {
+          this.buildQuestsWeek(body, w, h, refreshModal);
+        } else {
 
+          const leftX = -w / 2 + 34;
+          const colW = 496;
+          const rightX = 16;
+          const rightW = 496;
+
+          // ----- Задания дня -----
+          body.add(addText(this, leftX, -h / 2 + 106, `Задания дня ${this.store.data.day}`, 22, COLORS.brown).setOrigin(0, 0.5));
+          body.add(
+            addText(this, leftX + colW, -h / 2 + 106, formatDate(this.store.data.day), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5),
+          );
+          this.store.data.quests.forEach((q0, idx) => {
+            const y = -h / 2 + 126 + idx * 142;
+            const ch = 130;
+            addCard(body, this, leftX, y, colW, ch, { fill: 0xffffff, fillAlpha: 0.82 });
+            body.add(addText(this, leftX + 20, y + 16, q0.title, 20, COLORS.brown, { wordWrap: { width: colW - 170 } }));
+            const rw = addText(this, leftX + colW - 20, y + 28, `+${q0.reward}`, 20, '#B0791E').setOrigin(1, 0.5);
+            body.add(rw);
+            body.add(this.add.image(leftX + colW - 20 - rw.width - 16, y + 28, 'icon_coin').setDisplaySize(26, 26));
+            const bar = this.add.graphics();
+            body.add(bar);
+            const ptxt = addText(this, leftX + 20, y + 98, '', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+            body.add(ptxt);
+            const btn = new UIButton(this, {
+              x: leftX + colW - 88,
+              y: y + 96,
+              w: 146,
+              h: 44,
+              label: 'Получить',
+              color: 'mint',
+              fontSize: 17,
+              radius: 20,
+              onClick: () => {
+                const reward = this.store.claimQuest(idx);
+                if (reward) {
+                  audio.play('quest');
+                  showToast(this, `Награда получена: +${reward} монет!`, { icon: 'icon_coin', y: this.toastY() });
+                  this.fx.coins(640, 420, 10);
+                  refreshModal();
+                }
+              },
+            });
+            body.add(btn);
+            const update = (): void => {
+              const qq = this.store.data.quests[idx];
+              if (!qq) return;
+              // полоса прогресса заканчивается левее кнопки «Получить» (её левый край — leftX + 327)
+              const barW = colW - 212;
+              bar.clear();
+              bar.fillStyle(0xf3dcd2, 1);
+              bar.fillRoundedRect(leftX + 20, y + 74, barW, 14, 7);
+              const ratio = Phaser.Math.Clamp(qq.progress / qq.target, 0, 1);
+              if (ratio > 0) {
+                bar.fillStyle(qq.claimed ? 0xa7e0cb : 0xffc24a, 1);
+                bar.fillRoundedRect(leftX + 20, y + 74, Math.max(14, barW * ratio), 14, 7);
+              }
+              ptxt.setText(`Прогресс: ${Math.min(qq.progress, qq.target)} / ${qq.target}${qq.claimed ? ' · получено' : ''}`);
+              btn.setVisible(!qq.claimed);
+              btn.setEnabled(qq.progress >= qq.target);
+            };
+            this.questRefreshFns.push(update);
+            update();
+          });
+
+          // ----- Цели салона -----
+          body.add(addText(this, rightX, -h / 2 + 106, 'Цели салона', 22, COLORS.brown).setOrigin(0, 0.5));
+          GOALS.forEach((goal, idx) => {
+            const y = -h / 2 + 124 + idx * 59;
+            const ch = 52;
+            addCard(body, this, rightX, y, rightW, ch, { fill: 0xffffff, fillAlpha: 0.76, radius: 16 });
+            body.add(addText(this, rightX + 16, y + 8, goal.desc, 15, COLORS.brown, { wordWrap: { width: rightW - 160 } }));
+            const ptxt = addText(this, rightX + 16, y + 32, '', 13, COLORS.brownSoft, { fontStyle: 'normal' });
+            body.add(ptxt);
+            const btn = new UIButton(this, {
+              x: rightX + rightW - 72,
+              y: y + ch / 2,
+              w: 118,
+              h: 38,
+              label: '',
+              color: 'gold',
+              fontSize: 15,
+              radius: 18,
+              onClick: () => {
+                const reward = this.store.claimGoal(goal.id);
+                if (reward) {
+                  audio.play('quest');
+                  showToast(this, `Цель достигнута: +${reward} монет!`, { icon: 'icon_trophy', y: this.toastY() });
+                  this.fx.stars(640, 420, 10);
+                  refreshModal();
+                }
+              },
+            });
+            body.add(btn);
+            const update = (): void => {
+              const st = this.store.goalState(goal);
+              ptxt.setText(`${Math.min(st.value, st.target)} / ${st.target} · награда ${goal.reward}`);
+              if (st.claimed) {
+                btn.setColor('cream').setEnabled(false).setLabel('Готово');
+              } else if (st.done) {
+                btn.setColor('gold').setEnabled(true).setLabel(`+${goal.reward}`);
+              } else {
+                btn.setColor('cream').setEnabled(false).setLabel('…');
+              }
+            };
+            this.questRefreshFns.push(update);
+            update();
+          });
+
+        }
         this.modal.primaryAction = null;
       },
     });
+  }
+
+  /** Вкладка «Неделя» (v1.21): три недельных заказа и альбом пород гостей. */
+  private buildQuestsWeek(body: Phaser.GameObjects.Container, w: number, h: number, refreshModal: () => void): void {
+    const leftX = -w / 2 + 34;
+    const colW = w - 68;
+    const wk = weekOfDay(this.store.data.day);
+    const firstDay = (wk - 1) * 7 + 1;
+    body.add(addText(this, leftX, -h / 2 + 106, `Недельные заказы · неделя ${wk}`, 22, COLORS.brown).setOrigin(0, 0.5));
+    body.add(
+      addText(this, leftX + colW, -h / 2 + 106, `дни ${firstDay}–${firstDay + 6} · обновляются каждую неделю`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5),
+    );
+    this.store.ensureWeekGoals();
+    const goals = this.store.data.weekGoals.goals;
+    goals.forEach((q0, idx) => {
+      const y = -h / 2 + 126 + idx * 118;
+      const ch = 108;
+      addCard(body, this, leftX, y, colW, ch, { fill: 0xffffff, fillAlpha: 0.86 });
+      body.add(addText(this, leftX + 22, y + 14, q0.title, 20, COLORS.brown, { wordWrap: { width: colW - 200 } }));
+      const rw = addText(this, leftX + colW - 22, y + 26, `+${q0.reward}`, 20, '#B0791E').setOrigin(1, 0.5);
+      body.add(rw);
+      body.add(this.add.image(leftX + colW - 22 - rw.width - 16, y + 26, 'icon_coin').setDisplaySize(26, 26));
+      const bar = this.add.graphics();
+      body.add(bar);
+      const ptxt = addText(this, leftX + 22, y + 86, '', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+      body.add(ptxt);
+      const btn = new UIButton(this, {
+        x: leftX + colW - 92,
+        y: y + 84,
+        w: 150,
+        h: 44,
+        label: 'Получить',
+        color: 'mint',
+        fontSize: 17,
+        radius: 20,
+        onClick: () => {
+          const reward = this.store.claimWeekGoal(idx);
+          if (reward) {
+            audio.play('quest');
+            showToast(this, `Недельный заказ выполнен: +${reward} монет!`, { icon: 'icon_coin', y: this.toastY() });
+            this.fx.coins(640, 420, 12);
+            refreshModal();
+          }
+        },
+      });
+      body.add(btn);
+      const update = (): void => {
+        const qq = this.store.data.weekGoals.goals[idx];
+        if (!qq) return;
+        const barW = colW - 240;
+        bar.clear();
+        bar.fillStyle(0xf3dcd2, 1);
+        bar.fillRoundedRect(leftX + 22, y + 60, barW, 14, 7);
+        const ratio = Phaser.Math.Clamp(qq.progress / qq.target, 0, 1);
+        if (ratio > 0) {
+          bar.fillStyle(qq.claimed ? 0xa7e0cb : 0xffc24a, 1);
+          bar.fillRoundedRect(leftX + 22, y + 60, Math.max(14, barW * ratio), 14, 7);
+        }
+        ptxt.setText(`Прогресс за неделю: ${Math.min(qq.progress, qq.target)} / ${qq.target}${qq.claimed ? ' · получено' : ''}`);
+        btn.setVisible(!qq.claimed);
+        btn.setEnabled(qq.progress >= qq.target);
+      };
+      this.questRefreshFns.push(update);
+      update();
+    });
+    // Альбом пород (v1.21): какие породы уже встречались
+    const ay = -h / 2 + 126 + goals.length * 118 + 4;
+    const ah = Math.max(92, h / 2 - ay - 16);
+    addCard(body, this, leftX, ay, colW, ah, { fill: 0xfff8ea, fillAlpha: 0.92, radius: 18 });
+    const breeds = this.store.data.metBreeds ?? [];
+    body.add(addText(this, leftX + 22, ay + 14, `Альбом пород: ${breeds.length}`, 20, COLORS.brown).setOrigin(0, 0));
+    body.add(
+      addText(this, leftX + 22, ay + 44, breeds.length > 0 ? breeds.slice(-16).join(' · ') : 'Познакомьтесь с первым гостем — его порода появится здесь', 14, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        wordWrap: { width: colW - 300 },
+        lineSpacing: 2,
+      }).setOrigin(0, 0),
+    );
+    body.add(addText(this, leftX + colW - 22, ay + 18, 'за новые породы — трофеи в «Ремонт → Коллекция»', 14, '#B0791E', { fontStyle: 'normal' }).setOrigin(1, 0));
   }
 
   /* ======================================================================
@@ -7076,6 +7214,7 @@ export class SalonScene extends Phaser.Scene {
       stage: c ? c.stage : null,
       petId: c ? c.petId : null,
       fur: c ? c.fur : 0,
+      comb: c ? c.comb : 0,
       dirt: c ? c.dirt : 0,
       wet: c ? c.wet : 0,
       dry: c ? c.dry : 0,
