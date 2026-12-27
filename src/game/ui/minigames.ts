@@ -1,9 +1,11 @@
 /**
- * «Игровой уголок» (v1.13 → v1.16): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
+ * «Игровой уголок» (v1.13 → v1.17): окно с мини-играми «Три в ряд», «Блоки» и «Пазл».
  * Доступно в свободную минутку между гостями. В v1.16 игры стали бесконечными
- * «таймкиллерами»: коротких лимитов ходов и целей нет, рекорд — лучшие очки за партию,
- * награды — до 5 результативных партий в день. В «Блоках» при поражении можно продолжить
- * за рекламу, а между долгими партиями изредка показывается межстраничная реклама.
+ * «таймкиллерами»: рекорд — лучшие очки за партию, награды — до 5 результативных партий
+ * в день. В v1.17: «Блоки» — большое поле 9×9 (576 px) и плавное перетаскивание фигурок,
+ * поднос просто лежит на фоне справа; «Пазл» — настоящие кусочки с замками и пупками,
+ * слегка перемешанные на подносе; «Три в ряд» — раунды с целью и запасом ходов, так что
+ * проиграть можно, и во всех играх с поражением есть «Продолжить за рекламу».
  * Всё нарисовано кодом в стиле игры: мордочки зверят, мягкие пастельные тона.
  */
 import { addSvgTexture, hires } from '../art/svg';
@@ -19,6 +21,8 @@ import {
   GAMES_ORDER,
   M3_COLS,
   M3_KINDS,
+  M3_REVIVE_MOVES,
+  M3_ROUND_MOVES,
   M3_ROWS,
   MG_DAILY_LIMIT,
   MG_PAY_MIN,
@@ -42,8 +46,10 @@ import {
   m3FindMatches,
   m3HasMove,
   m3MakeBoard,
+  m3RoundGoal,
   m3Score,
   m3Shuffle,
+  makeRng,
   pzShuffle,
   type BpPiece,
   type GameId,
@@ -181,8 +187,9 @@ export class MinigamesUI {
     this.active?.destroy();
     this.active = null;
     for (const id of PZ_PETS) {
-      const key = `mgpz_${id}`;
-      if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
+      for (const key of [`mgpz_${id}`, `mgpzj_${id}`]) {
+        if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
+      }
     }
     if (window.__GS_DEBUG__ && window.__GS_DEBUG__.games === this) window.__GS_DEBUG__.games = null;
     this.opts.onClosed?.();
@@ -531,7 +538,7 @@ abstract class BaseGame {
 }
 
 /* =========================================================================
- *  «Три в ряд»: 8×8 зверят, без ограничения ходов — рекорд по очкам
+ *  «Три в ряд»: 8×8 зверят, раунды с целью и запасом ходов — рекорд по очкам
  * ========================================================================= */
 
 // v1.15: поле «Трёх в ряд» крупнее (было 56 px) — плитки удобно нажимать пальцем
@@ -542,11 +549,19 @@ const M3_BOARD = M3_COLS * M3_CELL;
 /** Левая кромка правой панели и её ширина (x0..x0+w = 18..578 при окне 1250). */
 const M3_PX = 18;
 const M3_PW = 560;
+/** Бонус за каждый сэкономленный ход при переходе к следующему раунду. */
+const M3_LEFTOVER_BONUS = 10;
 
 export class Match3Game extends BaseGame {
   readonly id: GameId = 'match3';
   board: number[] = [];
   moves = 0;
+  /** Текущий раунд (с 1), его цель и сколько очков в нём уже набрано. */
+  round = 1;
+  goal = m3RoundGoal(1);
+  roundGained = 0;
+  movesLeft = M3_ROUND_MOVES;
+  revived = false;
   busy = false;
   selected: number | null = null;
   rng: () => number = Math.random;
@@ -554,9 +569,12 @@ export class Match3Game extends BaseGame {
   private boardRoot: Phaser.GameObjects.Container;
   private tiles: Array<Phaser.GameObjects.Image | null> = [];
   private textScore!: Phaser.GameObjects.Text;
-  private textMoves!: Phaser.GameObjects.Text;
+  private textGoal!: Phaser.GameObjects.Text;
+  private textGoalLabel!: Phaser.GameObjects.Text;
+  private textMovesLeft!: Phaser.GameObjects.Text;
   private textRecord!: Phaser.GameObjects.Text;
   private textReward!: Phaser.GameObjects.Text;
+  private goalBar!: Phaser.GameObjects.Graphics;
   private wobble: Phaser.Time.TimerEvent;
   private readonly bs = (M3_CELL - 6) / FACE_TEX;
 
@@ -610,20 +628,19 @@ export class Match3Game extends BaseGame {
     this.textRecord = addText(sc, x0 + w - 22, -138, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
     this.root.add(this.textRecord);
 
-    addCard(this.root, sc, x0, -60, w, 92, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -42, 'Ходов сделано', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textMoves = addText(sc, x0 + 22, -16, '0', 38, COLORS.brown).setOrigin(0, 0);
-    this.root.add(this.textMoves);
-    this.root.add(
-      addText(sc, x0 + w - 22, -38, 'Ходов не ограничено:\nиграйте, пока не надоест', 15, COLORS.brownSoft, {
-        fontStyle: 'normal',
-        align: 'right',
-        lineSpacing: 2,
-      }).setOrigin(1, 0),
-    );
+    addCard(this.root, sc, x0, -60, w, 104, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.textGoalLabel = addText(sc, x0 + 22, -42, 'Цель раунда 1', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    this.root.add(this.textGoalLabel);
+    this.textGoal = addText(sc, x0 + 22, -16, '0 / 250', 32, COLORS.brown).setOrigin(0, 0);
+    this.root.add(this.textGoal);
+    this.root.add(addText(sc, x0 + w - 22, -42, 'Осталось ходов', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    this.textMovesLeft = addText(sc, x0 + w - 22, -16, String(M3_ROUND_MOVES), 32, COLORS.brown).setOrigin(1, 0);
+    this.root.add(this.textMovesLeft);
+    this.goalBar = sc.add.graphics();
+    this.root.add(this.goalBar);
 
     this.root.add(
-      addText(sc, x0 + 6, 48, GAME_INFO.match3.rules, 15.5, COLORS.brownSoft, {
+      addText(sc, x0 + 6, 56, GAME_INFO.match3.rules, 15.5, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: w - 12 },
         lineSpacing: 3,
@@ -689,7 +706,7 @@ export class Match3Game extends BaseGame {
     return img;
   }
 
-  /** Новая партия: свежая доска, очки и счётчик ходов сброшены. */
+  /** Новая партия: свежая доска, первый раунд, очки и счётчик ходов сброшены. */
   newGame(): void {
     this.alive = true;
     this.killOverlay();
@@ -698,6 +715,11 @@ export class Match3Game extends BaseGame {
     this.selected = null;
     this.score = 0;
     this.moves = 0;
+    this.round = 1;
+    this.goal = m3RoundGoal(1);
+    this.roundGained = 0;
+    this.movesLeft = M3_ROUND_MOVES;
+    this.revived = false;
     this.submitted = false;
     this.lastResult = null;
     this.board = m3MakeBoard(this.rng);
@@ -786,11 +808,48 @@ export class Match3Game extends BaseGame {
       return;
     }
     this.moves += 1;
+    this.movesLeft -= 1;
     this.updateHud();
     await this.resolve(1);
     if (!this.alive) return;
-    if (this.status === 'playing' && !m3HasMove(this.board)) await this.shuffleBoard();
+    if (this.status !== 'playing') return;
+    // цель раунда набрана — новый раунд с полным запасом ходов и бонусом за сэкономленные
+    if (this.roundGained >= this.goal) {
+      this.completeRound();
+      if (!m3HasMove(this.board)) await this.shuffleBoard();
+      this.busy = false;
+      return;
+    }
+    // ходы кончились раньше цели — поражение (партию можно продолжить за рекламу)
+    if (this.movesLeft <= 0) {
+      this.finish(true);
+      return;
+    }
+    if (!m3HasMove(this.board)) await this.shuffleBoard();
     this.busy = false;
+  }
+
+  /** Раунд пройден: бонус за сэкономленные ходы, следующая цель и новый запас ходов. */
+  private completeRound(): void {
+    const done = this.round;
+    const bonus = Math.max(0, this.movesLeft) * M3_LEFTOVER_BONUS;
+    this.score += bonus;
+    this.round += 1;
+    this.roundGained = 0;
+    this.goal = m3RoundGoal(this.round);
+    this.movesLeft = M3_ROUND_MOVES;
+    this.updateHud();
+    audio.play('upgrade');
+    floatText(
+      this.scene,
+      this.root,
+      M3_BX,
+      M3_BY - 30,
+      bonus > 0 ? `Раунд ${done} пройден! Бонус +${bonus}` : `Раунд ${done} пройден!`,
+      '#4FA987',
+      24,
+    );
+    burst(this.scene, this.root, M3_BX, M3_BY, ['p_star', 'p_sparkle', 'p_heart'], 16, 200, 24, 820);
   }
 
   private async resolve(chain: number): Promise<void> {
@@ -800,6 +859,7 @@ export class Match3Game extends BaseGame {
       if (matches.length === 0) break;
       const gain = m3Score(matches.length, chain);
       this.score += gain;
+      this.roundGained += gain;
       this.updateHud();
       audio.play(chain === 1 ? 'pop' : 'star');
       let sx = 0;
@@ -953,9 +1013,24 @@ export class Match3Game extends BaseGame {
 
   private updateHud(): void {
     this.textScore?.setText(String(this.score));
-    this.textMoves?.setText(String(this.moves));
+    this.textGoalLabel?.setText(`Цель раунда ${this.round}`);
+    this.textGoal?.setText(`${Math.min(this.roundGained, this.goal)} / ${this.goal}`);
+    this.textMovesLeft?.setText(String(Math.max(0, this.movesLeft)));
+    this.textMovesLeft?.setColor(this.movesLeft <= 3 ? '#D95F86' : COLORS.brown);
     const best = this.ui.store.data.minigames.bestMatch3;
     this.textRecord?.setText(`Рекорд: ${Math.max(best, this.score)}`);
+    if (this.goalBar) {
+      const x0 = M3_PX;
+      const bw = M3_PW - 44;
+      const frac = Phaser.Math.Clamp(this.roundGained / Math.max(1, this.goal), 0, 1);
+      this.goalBar.clear();
+      this.goalBar.fillStyle(0xf6e6ec, 1);
+      this.goalBar.fillRoundedRect(x0 + 22, 28, bw, 9, 4.5);
+      if (frac > 0) {
+        this.goalBar.fillStyle(0xf5c04a, 1);
+        this.goalBar.fillRoundedRect(x0 + 22, 28, Math.max(9, bw * frac), 9, 4.5);
+      }
+    }
     if (this.textReward) {
       const left = this.ui.store.mgRewardsLeft();
       this.textReward.setText(this.rewardHint());
@@ -965,12 +1040,19 @@ export class Match3Game extends BaseGame {
 
   /** «Закончить»: партия завершается по желанию игрока, итог — очки и рекорд. */
   finishRun(): void {
+    this.finish(false);
+  }
+
+  /** Конец партии: lose — ходы кончились раньше цели (можно продолжить за рекламу). */
+  private finish(lose: boolean): void {
     if (!this.alive || this.status !== 'playing') return;
     this.status = 'ended';
     this.busy = true;
     this.select(null);
-    audio.play('success');
+    audio.play(lose ? 'error' : 'success');
     const res = this.submitRun();
+    // межстраничная реклама — только в естественной паузе после результативной партии
+    if (this.score >= MG_PAY_MIN.match3) void this.ui.maybeInterstitial();
     this.overlayRoot = this.ui.showResult({
       root: this.root,
       x: M3_BX,
@@ -978,17 +1060,73 @@ export class Match3Game extends BaseGame {
       w: M3_BOARD + 20,
       h: M3_BOARD + 20,
       win: res.best,
-      title: res.best ? 'Новый рекорд!' : 'Партия завершена',
-      subtitle: `Очки: ${this.score} · ходов: ${this.moves}`,
+      title: res.best ? 'Новый рекорд!' : lose ? 'Ходы закончились' : 'Партия завершена',
+      subtitle: `Очки: ${this.score} · раунд: ${this.round} · ходов: ${this.moves}${res.best ? ' · рекорд!' : ''}`,
       reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
+      ad:
+        lose && !this.revived
+          ? {
+              label: `Продолжить: +${M3_REVIVE_MOVES} ходов за рекламу`,
+              onClick: () => {
+                void this.reviveForAd();
+              },
+            }
+          : null,
       onRestart: () => this.ui.startGame('match3'),
     });
   }
 
+  /** «Продолжить за рекламу»: ролик площадки → +10 ходов в текущем раунде, партия идёт дальше. */
+  private async reviveForAd(): Promise<void> {
+    if (!this.alive || this.status !== 'ended' || this.revived || this.movesLeft > 0) return;
+    const ok = await this.ui.watchAd(AD_PLACEMENTS.minigameRevive);
+    if (!this.alive || !ok || this.status !== 'ended' || this.revived) return;
+    this.revived = true;
+    this.submitted = false; // итог продолженной партии зафиксируем заново — с большим счётом
+    this.killOverlay();
+    this.status = 'playing';
+    this.busy = false;
+    this.movesLeft += M3_REVIVE_MOVES;
+    audio.play('upgrade');
+    floatText(this.scene, this.root, M3_BX, M3_BY - 30, `Ещё ${M3_REVIVE_MOVES} ходов!`, '#4FA987', 28);
+    this.updateHud();
+  }
+
   /** Состояние для отладки и тестов. */
-  debugState(): { status: GameStatus; score: number; moves: number; board: number[]; hint: [number, number] | null } {
-    return { status: this.status, score: this.score, moves: this.moves, board: [...this.board], hint: m3FindHint(this.board) };
+  debugState(): {
+    status: GameStatus;
+    score: number;
+    moves: number;
+    round: number;
+    goal: number;
+    roundGained: number;
+    movesLeft: number;
+    revived: boolean;
+    board: number[];
+    hint: [number, number] | null;
+  } {
+    return {
+      status: this.status,
+      score: this.score,
+      moves: this.moves,
+      round: this.round,
+      goal: this.goal,
+      roundGained: this.roundGained,
+      movesLeft: this.movesLeft,
+      revived: this.revived,
+      board: [...this.board],
+      hint: m3FindHint(this.board),
+    };
+  }
+
+  /** Мгновенно довести партию до поражения (для проверки экрана поражения в тестах). */
+  debugForceLose(): void {
+    if (this.alive && this.status === 'playing' && !this.busy) {
+      this.roundGained = 0;
+      this.movesLeft = 0;
+      this.finish(true);
+    }
   }
 
   destroy(): void {
@@ -1000,20 +1138,23 @@ export class Match3Game extends BaseGame {
 }
 
 /* =========================================================================
- *  «Блоки» (v1.16): поле 9×9 из девяти квадратов 3×3, фигурки перетаскивают
+ *  «Блоки» (v1.16 → v1.17): поле 9×9 из девяти квадратов 3×3, фигурки перетаскивают
  *  с подноса. Полный ряд, столбец или квадрат 3×3 исчезает. Игра бесконечная:
  *  она заканчивается, когда ни одна из трёх фигурок не помещается на поле.
+ *  v1.17: поле крупное (576 px, почти вся высота окна), поднос — просто три фигурки
+ *  на стандартном фоне под кнопками, а не отдельная панель с «карманами». При переносе
+ *  фигурка плавно следует за пальцем/курсором, а поле подсвечивает место установки.
  * ========================================================================= */
 
-const BP_CELL = 50;
-const BP_BOARD = BP_N * BP_CELL; // 450
-const BP_BX = -212;
-const BP_BY = -18;
-const BP_TRAY_CELL = 27;
-const BP_TRAY_Y = 282;
-const BP_TRAY_GAP = 160;
-const BP_PX = 70;
-const BP_PW = 540;
+const BP_CELL = 64;
+const BP_BOARD = BP_N * BP_CELL; // 576
+const BP_BX = -318;
+const BP_BY = 44;
+const BP_TRAY_CELL = 34;
+const BP_TRAY_Y = 244;
+const BP_TRAY_GAP = 190;
+const BP_PX = 2;
+const BP_PW = 604;
 
 export class BlockGame extends BaseGame {
   readonly id: GameId = 'tetris';
@@ -1036,6 +1177,8 @@ export class BlockGame extends BaseGame {
     fracX: number;
     fracY: number;
     ghost: Phaser.GameObjects.Container;
+    /** На сколько поднять фигурку над пальцем (только для касаний). */
+    lift: number;
     col: number;
     row: number;
     valid: boolean;
@@ -1080,8 +1223,9 @@ export class BlockGame extends BaseGame {
     };
   }
 
+  /** Центр слота подноса — в правой колонке под кнопками (а не под полем). */
   private slotX(slot: number): number {
-    return BP_BX + (slot - 1) * BP_TRAY_GAP;
+    return BP_PX + BP_PW / 2 + (slot - 1) * BP_TRAY_GAP;
   }
 
   /** Точка указателя в локальных координатах корня игры (работает при любой камере/масштабе). */
@@ -1109,10 +1253,10 @@ export class BlockGame extends BaseGame {
     });
     for (let r = 0; r < BP_N; r++) {
       for (let c = 0; c < BP_N; c++) {
-        const x = left + c * BP_CELL + 2.5;
-        const y = top + r * BP_CELL + 2.5;
+        const x = left + c * BP_CELL + 3;
+        const y = top + r * BP_CELL + 3;
         g.fillStyle(0xffffff, (r + c) % 2 === 0 ? 0.6 : 0.34);
-        g.fillRoundedRect(x, y, BP_CELL - 5, BP_CELL - 5, 9);
+        g.fillRoundedRect(x, y, BP_CELL - 6, BP_CELL - 6, 11);
       }
     }
     // девять квадратов 3×3 — чуть более плотные рамки
@@ -1121,56 +1265,41 @@ export class BlockGame extends BaseGame {
         const x = left + bx * BP_BLOCK * BP_CELL + 1;
         const y = top + by * BP_BLOCK * BP_CELL + 1;
         const s = BP_BLOCK * BP_CELL - 2;
-        g.lineStyle(3, 0x9cc9ee, 0.95);
-        g.strokeRoundedRect(x, y, s, s, 12);
+        g.lineStyle(3.5, 0x9cc9ee, 0.95);
+        g.strokeRoundedRect(x, y, s, s, 13);
       }
     }
     this.root.add(g);
 
     this.cellRoot = this.scene.add.container(0, 0);
     this.root.add(this.cellRoot);
+    // поднос — просто фигурки на общем фоне (без панели и «карманов»), под кнопками справа
+    this.trayRoot = this.scene.add.container(0, 0);
+    this.root.add(this.trayRoot);
     this.hintG = this.scene.add.graphics();
     this.root.add(this.hintG);
     this.ghostRoot = this.scene.add.container(0, 0);
     this.root.add(this.ghostRoot);
-
-    // поднос под полем: три «кармана» под фигурки
-    const trayG = this.scene.add.graphics();
-    drawPanel(trayG, left - 12, BP_TRAY_Y - 68, BP_BOARD + 24, 136, {
-      radius: 24,
-      fill: 0xfffaf4,
-      border: 0xf0dccd,
-      shadow: false,
-      highlight: false,
-      strokeWidth: 2.5,
-    });
-    for (let s = 0; s < 3; s++) {
-      trayG.fillStyle(0xf6ece2, 0.7);
-      trayG.fillRoundedRect(this.slotX(s) - 77, BP_TRAY_Y - 62, 154, 124, 18);
-    }
-    this.root.add(trayG);
-    this.trayRoot = this.scene.add.container(0, 0);
-    this.root.add(this.trayRoot);
   }
 
   private buildPanel(): void {
     const sc = this.scene;
     const x0 = BP_PX;
     const w = BP_PW;
-    addCard(this.root, sc, x0, -190, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -168, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textScore = addText(sc, x0 + 22, -144, '0', 42, COLORS.brown).setOrigin(0, 0);
+    addCard(this.root, sc, x0, -244, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -222, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textScore = addText(sc, x0 + 22, -198, '0', 44, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.textRecord = addText(sc, x0 + w - 22, -114, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
+    this.textRecord = addText(sc, x0 + w - 22, -166, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
     this.root.add(this.textRecord);
 
-    addCard(this.root, sc, x0, -60, w, 84, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -42, 'Убрано линий и квадратов', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textLines = addText(sc, x0 + 22, -18, '0', 32, COLORS.brown).setOrigin(0, 0);
+    addCard(this.root, sc, x0, -116, w, 84, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 22, -98, 'Убрано линий и квадратов', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textLines = addText(sc, x0 + 22, -74, '0', 32, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textLines);
 
     this.root.add(
-      addText(sc, x0 + 6, 34, GAME_INFO.tetris.rules, 15, COLORS.brownSoft, {
+      addText(sc, x0 + 6, -20, GAME_INFO.tetris.rules, 15, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: w - 14 },
         lineSpacing: 3,
@@ -1179,39 +1308,42 @@ export class BlockGame extends BaseGame {
 
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 138,
-        y: 186,
-        w: 248,
-        h: 54,
+        x: x0 + 152,
+        y: 66,
+        w: 280,
+        h: 52,
         icon: 'icon_sparkle',
         label: 'Подсказка',
         color: 'gold',
         fontSize: 19,
-        radius: 27,
+        radius: 26,
         onClick: () => this.hint(),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 402,
-        y: 186,
-        w: 248,
-        h: 54,
+        x: x0 + 452,
+        y: 66,
+        w: 280,
+        h: 52,
         icon: 'icon_replay',
         label: 'Заново',
         color: 'cream',
         fontSize: 19,
-        radius: 27,
+        radius: 26,
         onClick: () => this.ui.startGame('tetris'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 240, '', 14.5, GOLD_TEXT, {
+    this.textReward = addText(sc, x0 + w / 2, 100, '', 14, GOLD_TEXT, {
       fontStyle: 'normal',
       align: 'center',
       wordWrap: { width: w - 16 },
       lineSpacing: 2,
     }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
+    this.root.add(
+      addText(sc, x0 + w / 2, 138, 'Фигурки — перетащите на поле', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+    );
   }
 
   /* ---------------- партия ---------------- */
@@ -1281,7 +1413,8 @@ export class BlockGame extends BaseGame {
       const w = shape.w * BP_TRAY_CELL;
       const h = shape.h * BP_TRAY_CELL;
       cont.setSize(w, h);
-      cont.setInteractive(new Phaser.Geom.Rectangle(0, 0, w, h), Phaser.Geom.Rectangle.Contains);
+      // зона нажатия — по центру фигурки (контейнер стоит в её центре)
+      cont.setInteractive(new Phaser.Geom.Rectangle(-w / 2, -h / 2, w, h), Phaser.Geom.Rectangle.Contains);
       if (cont.input) cont.input.cursor = 'grab';
       cont.on('pointerdown', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
         ev.stopPropagation();
@@ -1302,25 +1435,45 @@ export class BlockGame extends BaseGame {
     // доля, за которую «схватили» фигурку (0..1 по каждой оси)
     const fracX = Phaser.Math.Clamp((pt.x - (this.slotX(slot) - tw / 2)) / tw, 0, 0.999);
     const fracY = Phaser.Math.Clamp((pt.y - (BP_TRAY_Y - th / 2)) / th, 0, 0.999);
+    // при касании поднимаем фигурку над пальцем, чтобы её было видно
+    const lift = p.wasTouch ? -46 : 0;
     audio.play('click');
-    const ghost = this.scene.add.container(pt.x, pt.y);
+    const ghost = this.scene.add.container(pt.x, pt.y + lift);
     for (const [c, r] of shape.cells) {
       const img = this.scene.add
         .image((c - (shape.w - 1) / 2) * BP_CELL, (r - (shape.h - 1) / 2) * BP_CELL, mgFaceKey(piece.kind))
         .setScale(this.bs);
       ghost.add(img);
     }
+    // лёгкая тень-подложка, чтобы фигурка в руке читалась отдельно от поля
+    const shadow = this.scene.add.graphics();
+    for (const [c, r] of shape.cells) {
+      shadow.fillStyle(0x3a2636, 0.16);
+      shadow.fillRoundedRect(
+        (c - (shape.w - 1) / 2) * BP_CELL - (BP_CELL - 5) / 2,
+        (r - (shape.h - 1) / 2) * BP_CELL - (BP_CELL - 5) / 2 + 5,
+        BP_CELL - 5,
+        BP_CELL - 5,
+        BP_CELL * 0.17,
+      );
+    }
+    ghost.addAt(shadow, 0);
+    ghost.setScale(1.04);
     this.ghostRoot.add(ghost);
-    this.drag = { slot, piece, fracX, fracY, ghost, col: -1, row: -1, valid: false };
+    this.drag = { slot, piece, fracX, fracY, ghost, lift, col: -1, row: -1, valid: false };
     const view = this.trayViews[slot];
     if (view) view.setAlpha(0.25);
     this.onDragMove(p);
   }
 
-  private dragCell(d: { fracX: number; fracY: number; piece: BpPiece }, pt: { x: number; y: number }): { col: number; row: number; left: number; top: number } {
+  /** Свободное (не округлённое) положение фигурки под указателем и клетка, куда она встанет. */
+  private dragCell(
+    d: { fracX: number; fracY: number; piece: BpPiece; lift: number },
+    pt: { x: number; y: number },
+  ): { col: number; row: number; left: number; top: number } {
     const shape = BP_SHAPES[d.piece.shape];
     const left = pt.x - d.fracX * shape.w * BP_CELL;
-    const top = pt.y - d.fracY * shape.h * BP_CELL;
+    const top = pt.y + d.lift - d.fracY * shape.h * BP_CELL;
     const col = Math.round((left - this.boardLeft()) / BP_CELL);
     const row = Math.round((top - this.boardTop()) / BP_CELL);
     return { col, row, left, top };
@@ -1335,17 +1488,18 @@ export class BlockGame extends BaseGame {
     d.col = col;
     d.row = row;
     d.valid = bpCanPlace(this.board, shape, col, row);
+    // фигурка плавно следует за указателем (без прыжков по клеткам)
     d.ghost.setPosition(left + (shape.w * BP_CELL) / 2, top + (shape.h * BP_CELL) / 2);
-    d.ghost.setAlpha(d.valid ? 1 : 0.55);
-    // подсветка клеток под фигуркой и линий, которые исчезнут
+    d.ghost.setAlpha(d.valid ? 1 : 0.6);
+    // подсветка клеток, куда фигурка встанет, и линий, которые исчезнут
     const g = this.hintG;
     g.clear();
     if (d.valid) {
       for (const [c, r] of shape.cells) {
         const x = this.boardLeft() + (col + c) * BP_CELL;
         const y = this.boardTop() + (row + r) * BP_CELL;
-        g.fillStyle(0xffffff, 0.45);
-        g.fillRoundedRect(x + 2.5, y + 2.5, BP_CELL - 5, BP_CELL - 5, 9);
+        g.fillStyle(0xffffff, 0.5);
+        g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
       }
       const sim = [...this.board];
       bpPlace(sim, shape, col, row, d.piece.kind);
@@ -1364,8 +1518,8 @@ export class BlockGame extends BaseGame {
         for (const i of cells) {
           const x = this.boardLeft() + (i % BP_N) * BP_CELL;
           const y = this.boardTop() + Math.floor(i / BP_N) * BP_CELL;
-          g.fillRoundedRect(x + 2.5, y + 2.5, BP_CELL - 5, BP_CELL - 5, 9);
-          g.strokeRoundedRect(x + 2.5, y + 2.5, BP_CELL - 5, BP_CELL - 5, 9);
+          g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
+          g.strokeRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
         }
       }
     }
@@ -1390,6 +1544,11 @@ export class BlockGame extends BaseGame {
     }
     this.hintG?.clear();
     for (const v of this.trayViews) v?.setAlpha(1);
+  }
+
+  /** Геометрия для отладки и smoke-теста (координаты внутри контента окна). */
+  debugLayout(): { bx: number; by: number; cell: number; slotX: number[]; trayY: number; trayCell: number } {
+    return { bx: BP_BX, by: BP_BY, cell: BP_CELL, slotX: [0, 1, 2].map((s) => this.slotX(s)), trayY: BP_TRAY_Y, trayCell: BP_TRAY_CELL };
   }
 
   /** Поставить фигурку из слота на поле (col,row). Возвращает false, если нельзя. */
@@ -1480,8 +1639,8 @@ export class BlockGame extends BaseGame {
         for (const [c, r] of shape.cells) {
           const x = this.boardLeft() + (spot.col + c) * BP_CELL;
           const y = this.boardTop() + (spot.row + r) * BP_CELL;
-          g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 9);
-          g.strokeRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 9);
+          g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
+          g.strokeRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
         }
       };
       draw();
@@ -1633,20 +1792,117 @@ export class BlockGame extends BaseGame {
 }
 
 /* =========================================================================
- *  «Пазл» (v1.16): портреты питомцев 4×4 один за другим — очки копятся без конца
+ *  «Пазл» (v1.16 → v1.17): портреты питомцев 4×4 один за другим — очки копятся без конца
+ *  v1.17: кусочки — настоящие пазлы с замками и выемками (своя текстура-атлас),
+ *  на подносе они лежат слегка вразнобой (поворот и сдвиг), поднос — просто кусочки
+ *  на стандартном фоне, без панели, и больше не наползает на картину.
  * ========================================================================= */
 
 const PZ_CELL = 116;
-const PZ_BX = -296;
-const PZ_BY = 22;
+const PZ_BX = -372;
+const PZ_BY = 8;
 const PZ_BOARD = PZ_CELL * PZ_N;
-const PZ_TRAY_CELL = 84;
-const PZ_TX = 104;
-const PZ_TY = 22;
+const PZ_TRAY_CELL = 74;
+const PZ_TRAY_GAP = 100;
+const PZ_TX = 97;
+const PZ_TY = 8;
 /** Кадр кусочка в текстуре портрета 624×624 (4×4). */
 const PZ_FRAME = 156;
-const PZ_PX = 306;
-const PZ_PW = 286;
+const PZ_PX = 326;
+const PZ_PW = 284;
+/** Размер клетки кусочка в атласе (px) и поле вокруг неё под выступы-замки. */
+const PZ_TEX_CELL = 160;
+const PZ_TEX_PAD = 55;
+const PZ_TEX_TILE = PZ_TEX_CELL + PZ_TEX_PAD * 2; // 270
+
+/** Рёбра нарезки пазла: h[r][c] — граница (r,c)|(r,c+1), v[r][c] — (r,c)|(r+1,c); +1 — выступ у левого/верхнего кусочка. */
+interface PzCut {
+  h: number[][];
+  v: number[][];
+}
+
+/** Нарезка портрета питомца: всегда одинаковая для одного питомца. */
+function pzCutFor(petId: string): PzCut {
+  let seed = 2166136261;
+  for (let i = 0; i < petId.length; i++) seed = Math.imul(seed ^ petId.charCodeAt(i), 16777619);
+  const rnd = makeRng(seed);
+  const h: number[][] = [];
+  for (let r = 0; r < PZ_N; r++) {
+    h.push([]);
+    for (let c = 0; c < PZ_N - 1; c++) h[r].push(rnd() < 0.5 ? 1 : -1);
+  }
+  const v: number[][] = [];
+  for (let r = 0; r < PZ_N - 1; r++) {
+    v.push([]);
+    for (let c = 0; c < PZ_N; c++) v[r].push(rnd() < 0.5 ? 1 : -1);
+  }
+  return { h, v };
+}
+
+/** Одно ребро кусочка: прямое или с замком-«грибком» (sign: 0 — прямое, +1 — выступ наружу, -1 — выемка внутрь). */
+function pzEdge(path: Path2D, A: [number, number], B: [number, number], N: [number, number], sign: number, L: number): void {
+  if (sign === 0) {
+    path.lineTo(B[0], B[1]);
+    return;
+  }
+  const dx = (B[0] - A[0]) / L;
+  const dy = (B[1] - A[1]) / L;
+  const point = (u: number, v: number): [number, number] => [
+    A[0] + dx * u * L + N[0] * sign * v * L,
+    A[1] + dy * u * L + N[1] * sign * v * L,
+  ];
+  const to = (u: number, v: number): void => {
+    const q = point(u, v);
+    path.lineTo(q[0], q[1]);
+  };
+  // основание и левая «шея» замка
+  to(0.40, 0);
+  const neckL: [number, number][] = [
+    [0.40, 0],
+    [0.405, 0.09],
+    [0.3778, 0.1455],
+  ];
+  for (let i = 1; i <= 6; i++) {
+    const t = i / 6;
+    const mt = 1 - t;
+    to(
+      mt * mt * neckL[0][0] + 2 * mt * t * neckL[1][0] + t * t * neckL[2][0],
+      mt * mt * neckL[0][1] + 2 * mt * t * neckL[1][1] + t * t * neckL[2][1],
+    );
+  }
+  // головка замка: окружность с центром (0.5; 0.19) и радиусом 0.13, от 200° до -20°
+  for (let i = 1; i <= 18; i++) {
+    const th = ((200 - 220 * (i / 18)) * Math.PI) / 180;
+    to(0.5 + 0.13 * Math.cos(th), 0.19 + 0.13 * Math.sin(th));
+  }
+  // правая «шея» и основание
+  const neckR: [number, number][] = [
+    [0.6222, 0.1455],
+    [0.595, 0.09],
+    [0.60, 0],
+  ];
+  for (let i = 1; i <= 6; i++) {
+    const t = i / 6;
+    const mt = 1 - t;
+    to(
+      mt * mt * neckR[0][0] + 2 * mt * t * neckR[1][0] + t * t * neckR[2][0],
+      mt * mt * neckR[0][1] + 2 * mt * t * neckR[1][1] + t * t * neckR[2][1],
+    );
+  }
+  path.lineTo(B[0], B[1]);
+}
+
+/** Контур кусочка (r,c) в локальных координатах клетки L×L. */
+function pzPiecePath(r: number, c: number, cut: PzCut, L: number): Path2D {
+  const path = new Path2D();
+  path.moveTo(0, 0);
+  pzEdge(path, [0, 0], [L, 0], [0, -1], r === 0 ? 0 : -cut.v[r - 1][c], L);
+  pzEdge(path, [L, 0], [L, L], [1, 0], c === PZ_N - 1 ? 0 : cut.h[r][c], L);
+  pzEdge(path, [L, L], [0, L], [0, 1], r === PZ_N - 1 ? 0 : cut.v[r][c], L);
+  pzEdge(path, [0, L], [0, 0], [-1, 0], c === 0 ? 0 : -cut.h[r][c - 1], L);
+  path.closePath();
+  return path;
+}
 
 export class PuzzleGame extends BaseGame {
   readonly id: GameId = 'puzzle';
@@ -1701,7 +1957,7 @@ export class PuzzleGame extends BaseGame {
   private trayPos(s: number): { x: number; y: number } {
     const c = s % PZ_N;
     const r = Math.floor(s / PZ_N);
-    return { x: PZ_TX + (c - (PZ_N - 1) / 2) * PZ_TRAY_CELL, y: PZ_TY + (r - (PZ_N - 1) / 2) * PZ_TRAY_CELL };
+    return { x: PZ_TX + (c - (PZ_N - 1) / 2) * PZ_TRAY_GAP, y: PZ_TY + (r - (PZ_N - 1) / 2) * PZ_TRAY_GAP };
   }
 
   private buildLayout(): void {
@@ -1719,24 +1975,7 @@ export class PuzzleGame extends BaseGame {
     this.root.add(g);
     this.boardLayer = sc.add.container(0, 0);
     this.root.add(this.boardLayer);
-
-    // поднос 4×4
-    const trayBg = sc.add.graphics();
-    const trayHalf = (PZ_TRAY_CELL * PZ_N) / 2 + 10;
-    drawPanel(trayBg, PZ_TX - trayHalf, PZ_TY - trayHalf, trayHalf * 2, trayHalf * 2, {
-      radius: 22,
-      fill: 0xfffaf4,
-      border: 0xf0dccd,
-      shadow: false,
-      highlight: false,
-      strokeWidth: 2.5,
-    });
-    for (let s = 0; s < PZ_COUNT; s++) {
-      const p = this.trayPos(s);
-      trayBg.fillStyle(0xf6ece2, 0.8);
-      trayBg.fillRoundedRect(p.x - PZ_TRAY_CELL / 2 + 3, p.y - PZ_TRAY_CELL / 2 + 3, PZ_TRAY_CELL - 6, PZ_TRAY_CELL - 6, 12);
-    }
-    this.root.add(trayBg);
+    // поднос — просто кусочки на стандартном фоне (без панели), правее картины
     this.trayLayer = sc.add.container(0, 0);
     this.root.add(this.trayLayer);
     this.selG = sc.add.graphics();
@@ -1757,7 +1996,7 @@ export class PuzzleGame extends BaseGame {
 
     addCard(this.root, sc, x0, -92, w, 98, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
     const def = getPetDef(this.petId);
-    this.textPortraits = addText(sc, x0 + 18, -74, `Портрет: ${def?.name ?? 'любимец'}`, 19, COLORS.brown).setOrigin(0, 0.5);
+    this.textPortraits = addText(sc, x0 + 18, -74, `Портрет: ${def?.name ?? 'любимец'}`, 18, COLORS.brown).setOrigin(0, 0.5);
     this.root.add(this.textPortraits);
     this.textStats = addText(sc, x0 + 18, -46, 'Ходов: 0 · промахов: 0', 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
     this.root.add(this.textStats);
@@ -1773,7 +2012,7 @@ export class PuzzleGame extends BaseGame {
     this.root.add(
       new UIButton(sc, {
         x: cx,
-        y: 152,
+        y: 158,
         w: w - 14,
         h: 46,
         icon: 'icon_sparkle',
@@ -1787,7 +2026,7 @@ export class PuzzleGame extends BaseGame {
     this.root.add(
       new UIButton(sc, {
         x: cx,
-        y: 202,
+        y: 206,
         w: w - 14,
         h: 46,
         icon: 'icon_replay',
@@ -1801,18 +2040,18 @@ export class PuzzleGame extends BaseGame {
     this.root.add(
       new UIButton(sc, {
         x: cx,
-        y: 254,
+        y: 256,
         w: w - 14,
-        h: 50,
+        h: 48,
         icon: 'icon_star',
         label: 'Закончить',
         color: 'pink',
         fontSize: 19,
-        radius: 25,
+        radius: 24,
         onClick: () => this.finishRun(),
       }),
     );
-    this.textReward = addText(sc, cx, 290, '', 13.5, GOLD_TEXT, {
+    this.textReward = addText(sc, cx, 292, '', 13, GOLD_TEXT, {
       fontStyle: 'normal',
       align: 'center',
       wordWrap: { width: w - 8 },
@@ -1835,7 +2074,7 @@ export class PuzzleGame extends BaseGame {
     }
   }
 
-  /** Загружает (при необходимости) текстуру портрета питомца и нарезает её на 16 кусочков. */
+  /** Загружает (при необходимости) текстуру портрета питомца и режет её на 16 кусочков-пазлов. */
   private async ensurePortrait(petId: PetId): Promise<void> {
     const key = `mgpz_${petId}`;
     if (!this.scene.textures.exists(key)) {
@@ -1852,10 +2091,65 @@ export class PuzzleGame extends BaseGame {
         }
       }
     }
+    // атлас кусочков 4×4 с замками — один на всех, держим только для текущего питомца
+    const pkey = this.pieceKeyFor(petId);
+    if (!this.scene.textures.exists(pkey)) this.buildPieceAtlas(petId, key, pkey);
+    for (const other of PZ_PETS) {
+      if (other === petId) continue;
+      const k = this.pieceKeyFor(other);
+      if (this.scene.textures.exists(k)) this.scene.textures.remove(k);
+    }
+  }
+
+  /** Рисует атлас кусочков-пазлов: 16 тайлов, в каждом клетка портрета, вырезанная по контуру с замками. */
+  private buildPieceAtlas(petId: PetId, srcKey: string, pkey: string): void {
+    const src = this.scene.textures.get(srcKey).getSourceImage() as CanvasImageSource;
+    const TILE = PZ_TEX_TILE;
+    const ctex = this.scene.textures.createCanvas(pkey, TILE * PZ_N, TILE * PZ_N);
+    if (!ctex) return;
+    const ctx = ctex.getContext();
+    const cut = pzCutFor(petId);
+    ctx.clearRect(0, 0, TILE * PZ_N, TILE * PZ_N);
+    const sw = (src as HTMLImageElement).width || (src as HTMLCanvasElement).width;
+    const sh = (src as HTMLImageElement).height || (src as HTMLCanvasElement).height;
+    for (let r = 0; r < PZ_N; r++) {
+      for (let c = 0; c < PZ_N; c++) {
+        const path = pzPiecePath(r, c, cut, PZ_TEX_CELL);
+        ctx.save();
+        ctx.translate(c * TILE + PZ_TEX_PAD, r * TILE + PZ_TEX_PAD);
+        ctx.save();
+        ctx.clip(path);
+        // весь портрет в масштабе сетки: выступы-замки несут картинку соседних клеток, как в настоящем пазле
+        const cell = PZ_TEX_CELL;
+        ctx.drawImage(src, 0, 0, sw, sh, -c * cell, -r * cell, cell * PZ_N, cell * PZ_N);
+        ctx.restore();
+        ctx.lineJoin = 'round';
+        // мягкая тень по краю и светлый кант — кусочек читается как отдельная деталь пазла
+        ctx.strokeStyle = 'rgba(96, 70, 110, 0.30)';
+        ctx.lineWidth = 7;
+        ctx.stroke(path);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.lineWidth = 3.5;
+        ctx.stroke(path);
+        ctx.restore();
+      }
+    }
+    for (let i = 0; i < PZ_COUNT; i++) {
+      ctex.add(`q${i}`, 0, (i % PZ_N) * TILE, Math.floor(i / PZ_N) * TILE, TILE, TILE);
+    }
+    ctex.refresh();
   }
 
   private texKey(): string {
     return `mgpz_${this.petId}`;
+  }
+
+  private pieceKeyFor(petId: PetId): string {
+    return `mgpzj_${petId}`;
+  }
+
+  private pieceKey(): string {
+    return `mgpzj_${this.petId}`;
   }
 
   /** Новая партия с самого начала: счёт, портреты и таймер сброшены. */
@@ -1893,22 +2187,22 @@ export class PuzzleGame extends BaseGame {
     this.placed = new Array<boolean>(PZ_COUNT).fill(false);
     this.tray = pzShuffle(this.rng);
     this.selected = null;
+    // старые собранные кусочки лежат в boardLayer — removeAll убирает их вместе с подсказками
     this.boardLayer.removeAll(true);
     this.placedImgs = new Array(PZ_COUNT).fill(null);
     this.ghostImgs = new Array(PZ_COUNT).fill(null);
     for (let i = 0; i < PZ_COUNT; i++) {
       const p = this.boardPos(i);
-      const ghost = this.scene.add.image(p.x, p.y, this.texKey(), `p${i}`).setDisplaySize(PZ_CELL - 8, PZ_CELL - 8).setAlpha(0.15);
+      const ghost = this.scene.add.image(p.x, p.y, this.texKey(), `p${i}`).setDisplaySize(PZ_CELL, PZ_CELL).setAlpha(0.16);
       this.boardLayer.add(ghost);
       this.ghostImgs[i] = ghost;
     }
     const grid = this.scene.add.graphics();
     for (let i = 0; i < PZ_COUNT; i++) {
       const p = this.boardPos(i);
-      grid.lineStyle(2, 0xffffff, 0.85);
-      grid.strokeRoundedRect(p.x - PZ_CELL / 2 + 2, p.y - PZ_CELL / 2 + 2, PZ_CELL - 4, PZ_CELL - 4, 14);
+      grid.lineStyle(2, 0xffffff, 0.7);
+      grid.strokeRoundedRect(p.x - PZ_CELL / 2 + 3, p.y - PZ_CELL / 2 + 3, PZ_CELL - 6, PZ_CELL - 6, 14);
     }
-    // более заметные рамки четвертей 2×2
     grid.lineStyle(3, 0xc9b8f2, 0.7);
     grid.strokeRoundedRect(PZ_BX - PZ_BOARD / 2 + 2, PZ_BY - PZ_BOARD / 2 + 2, PZ_BOARD - 4, PZ_BOARD - 4, 16);
     this.boardLayer.add(grid);
@@ -1918,17 +2212,32 @@ export class PuzzleGame extends BaseGame {
     this.updateHud();
   }
 
+  /** Небольшой стабильный «разброс» кусочка на подносе: угол и сдвиг зависят от кусочка и слота. */
+  private static trayJitter(pieceId: number, slot: number): { angle: number; dx: number; dy: number } {
+    const a = ((pieceId * 37 + slot * 17) % 7) - 3;
+    const bx = ((pieceId * 13 + slot * 29) % 5) - 2;
+    const by = ((pieceId * 23 + slot * 11) % 5) - 2;
+    return { angle: a * 3, dx: bx * 2, dy: by * 2 };
+  }
+
   private rebuildTray(): void {
     for (const img of this.trayImgs) img?.destroy();
     this.trayImgs = new Array(PZ_COUNT).fill(null);
     this.trayLayer.removeAll(true);
-    if (!this.ready || !this.scene.textures.exists(this.texKey())) return;
+    if (!this.ready || !this.scene.textures.exists(this.pieceKey())) return;
+    const base = PZ_TRAY_CELL / PZ_TEX_CELL;
     for (let s = 0; s < PZ_COUNT; s++) {
       const pieceId = this.tray[s];
       if (pieceId === undefined || pieceId < 0) continue;
       const p = this.trayPos(s);
-      const img = this.scene.add.image(p.x, p.y, this.texKey(), `p${pieceId}`).setDisplaySize(PZ_TRAY_CELL - 10, PZ_TRAY_CELL - 10);
-      img.setInteractive({ useHandCursor: true });
+      const j = PuzzleGame.trayJitter(pieceId, s);
+      const img = this.scene.add.image(p.x + j.dx, p.y + j.dy, this.pieceKey(), `q${pieceId}`).setScale(base).setAngle(j.angle);
+      // зона нажатия — клетка кусочка в пикселях текстуры (с запасом на «шейки» замков)
+      img.setInteractive(
+        new Phaser.Geom.Rectangle(PZ_TEX_PAD - 14, PZ_TEX_PAD - 14, PZ_TEX_CELL + 28, PZ_TEX_CELL + 28),
+        Phaser.Geom.Rectangle.Contains,
+      );
+      if (img.input) img.input.cursor = 'pointer';
       img.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
         ev.stopPropagation();
         this.onTray(s);
@@ -1942,11 +2251,13 @@ export class PuzzleGame extends BaseGame {
   private drawSelection(): void {
     this.selG.clear();
     if (this.selected === null) return;
-    const p = this.trayPos(this.selected);
+    const img = this.trayImgs[this.selected];
+    const p = img ?? this.trayPos(this.selected);
+    const half = (PZ_TRAY_CELL + 16) / 2;
+    this.selG.fillStyle(0xffc24a, 0.14);
+    this.selG.fillRoundedRect(p.x - half, p.y - half, half * 2, half * 2, 20);
     this.selG.lineStyle(4, 0xffc24a, 1);
-    this.selG.strokeRoundedRect(p.x - PZ_TRAY_CELL / 2 + 3, p.y - PZ_TRAY_CELL / 2 + 3, PZ_TRAY_CELL - 6, PZ_TRAY_CELL - 6, 14);
-    this.selG.fillStyle(0xffc24a, 0.12);
-    this.selG.fillRoundedRect(p.x - PZ_TRAY_CELL / 2 + 3, p.y - PZ_TRAY_CELL / 2 + 3, PZ_TRAY_CELL - 6, PZ_TRAY_CELL - 6, 14);
+    this.selG.strokeRoundedRect(p.x - half, p.y - half, half * 2, half * 2, 20);
   }
 
   private onTray(s: number): void {
@@ -1956,14 +2267,13 @@ export class PuzzleGame extends BaseGame {
     this.selected = this.selected === s ? null : s;
     this.hintG.clear();
     this.drawSelection();
-    const base = (PZ_TRAY_CELL - 10) / PZ_FRAME;
+    const base = PZ_TRAY_CELL / PZ_TEX_CELL;
     for (let k = 0; k < this.trayImgs.length; k++) {
       const img = this.trayImgs[k];
       if (!img) continue;
-      const target = k === this.selected ? 1.08 : 1;
+      const target = base * (k === this.selected ? 1.14 : 1);
       this.scene.tweens.killTweensOf(img);
-      img.setAngle(0);
-      this.scene.tweens.add({ targets: img, scaleX: base * target, scaleY: base * target, duration: 110, ease: 'Back.easeOut' });
+      this.scene.tweens.add({ targets: img, scaleX: target, scaleY: target, duration: 120, ease: 'Back.easeOut' });
     }
   }
 
@@ -1986,11 +2296,13 @@ export class PuzzleGame extends BaseGame {
   private placePiece(s: number, i: number): void {
     this.busy = true;
     const pieceId = this.tray[s];
+    const src = this.trayImgs[s];
+    const from = src ? { x: src.x, y: src.y } : this.trayPos(s);
     this.selected = null;
-    const from = this.trayPos(s);
     const to = this.boardPos(i);
-    const base = (PZ_TRAY_CELL - 10) / PZ_FRAME;
-    const fly = this.scene.add.image(from.x, from.y, this.texKey(), `p${pieceId}`).setScale(base);
+    const base = PZ_TRAY_CELL / PZ_TEX_CELL;
+    const full = PZ_CELL / PZ_TEX_CELL;
+    const fly = this.scene.add.image(from.x, from.y, this.pieceKey(), `q${pieceId}`).setScale(base);
     this.root.add(fly);
     this.drawSelection();
     audio.play('pop');
@@ -1998,8 +2310,8 @@ export class PuzzleGame extends BaseGame {
       targets: fly,
       x: to.x,
       y: to.y,
-      scaleX: base * 1.5,
-      scaleY: base * 1.5,
+      scaleX: full * 1.2,
+      scaleY: full * 1.2,
       duration: 230,
       ease: 'Cubic.easeOut',
       onComplete: () => {
@@ -2008,12 +2320,10 @@ export class PuzzleGame extends BaseGame {
         this.placed[i] = true;
         this.tray[s] = -1;
         this.score += PZ_PIECE_SCORE;
-        const img = this.scene.add.image(to.x, to.y, this.texKey(), `p${pieceId}`).setDisplaySize(PZ_CELL - 6, PZ_CELL - 6);
-        this.root.add(img);
+        const img = this.scene.add.image(to.x, to.y, this.pieceKey(), `q${pieceId}`).setScale(full * 1.12);
+        this.boardLayer.add(img);
         this.placedImgs[i] = img;
-        const bs = img.scaleX;
-        img.setScale(bs * 1.14);
-        this.scene.tweens.add({ targets: img, scaleX: bs, scaleY: bs, duration: 220, ease: 'Back.easeOut' });
+        this.scene.tweens.add({ targets: img, scaleX: full, scaleY: full, duration: 220, ease: 'Back.easeOut' });
         this.scene.tweens.add({ targets: img, y: to.y - 9, duration: 130, yoyo: true, ease: 'Sine.easeOut' });
         burst(this.scene, this.root, to.x, to.y, ['p_heart', 'p_star', 'p_sparkle'], 4, 46, 18, 560);
         audio.play('coin');
@@ -2064,7 +2374,8 @@ export class PuzzleGame extends BaseGame {
     }
     const img = this.trayImgs[s];
     if (img) {
-      this.scene.tweens.add({ targets: img, angle: 9, duration: 70, yoyo: true, repeat: 2, ease: 'Sine.easeInOut', onComplete: () => img.setAngle(0) });
+      const a0 = img.angle;
+      this.scene.tweens.add({ targets: img, angle: a0 + 9, duration: 70, yoyo: true, repeat: 2, ease: 'Sine.easeInOut', onComplete: () => img.setAngle(a0) });
     }
     this.updateHud();
   }
@@ -2087,8 +2398,8 @@ export class PuzzleGame extends BaseGame {
     this.scene.time.delayedCall(1300, () => this.hintG?.clear());
     const ghost = this.ghostImgs[target];
     if (ghost) {
-      const bs = (PZ_CELL - 8) / PZ_FRAME;
-      this.scene.tweens.add({ targets: ghost, scaleX: bs * 1.06, scaleY: bs * 1.06, alpha: 0.4, duration: 220, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
+      const bs = PZ_CELL / PZ_FRAME;
+      this.scene.tweens.add({ targets: ghost, scaleX: bs * 1.06, scaleY: bs * 1.06, alpha: 0.45, duration: 220, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
     }
   }
 
@@ -2138,6 +2449,37 @@ export class PuzzleGame extends BaseGame {
       rewardPaid: res.coins > 0,
       onRestart: () => this.ui.startGame('puzzle'),
     });
+  }
+
+  /** Геометрия для отладки и smoke-теста (координаты внутри контента окна). */
+  debugLayout(): {
+    bx: number;
+    by: number;
+    cell: number;
+    tx: number;
+    ty: number;
+    trayCell: number;
+    trayGap: number;
+    pieceCell: number;
+    piecePad: number;
+    pieceTile: number;
+    px: number;
+    pw: number;
+  } {
+    return {
+      bx: PZ_BX,
+      by: PZ_BY,
+      cell: PZ_CELL,
+      tx: PZ_TX,
+      ty: PZ_TY,
+      trayCell: PZ_TRAY_CELL,
+      trayGap: PZ_TRAY_GAP,
+      pieceCell: PZ_TEX_CELL,
+      piecePad: PZ_TEX_PAD,
+      pieceTile: PZ_TEX_TILE,
+      px: PZ_PX,
+      pw: PZ_PW,
+    };
   }
 
   /** Состояние для отладки и тестов. */
