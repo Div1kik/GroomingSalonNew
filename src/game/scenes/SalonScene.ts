@@ -481,8 +481,9 @@ export class SalonScene extends Phaser.Scene {
 
     // сброс локального состояния (сцена перезапускается при выходе из меню)
     this.schedule = this.store.currentSchedule();
-    this.slotIndex = 0;
-    this.clock = OPEN_MINUTE;
+    // v1.20: продолжаем смену с того места, где игрок её прервал (прогресс дня сохраняется)
+    this.slotIndex = Math.min(this.schedule.length, Math.max(0, this.store.data.daySlot));
+    this.clock = Phaser.Math.Clamp(this.store.data.dayClock, OPEN_MINUTE, this.store.dayEndMinute());
     this.theme = themeForClock(this.clock);
     this.closing = false;
     this.current = null;
@@ -501,7 +502,7 @@ export class SalonScene extends Phaser.Scene {
     this.lastPawAt = 0;
     this.moveAccum = 0;
     this.workingNow = false;
-    this.dayPanics = 0;
+    this.dayPanics = Math.max(0, this.store.data.dayPanics || 0);
     this.kitBusy = false;
     this.pendingLevel = null;
     this.lastReward = null;
@@ -2623,7 +2624,11 @@ export class SalonScene extends Phaser.Scene {
     // отложенный старт «свободной минутки»: срабатывает, как только закрыты все окна
     if (this.pendingIdle && !this.modal.isOpen) {
       this.pendingIdle = false;
-      if (!this.idleActive && !this.current && !this.closing) this.enterIdle();
+      if (!this.idleActive && !this.current && !this.closing) {
+        // смена уже обслужена полностью, а игрок перезапустил игру на итогах — показываем итоги снова (без повторных бонусов)
+        if (this.slotIndex >= this.schedule.length) this.endDay();
+        else this.enterIdle();
+      }
     }
 
     // «свободная минутка» между клиентами: время на обустройство салона
@@ -3406,7 +3411,14 @@ export class SalonScene extends Phaser.Scene {
     }
     const tutorial = !this.store.data.tutorialSeen;
     const workHint = tutorial && c.stage === 'cut' && c.fur > 0.62 && !c.panicked;
-    const calmHint = !workHint && !c.panicked && c.calm < 52 && c.petCount === 0 && (c.stage === 'cut' || c.stage === 'wash' || c.stage === 'towel' || c.stage === 'dry');
+    // v1.20: обучение первого клиента — пока игрок ни разу не погладил, рука-подсказка сразу указывает на сердечко
+    const teachPet = tutorial && c.petCount === 0 && !c.panicked && c.stage !== 'finish';
+    const calmHint =
+      !workHint &&
+      !c.panicked &&
+      c.petCount === 0 &&
+      ((c.calm < 52 && (c.stage === 'cut' || c.stage === 'wash' || c.stage === 'towel' || c.stage === 'dry')) ||
+        (teachPet && !(c.stage === 'cut' && c.fur > 0.62)));
     if (workHint) {
       this.hintHand.setVisible(true);
       this.hintHand.setTexture('hand_hint').setDisplaySize(86 / z, 86 / z);
@@ -3623,6 +3635,8 @@ export class SalonScene extends Phaser.Scene {
     this.tweens.add({ targets: this.idleRoot, alpha: 1, duration: 240 });
     this.refreshHudBadges();
     this.updateIdle(0);
+    // v1.20: позиция в смене сохраняется — если закрыть игру в свободную минутку, гость придёт на том же месте
+    this.store.saveDayProgress(this.slotIndex, this.clock, this.dayPanics);
     // пока идёт «свободная минутка», заранее готовим текстуры следующего гостя —
     // тогда его приход не вызывает подтормаживаний
     void this.preloadUpcoming();
@@ -4365,6 +4379,8 @@ export class SalonScene extends Phaser.Scene {
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
     const freshTrophies = s.ensureCollection();
     if (freshTrophies.length) this.pendingTrophyToasts.push(...freshTrophies);
+    // визит обслужен: следующая точка возврата — следующий клиент дня
+    s.saveDayProgress(this.slotIndex, this.clock, this.dayPanics);
     this.refreshTopBar();
     this.refreshHudBadges();
     void s.saveNow();
@@ -4705,9 +4721,13 @@ export class SalonScene extends Phaser.Scene {
     const stars = d.dayStars;
     const best = d.dayBestStars;
     const panics = this.dayPanics;
+    // v1.20: итоги дня и бонус за идеальный день начисляются один раз —
+    // перезапуск игры на экране итогов не даёт повторного бонуса
+    const firstEnd = this.store.markDayEnded();
+    this.store.saveDayProgress(this.schedule.length, this.clock, panics);
     let bonus = 0;
     const perfect = served >= 3 && panics === 0;
-    if (perfect) {
+    if (firstEnd && perfect) {
       bonus = 50;
       this.store.addCoins(bonus);
       d.stats.perfectDays += 1;
@@ -5219,9 +5239,9 @@ export class SalonScene extends Phaser.Scene {
     const visited = this.store.guestsVisitedToday();
     const leftX = -520;
     const colW = 500;
-    // ---------- гости: можно сходить в гости и посмотреть салон другого игрока ----------
-    c.add(addText(this, leftX, -186, `Гости · день ${d.day}`, 21, COLORS.brown).setOrigin(0, 0.5));
-    c.add(addText(this, leftX + colW, -186, `Подарки за визиты: ${visited.length} / ${GUESTS_PER_DAY}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    // ---------- соседи по району: виртуальные салоны, в которые можно сходить в гости (v1.20 — честная подпись) ----------
+    c.add(addText(this, leftX, -186, `Соседи по району · день ${d.day}`, 21, COLORS.brown).setOrigin(0, 0.5));
+    c.add(addText(this, leftX + colW, -186, `виртуальные гости · подарки: ${visited.length} / ${GUESTS_PER_DAY}`, 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     const guests = guestsForDay(d.day);
     guests.forEach((g, i) => {
       const y = -158 + i * 98;
@@ -5273,8 +5293,8 @@ export class SalonScene extends Phaser.Scene {
     // ---------- таблица лидеров ----------
     const rx = 16;
     const rw = 500;
-    c.add(addText(this, rx, -186, 'Таблица лидеров недели', 21, COLORS.brown).setOrigin(0, 0.5));
-    c.add(addText(this, rx + rw, -186, 'счёт — лучшая выручка за день', 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    c.add(addText(this, rx, -186, 'Лучшие салоны района · неделя', 21, COLORS.brown).setOrigin(0, 0.5));
+    c.add(addText(this, rx + rw, -186, 'виртуальные соперники · счёт — лучшая выручка за день', 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     const rows = buildLeaderboard(d.day, d.stats.bestDayCoins, d.level);
     rows.forEach((r, i) => {
       const y = -154 + i * 44;

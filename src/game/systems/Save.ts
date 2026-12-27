@@ -17,7 +17,7 @@ import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineI
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import { VK_KIT } from '../data/economy';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
-import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
+import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_AD_REWARD, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -63,6 +63,16 @@ export interface SaveData {
   dayCoins: number;
   dayStars: number;
   dayBestStars: number;
+  /** Прогресс смены сохраняется между запусками (v1.20): индекс следующего клиента дня. */
+  daySlot: number;
+  /** Игровое время текущего дня в минутах (10:00 = 600) — куда вернуться при продолжении смены. */
+  dayClock: number;
+  /** Смена дня завершена (итоги показаны, бонусы начислены) — не начисляем их повторно. */
+  dayEnded: boolean;
+  /** День, уже учтённый в stats.daysPlayed (считаем дни, а не запуски страницы). */
+  dayCounted: number;
+  /** Паник за текущий день (чтобы бонус «идеальный день» пережил перезапуск игры). */
+  dayPanics: number;
   questsDay: number;
   quests: QuestState[];
   claimedGoals: string[];
@@ -150,6 +160,11 @@ export function createDefaultSave(muted = false): SaveData {
     dayCoins: 0,
     dayStars: 0,
     dayBestStars: 0,
+    daySlot: 0,
+    dayClock: OPEN_MINUTE,
+    dayEnded: false,
+    dayCounted: 0,
+    dayPanics: 0,
     questsDay: 1,
     quests: generateDailyQuests(1, 1),
     claimedGoals: [],
@@ -222,6 +237,11 @@ export function sanitizeSave(raw: unknown): SaveData {
     dayCoins: Math.max(0, Math.round(num(r.dayCoins, 0))),
     dayStars: Math.max(0, Math.round(num(r.dayStars, 0))),
     dayBestStars: Math.min(3, Math.max(0, Math.round(num(r.dayBestStars, 0)))),
+    daySlot: Math.min(16, Math.max(0, Math.round(num(r.daySlot, 0)))),
+    dayClock: Math.min(24 * 60 + 5, Math.max(OPEN_MINUTE, Math.round(num(r.dayClock, OPEN_MINUTE)))),
+    dayEnded: Boolean(r.dayEnded),
+    dayCounted: Math.max(0, Math.round(num(r.dayCounted, 0))),
+    dayPanics: Math.max(0, Math.round(num(r.dayPanics, 0))),
     questsDay: Math.max(1, Math.round(num(r.questsDay, 1))),
     claimedGoals: Array.isArray(r.claimedGoals) ? r.claimedGoals.filter((g): g is string => typeof g === 'string') : [],
     upgrades: { ...emptyUpgrades() },
@@ -338,6 +358,20 @@ export function sanitizeSave(raw: unknown): SaveData {
     };
   }
   data.level = levelForXp(data.xp);
+  // Старые сейвы (до v1.20) не хранили прогресс смены: день начинался заново при каждом запуске.
+  // Чтобы обновление не задвоило награды уже начатого дня, такой день стартует с чистого листа.
+  if (typeof r.daySlot !== 'number') {
+    data.servedToday = 0;
+    data.dayCoins = 0;
+    data.dayStars = 0;
+    data.dayBestStars = 0;
+    data.daySlot = 0;
+    data.dayClock = OPEN_MINUTE;
+    data.dayEnded = false;
+    data.dayPanics = 0;
+    data.questsDay = data.day;
+    data.quests = generateDailyQuests(data.day, data.level);
+  }
   if (!Array.isArray(r.quests) || r.quests.length === 0 || data.questsDay !== data.day) {
     data.quests = generateDailyQuests(data.day, data.level);
     data.questsDay = data.day;
@@ -1052,12 +1086,12 @@ export class GameStore {
     return ok;
   }
 
-  /** +1 лапка за просмотренную рекламу (не больше MG_ENERGY_AD_LIMIT в день). false — лимит исчерпан. */
+  /** Лапки за просмотренную рекламу (+MG_ENERGY_AD_REWARD, не больше MG_ENERGY_AD_LIMIT раз в день). false — лимит исчерпан. */
   mgAddEnergyForAd(): boolean {
     const mg = this.mgEnergyTick();
     if (mg.energyAdUsed >= MG_ENERGY_AD_LIMIT) return false;
     mg.energyAdUsed += 1;
-    mgAddEnergy(mg, Date.now(), 1);
+    mgAddEnergy(mg, Date.now(), MG_ENERGY_AD_REWARD);
     this.requestSave();
     return true;
   }
@@ -1110,21 +1144,57 @@ export class GameStore {
     this.data.dayCoins = 0;
     this.data.dayStars = 0;
     this.data.dayBestStars = 0;
+    this.data.daySlot = 0;
+    this.data.dayClock = OPEN_MINUTE;
+    this.data.dayEnded = false;
+    this.data.dayPanics = 0;
+    this.data.dayCounted = this.data.day;
+    this.data.stats.daysPlayed += 1;
     this.data.questsDay = this.data.day;
     this.data.quests = generateDailyQuests(this.data.day, this.data.level);
     this.requestSave();
   }
 
-  /** Подготовка текущего дня при входе в игру. */
+  /**
+   * Подготовка текущего дня при входе в игру.
+   * С v1.20 прогресс смены (обслуженные клиенты, выручка, задания) сохраняется между запусками:
+   * игрок может закрыть игру посреди дня и продолжить с того же места.
+   */
   prepareDay(): void {
-    this.data.servedToday = 0;
-    this.data.dayCoins = 0;
-    this.data.dayStars = 0;
-    this.data.dayBestStars = 0;
-    this.data.stats.daysPlayed += 1;
-    this.data.questsDay = this.data.day;
-    this.data.quests = generateDailyQuests(this.data.day, this.data.level);
+    const d = this.data;
+    if (d.questsDay !== d.day || d.quests.length === 0) {
+      d.questsDay = d.day;
+      d.quests = generateDailyQuests(d.day, d.level);
+    }
+    if (d.dayCounted !== d.day) {
+      d.dayCounted = d.day;
+      d.stats.daysPlayed += 1;
+    }
     this.requestSave();
+  }
+
+  /** Запомнить позицию в смене (v1.20): сколько клиентов уже обслужено, время дня и паники за день. */
+  saveDayProgress(slot: number, clockMinute: number, panics = this.data.dayPanics): void {
+    const d = this.data;
+    const s = Math.min(16, Math.max(0, Math.round(slot)));
+    const c = Math.min(24 * 60 + 5, Math.max(OPEN_MINUTE, Math.round(clockMinute)));
+    const p = Math.max(0, Math.round(panics));
+    if (d.daySlot === s && d.dayClock === c && d.dayPanics === p) return;
+    d.daySlot = s;
+    d.dayClock = c;
+    d.dayPanics = p;
+    this.requestSave();
+  }
+
+  /**
+   * Отметить, что смена завершена (итоги дня показаны). true — если завершаем впервые:
+   * бонус за идеальный день и статистика начисляются один раз, даже если игрок перезагрузит страницу на итогах.
+   */
+  markDayEnded(): boolean {
+    if (this.data.dayEnded) return false;
+    this.data.dayEnded = true;
+    this.requestSave();
+    return true;
   }
 
   openMinute(): number {

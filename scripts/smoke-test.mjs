@@ -224,8 +224,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.19.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.19.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.20.0, рейтинг 6+ и правовые разделы',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.20.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -782,14 +782,14 @@ async function main() {
     gText.slice(0, 160),
   );
   check(
-    'Энергия мини-игр (v1.19): в лобби запас «Лапки: 5 из 5», «запас полон», партия стоит 1 лапку, есть кнопки «+1 лапка за рекламу (4)» и «+1 лапка за 30 монет»',
-    gText.includes('Лапки: 5 из 5') && gText.includes('запас полон') && gText.includes('партия — 1 лапка') && gText.includes('+1 лапка за рекламу (4)') && gText.includes('+1 лапка за 30 монет'),
+    'Энергия мини-игр (v1.20): в лобби запас «Лапки: 5 из 5», «запас полон», партия стоит 1 лапку, есть кнопки «+2 лапки за рекламу (4)» и «+1 лапка за 20 монет»',
+    gText.includes('Лапки: 5 из 5') && gText.includes('запас полон') && gText.includes('партия — 1 лапка') && gText.includes('+2 лапки за рекламу (4)') && gText.includes('+1 лапка за 20 монет'),
     gText.slice(-260),
   );
   const energyStart = await page.evaluate(() => ({ info: window.__GS_DEBUG__.store.mgEnergyInfo(), energy: window.__GS_DEBUG__.store.data.minigames.energy }));
   check(
-    'Энергия мини-игр: старт с полным запасом (5), рекламных лапок сегодня 4, цена лапки 30 монет',
-    energyStart.info.energy === 5 && energyStart.info.max === 5 && energyStart.info.nextInMs === 0 && energyStart.info.adLeft === 4 && energyStart.info.adLimit === 4 && energyStart.info.coinPrice === 30 && energyStart.energy === 5,
+    'Энергия мини-игр: старт с полным запасом (5), рекламных лапок сегодня 4, цена лапки 20 монет',
+    energyStart.info.energy === 5 && energyStart.info.max === 5 && energyStart.info.nextInMs === 0 && energyStart.info.adLeft === 4 && energyStart.info.adLimit === 4 && energyStart.info.coinPrice === 20 && energyStart.energy === 5,
     JSON.stringify(energyStart),
   );
   await sleep(350);
@@ -884,6 +884,13 @@ async function main() {
       };
     };
     const coins0 = window.__GS_DEBUG__.store.data.coins;
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    if (!window.__realShowInterstitial) window.__realShowInterstitial = h.showInterstitial;
+    window.__interCalls = 0;
+    h.showInterstitial = () => {
+      window.__interCalls += 1;
+      return Promise.resolve();
+    };
     a.rng = mk(1);
     a.newGame();
     await new Promise((r) => setTimeout(r, 400));
@@ -907,7 +914,7 @@ async function main() {
     if (a.debugState().status === 'playing') a.debugForceLose();
     await new Promise((r) => setTimeout(r, 400));
     const st = a.debugState();
-    return { afterRound, st, res: a.lastResult, coins: window.__GS_DEBUG__.store.data.coins - coins0, mg: { ...window.__GS_DEBUG__.store.data.minigames } };
+    return { afterRound, st, res: a.lastResult, coins: window.__GS_DEBUG__.store.data.coins - coins0, mg: { ...window.__GS_DEBUG__.store.data.minigames }, inter: window.__interCalls };
   });
   await setGameTimeScale(6);
   check(
@@ -920,6 +927,7 @@ async function main() {
     m3end.st.status === 'ended' && m3end.st.movesLeft <= 0 && m3end.st.score >= 150 && m3end.res?.coins === 12 && m3end.mg.paidWins === 1 && m3end.mg.bestMatch3 === m3end.st.score && m3end.coins === 12,
     JSON.stringify({ status: m3end.st.status, movesLeft: m3end.st.movesLeft, score: m3end.st.score, round: m3end.st.round, res: m3end.res, mg: m3end.mg }),
   );
+  check('Реклама (v1.20): межстраничная не показывается в момент появления итогов партии — игрок сначала видит результат', m3end.inter === 0, `inter=${m3end.inter}`);
   await sleep(500);
   await shot('13c-match3-result.png');
   // «Продолжить за рекламу» в «Трёх в ряд»: на проигранной с нулём очков партии (без побочных монет) жмём кнопку с подменённым роликом
@@ -1129,6 +1137,38 @@ async function main() {
   await page.evaluate(() => {
     const h = window.__GS_DEBUG__.game.registry.get('hooks');
     if (window.__realShowRewarded) h.showRewarded = window.__realShowRewarded;
+  });
+  // v1.20: межстраничная реклама показывается при уходе с экрана итогов («К играм»), а не при его появлении
+  const resLeaveBtn = await page.evaluate(() => {
+    const g = window.__GS_DEBUG__.games;
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    g.lastAdAt = 0;
+    g.lastInterstitialAt = 0;
+    window.__interCalls = 0;
+    if (!window.__realShowInterstitial) window.__realShowInterstitial = h.showInterstitial;
+    h.showInterstitial = () => {
+      window.__interCalls += 1;
+      return Promise.resolve();
+    };
+    const sc = window.__GS_DEBUG__.salon;
+    const hits = [];
+    const walk = (o, ax, ay) => {
+      if (!o) return;
+      const x = ax + (o.x || 0);
+      const y = ay + (o.y || 0);
+      if (typeof o.text === 'string' && o.text === 'К играм') hits.push({ x, y });
+      if (Array.isArray(o.list)) o.list.forEach((c) => walk(c, x, y));
+    };
+    walk(sc.modal.panel, 0, 0);
+    return hits[hits.length - 1] ?? null;
+  });
+  if (resLeaveBtn) await clickW(resLeaveBtn.x, resLeaveBtn.y);
+  await sleep(550);
+  const interLeave = await page.evaluate(() => ({ calls: window.__interCalls, screen: window.__GS_DEBUG__.games?.screen ?? null }));
+  check('Реклама (v1.20): при уходе с экрана итогов («К играм») межстраничная показывается один раз', !!resLeaveBtn && interLeave.calls === 1 && interLeave.screen === 'lobby', JSON.stringify(interLeave));
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    if (window.__realShowInterstitial) h.showInterstitial = window.__realShowInterstitial;
   });
 
   // --- «Пазл»: портреты 4×4 один за другим — партия без конца; кусочки-пазлы с замками, поднос на фоне
@@ -1352,9 +1392,9 @@ async function main() {
     energyRegen.energy === 1 && energyRegen.nextInMs > 0 && energyRegen.nextInMs <= 480000 && gText.includes('Лапки: 1 из 5'),
     JSON.stringify({ ...energyRegen, text: gText.slice(-120) }),
   );
-  // покупка лапки за монеты (30 монет) кнопкой в лобби
+  // покупка лапки за монеты (v1.20: 20 монет) кнопкой в лобби
   const coinsBeforeBuy = await page.evaluate(() => window.__GS_DEBUG__.store.data.coins);
-  const coinBtnPos = await findTextPos('+1 лапка за 30');
+  const coinBtnPos = await findTextPos('+1 лапка за 20');
   if (coinBtnPos) await clickW(coinBtnPos.x, coinBtnPos.y);
   await sleep(400);
   const energyBought = await page.evaluate(() => ({
@@ -1363,8 +1403,8 @@ async function main() {
     coins: window.__GS_DEBUG__.store.data.coins,
   }));
   check(
-    'Энергия мини-игр: «+1 лапка за 30 монет» списывает 30 монет и добавляет лапку (2 из 5)',
-    !!coinBtnPos && energyBought.energy === 2 && energyBought.coinUsed === 1 && energyBought.coins === coinsBeforeBuy - 30,
+    'Энергия мини-игр: «+1 лапка за 20 монет» списывает 20 монет и добавляет лапку (2 из 5)',
+    !!coinBtnPos && energyBought.energy === 2 && energyBought.coinUsed === 1 && energyBought.coins === coinsBeforeBuy - 20,
     JSON.stringify({ energyBought, coinsBeforeBuy }),
   );
   // +1 лапка за рекламу (Rewarded) кнопкой в лобби
@@ -1374,7 +1414,7 @@ async function main() {
     h.showRewarded = () => Promise.resolve(true);
   });
   const adViewsE0 = await page.evaluate(() => window.__GS_DEBUG__.store.data.stats.adViews);
-  const adBtnPos = await findTextPos('+1 лапка за рекламу');
+  const adBtnPos = await findTextPos('+2 лапки за рекламу');
   if (adBtnPos) await clickW(adBtnPos.x, adBtnPos.y);
   await sleep(600);
   const energyAd = await page.evaluate(() => ({
@@ -1384,8 +1424,8 @@ async function main() {
   }));
   gText = await gameText();
   check(
-    'Энергия мини-игр: «+1 лапка за рекламу» показывает ролик, засчитывает просмотр и добавляет лапку (3 из 5, осталось 3 рекламы)',
-    !!adBtnPos && energyAd.energy === 3 && energyAd.adUsed === 1 && energyAd.adViews === adViewsE0 + 1 && gText.includes('+1 лапка за рекламу (3)'),
+    'Энергия мини-игр: «+2 лапки за рекламу» показывает ролик, засчитывает просмотр и добавляет 2 лапки (4 из 5, осталось 3 рекламы)',
+    !!adBtnPos && energyAd.energy === 4 && energyAd.adUsed === 1 && energyAd.adViews === adViewsE0 + 1 && gText.includes('+2 лапки за рекламу (3)'),
     JSON.stringify({ energyAd, adViewsE0 }),
   );
   // нет лапок: клик «Играть» открывает окно «Лапки закончились»; «Смотреть рекламу» возвращает в игру
@@ -1401,7 +1441,7 @@ async function main() {
   gText = await gameText();
   check(
     'Энергия мини-игр: без лапок партия не начинается — окно «Лапки закончились» с таймером, рекламой и покупкой за монеты',
-    gText.includes('Лапки закончились') && gText.includes('Следующая лапка через') && gText.includes('Смотреть рекламу: +1 лапка (3)') && gText.includes('Купить за 30 монет') && gText.includes('Лапки: 0 из 5'),
+    gText.includes('Лапки закончились') && gText.includes('Следующая лапка через') && gText.includes('Смотреть рекламу: +2 лапки (3)') && gText.includes('Купить за 20 монет') && gText.includes('Лапки: 0 из 5'),
     gText.slice(-220),
   );
   await sleep(200);
@@ -1419,8 +1459,8 @@ async function main() {
     adViews: window.__GS_DEBUG__.store.data.stats.adViews,
   }));
   check(
-    'Энергия мини-игр: в окне «Лапки закончились» реклама даёт лапку и сразу запускает выбранную партию',
-    !!dialogAdPos && energyDialogRes.screen === 'match3' && energyDialogRes.game === 'match3' && energyDialogRes.energy === 0 && energyDialogRes.adUsed === 2 && energyDialogRes.adViews === adViewsE1 + 1,
+    'Энергия мини-игр: в окне «Лапки закончились» реклама даёт +2 лапки (партия списывает одну — остаётся 1) и сразу запускает выбранную партию',
+    !!dialogAdPos && energyDialogRes.screen === 'match3' && energyDialogRes.game === 'match3' && energyDialogRes.energy === 1 && energyDialogRes.adUsed === 2 && energyDialogRes.adViews === adViewsE1 + 1,
     JSON.stringify(energyDialogRes),
   );
   await shot('13j2-games-energy-started.png');
@@ -1436,8 +1476,8 @@ async function main() {
   gText = await gameText();
   const energyLimit = await page.evaluate(() => window.__GS_DEBUG__.store.mgEnergyInfo());
   check(
-    'Энергия мини-игр: лимит рекламных лапок — 4 в день (кнопка «+1 лапка за рекламу (0)» неактивна)',
-    energyLimit.adLeft === 0 && gText.includes('+1 лапка за рекламу (0)') && gText.includes('Лапки: 2 из 5'),
+    'Энергия мини-игр: лимит рекламных лапок — 4 в день (кнопка «+2 лапки за рекламу (0)» неактивна)',
+    energyLimit.adLeft === 0 && gText.includes('+2 лапки за рекламу (0)') && gText.includes('Лапки: 2 из 5'),
     JSON.stringify({ adLeft: energyLimit.adLeft, text: gText.slice(-120) }),
   );
   await page.evaluate(() => {
@@ -1835,7 +1875,7 @@ async function main() {
     window.__GS_DEBUG__.salon.children.list.forEach(walk);
     return out.join(' | ');
   });
-  check('Таблица лидеров недели отрисована с игроком', socialText.includes('Таблица лидеров недели') && socialText.includes('Лапки и бантики'), '');
+  check('Рейтинг района отрисован с игроком и честно подписан (виртуальные соперники)', socialText.includes('Лучшие салоны района') && socialText.includes('виртуальные соперники') && socialText.includes('Соседи по району') && socialText.includes('Лапки и бантики'), socialText.slice(0, 160));
   const beforeVisit = await renoState();
   await clickW(534, 247); // кнопка «В гости» у первого гостя
   s = await waitFor((x) => x.modal === 'guestSalon', 6000);
@@ -1936,12 +1976,15 @@ async function main() {
   check('Купленные предметы недоступны для повторной покупки', (await page.evaluate(() => window.__GS_DEBUG__.store.canBuyDecor('floor_plant').reason)) === 'owned');
   // v1.13: мебель стала крупнее и соразмерной залу; гирлянда — широкая, для неё нужны широкие места под полками
   const decorSizes = await page.evaluate(() => {
-    const tex = (k) => { const t = window.__GS_DEBUG__.salon.textures.get(k); return { w: t.source[0].width, h: t.source[0].height }; };
+    // v1.20: текстуры растеризуются под фактическое разрешение экрана (zoom), поэтому меряем
+    // мировые размеры (растр / zoom) — они и есть то, как предмет выглядит в зале
+    const zoom = window.__GS_DEBUG__.viewport.layout.zoom || 1;
+    const tex = (k) => { const t = window.__GS_DEBUG__.salon.textures.get(k); return { w: Math.round(t.source[0].width / zoom), h: Math.round(t.source[0].height / zoom) }; };
     return { garland: tex('decor_wall_garland'), photo: tex('decor_wall_photo'), clock: tex('decor_wall_clock'), plant: tex('decor_floor_plant'), catbed: tex('decor_low_catbed'), hang: tex('decor_hang_plant') };
   });
   check(
-    'v1.13: гирлянда заметно шире фоторамки, напольные и настольные предметы соразмерны залу',
-    decorSizes.garland.w >= 280 && decorSizes.garland.w > decorSizes.photo.w * 1.5 && decorSizes.plant.h >= 230 && decorSizes.hang.h >= 250 && decorSizes.catbed.w >= 140,
+    'v1.13: гирлянда заметно шире фоторамки, напольные и настольные предметы соразмерны залу (мировые размеры)',
+    decorSizes.garland.w >= 190 && decorSizes.garland.w > decorSizes.photo.w * 1.5 && decorSizes.plant.h >= 160 && decorSizes.hang.h >= 170 && decorSizes.catbed.w >= 100,
     JSON.stringify(decorSizes),
   );
   const slotFits = await page.evaluate(() => {
@@ -2247,6 +2290,16 @@ async function main() {
   }
   check('Возврат в главное меню из паузы', backToMenu);
   await sleep(700);
+  // v1.20: задание дня и прогресс смены переживают перезапуск, а награду задания нельзя получить дважды
+  const questGuard = await page.evaluate(() => {
+    const s = window.__GS_DEBUG__.store;
+    s.questProgress('served', 99);
+    const got = s.claimQuest(0);
+    return { got: got ?? 0, claimed: s.data.quests[0].claimed, served: s.data.servedToday, daySlot: s.data.daySlot, dayCoins: s.data.dayCoins };
+  });
+  expectedCoins += questGuard.got;
+  await page.evaluate(() => window.__GS_DEBUG__.store.saveNow());
+  await sleep(300);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('grooming-salon-save-v1') || 'null'));
   check('Сейв записан в localStorage', !!saved && saved.coins === expectedCoins && saved.upgrades?.clipper === 1, `coins=${saved?.coins} (ожидалось ${expectedCoins}), clipper=${saved?.upgrades?.clipper}`);
   await page.reload({ waitUntil: 'load' });
@@ -2269,6 +2322,19 @@ async function main() {
   check('Прогресс восстановлен после перезагрузки', afterReload.coins === expectedCoins && afterReload.clipper === 1 && afterReload.stars >= 1 && afterReload.xp > 0, JSON.stringify({ coins: afterReload.coins, expect: expectedCoins, clipper: afterReload.clipper }));
   check('Ремонт, стиль и трофеи сохраняются', afterReload.reno.walls === 1 && afterReload.reno.floor === 1 && afterReload.style === 'mint' && afterReload.owned.includes('mint') && afterReload.collection.includes('first_star'), JSON.stringify({ reno: afterReload.reno, style: afterReload.style, coll: afterReload.collection }));
   check('Громкость звука сохраняется между запусками', Math.abs(afterReload.musicVolume - 0.7) < 0.06 && Math.abs(afterReload.sfxVolume - 0.5) < 0.06, `music=${afterReload.musicVolume.toFixed(2)}, sfx=${afterReload.sfxVolume.toFixed(2)}`);
+  const afterReloadDay = await page.evaluate(() => {
+    const s = window.__GS_DEBUG__.store;
+    s.questProgress('served', 99);
+    const again = s.claimQuest(0);
+    return { again: again ?? null, claimed: s.data.quests[0].claimed, served: s.data.servedToday, daySlot: s.data.daySlot, daysPlayed: s.data.stats.daysPlayed };
+  });
+  check(
+    'Задание дня и его награда переживают перезагрузку — повторно забрать нельзя',
+    questGuard.got > 0 && afterReloadDay.again === null && afterReloadDay.claimed === true && afterReloadDay.served === questGuard.served,
+    JSON.stringify({ before: questGuard, after: afterReloadDay }),
+  );
+  check('Прогресс смены сохранён (обслужено и номер следующего клиента)', afterReloadDay.served === questGuard.served && afterReloadDay.daySlot === questGuard.daySlot, `served=${afterReloadDay.served}, daySlot=${afterReloadDay.daySlot}`);
+  check('Счётчик сыгранных дней не растёт от перезагрузок', afterReloadDay.daysPlayed === 1, `daysPlayed=${afterReloadDay.daysPlayed}`);
   await refreshBox();
   await shot('14-menu-after-reload.png');
 
@@ -2345,12 +2411,13 @@ async function main() {
   await page.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 40000 });
   await refreshBox();
   s = await waitFor((x) => x.idle === true, 10000);
-  check('Повторный вход в салон (день 1): снова свободная минутка', s?.idle === true && s?.day === 1, `day=${s?.day}, idle=${s?.idle}`);
+  // v1.20: прогресс смены сохраняется между запусками — день продолжается с того же места
+  check('После перезагрузки смена продолжается с того же места: свободная минутка и счётчик обслуженных (2) сохранён', s?.idle === true && s?.day === 1 && s?.servedToday === 2 && s?.queueLeft === 2, `day=${s?.day}, idle=${s?.idle}, served=${s?.servedToday}, queue=${s?.queueLeft}`);
   await sleep(500);
   await clickW(880, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true, 12000);
-  check('Гость приглашён кнопкой «Позвать гостя»', s?.clientCardOpen === true && s?.idle === false, `card=${s?.clientCardOpen}, idle=${s?.idle}`);
-  check('Маршрут после перезагрузки сохранён (глазки/ушки у Луны)', s?.route?.[0] === 'ears' && s?.route?.includes('scissors'), JSON.stringify(s?.route));
+  check('Гость приглашён кнопкой «Позвать гостя» (следующий по очереди — Мия)', s?.clientCardOpen === true && s?.idle === false && s?.petId === 'mia', `card=${s?.clientCardOpen}, idle=${s?.idle}, pet=${s?.petId}`);
+  check('Маршрут Мии после перезагрузки тот же (стрижка → глазки → коготки …)', JSON.stringify(s?.route) === JSON.stringify(['cut', 'ears', 'nails', 'wash', 'care', 'towel', 'dry']), JSON.stringify(s?.route));
   await sleep(250);
   await page.keyboard.press('Enter');
   await waitFor((x) => x.stage === x.route[0] && x.stage !== 'intro' && !x.modalOpen, 5000);
@@ -2896,8 +2963,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.19.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.19.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.20.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.20.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

@@ -25,7 +25,11 @@ export function hires(def: SvgDef, factor: number): SvgDef {
   return { key: def.key, svg, w: Math.round(def.w * factor), h: Math.round(def.h * factor) };
 }
 
-/** Загружает SVG в TextureManager как изображение (асинхронно). */
+/**
+ * Загружает SVG в TextureManager как изображение (асинхронно).
+ * v1.20: перед загрузкой в WebGL картинка декодируется (img.decode) — иначе растеризация SVG
+ * происходит синхронно внутри texImage2D и вешает кадр на сотни миллисекунд.
+ */
 export function addSvgTexture(scene: Phaser.Scene, key: string, svg: string): Promise<void> {
   return new Promise((resolve) => {
     if (scene.textures.exists(key)) {
@@ -34,13 +38,18 @@ export function addSvgTexture(scene: Phaser.Scene, key: string, svg: string): Pr
     }
     const img = new Image();
     img.decoding = 'async';
-    img.onload = () => {
+    const commit = (): void => {
       try {
         if (!scene.textures.exists(key)) scene.textures.addImage(key, img);
       } catch (err) {
         console.warn('[texture] add failed', key, err);
       }
       resolve();
+    };
+    img.onload = () => {
+      // асинхронное декодирование вне главного потока (где поддерживается); при ошибке — как раньше
+      if (typeof img.decode === 'function') img.decode().then(commit, commit);
+      else commit();
     };
     img.onerror = () => {
       console.warn('[texture] load failed', key);

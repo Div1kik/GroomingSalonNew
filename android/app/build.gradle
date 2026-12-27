@@ -8,14 +8,18 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode/versionName должны совпадать с src/game/version.ts (от них зависит обновление «поверх»)
-        versionCode 30
-        versionName "1.19.0"
+        versionCode 31
+        versionName "1.20.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        // BuildConfig.GS_UPDATER: мост автообновления APK — только в debug-сборке (v1.20)
+        buildConfig true
     }
     signingConfigs {
         // Стабильный тестовый ключ в репозитории: APK из каждой сборки подписан одинаково,
@@ -39,6 +43,7 @@ android {
                 keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: ''
                 keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: ''
             } else {
+                // Заглушка для конфигурации: релизная сборка без ключа запрещена (см. guard ниже).
                 storeFile file('../debug.keystore')
                 storePassword 'android'
                 keyAlias 'androiddebugkey'
@@ -49,11 +54,26 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            buildConfigField "boolean", "GS_UPDATER", "true"
         }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.release
+            // v1.20: в магазинных сборках нет самообновления APK из GitHub — только обновления через магазин
+            buildConfigField "boolean", "GS_UPDATER", "false"
+        }
+    }
+}
+
+// Релизную сборку нельзя подписать отладочным ключом: без ключа из секретов CI задача падает,
+// а не выпускает APK/AAB с тестовой подписью (v1.20).
+gradle.taskGraph.whenReady { graph ->
+    def wantsRelease = graph.allTasks.any { t -> t.name.equalsIgnoreCase("assembleRelease") || t.name.equalsIgnoreCase("bundleRelease") }
+    if (wantsRelease) {
+        def ks = System.getenv("ANDROID_KEYSTORE_FILE")
+        if (!ks || !file(ks).exists()) {
+            throw new GradleException("Нет ключа релизной подписи: задайте ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD (секреты ANDROID_KEYSTORE_* в CI).")
         }
     }
 }

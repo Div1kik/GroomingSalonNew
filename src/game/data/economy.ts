@@ -67,6 +67,8 @@ export function applyDailyGift(data: SaveData, now: number = Date.now()): number
 
 export const OFFLINE_MIN_HOURS = 0.25; // меньше 15 минут — не показываем «С возвращением»
 export const OFFLINE_BASE_CAP_HOURS = 4;
+/** Множитель пассивного дохода (v1.20): возвращение стало выгоднее — ×1,5 к прежней ставке. */
+export const OFFLINE_RATE_MULT = 1.5;
 
 export interface OfflineInfo {
   coins: number;
@@ -95,7 +97,7 @@ export function computeOfflineIncome(data: SaveData, now: number, rewardMult: nu
   }
   const hasStaff = staff > 0 || empRate > 0;
   const rateBase = staff * 15 + empRate + (mode247 ? 25 : 0);
-  const rate = rateBase * rewardMult * (mode247 ? 1.25 : 1);
+  const rate = rateBase * rewardMult * (mode247 ? 1.25 : 1) * OFFLINE_RATE_MULT;
   const capHours = OFFLINE_BASE_CAP_HOURS + (mode247 ? 4 : 0) + (staff >= 3 ? 2 : 0);
   const last = data.lastSeen || 0;
   if (!hasStaff && !mode247) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247 };

@@ -79,10 +79,12 @@ export const MG_ENERGY_MAX = 5;
 export const MG_ENERGY_REGEN_MS = 8 * 60 * 1000;
 /** Сколько лапок стоит одна партия. */
 export const MG_ENERGY_COST = 1;
-/** Сколько лапок в день можно получить за рекламу. */
+/** Сколько раз в день можно получить лапки за рекламу. */
 export const MG_ENERGY_AD_LIMIT = 4;
-/** Цена одной лапки в монетах. */
-export const MG_ENERGY_COIN_PRICE = 30;
+/** Сколько лапок даёт один рекламный ролик (v1.20: +2 вместо +1 — награда за ролик заметнее). */
+export const MG_ENERGY_AD_REWARD = 2;
+/** Цена одной лапки в монетах (v1.20: 20 вместо 30 — лапка выгоднее партии за 10–12 монет). */
+export const MG_ENERGY_COIN_PRICE = 20;
 
 /** Сохранение мини-игр (внутри SaveData). */
 export interface MinigamesSave {

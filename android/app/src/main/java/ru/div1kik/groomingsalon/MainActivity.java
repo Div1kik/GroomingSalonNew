@@ -28,13 +28,16 @@ public class MainActivity extends BridgeActivity {
         // экран не гаснет во время игры
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
-        // мост для автообновления APK: версия установленной сборки и установка новой поверх старой
-        try {
-            if (getBridge() != null && getBridge().getWebView() != null) {
-                getBridge().getWebView().addJavascriptInterface(new UpdaterBridge(), "GSUpdater");
+        // мост для автообновления APK (версия сборки и установка новой поверх старой) —
+        // только в debug-сборке: магазинные релизы обновляются через RuStore / Google Play (v1.20)
+        if (BuildConfig.GS_UPDATER) {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().addJavascriptInterface(new UpdaterBridge(), "GSUpdater");
+                }
+            } catch (Exception ignored) {
+                // веб-часть просто не увидит мост и обновление не предложит
             }
-        } catch (Exception ignored) {
-            // веб-часть просто не увидит мост и обновление не предложит
         }
     }
 

@@ -204,7 +204,7 @@ function loadYandexSdk(): Promise<void> {
         window.clearTimeout(timer);
         resolve();
       };
-      const timer = window.setTimeout(done, 5000);
+      const timer = window.setTimeout(done, 2500);
       sc.onload = done;
       sc.onerror = done;
       document.head.appendChild(sc);
@@ -276,6 +276,7 @@ export class PlatformHooks {
   private bannerOn = false;
   private lastInterstitialAt = 0;
   private pendingScore = 0;
+  private readySent = false;
 
   constructor(private info: PlatformInfo) {
     try {
@@ -312,13 +313,28 @@ export class PlatformHooks {
     return this.info.platform === 'vk' && !!this.info.sdk?.send;
   }
 
+  /** Инициализация площадки при запуске: VK Bridge шлёт VKWebAppInit. */
   ready(): void {
+    try {
+      if (this.info.platform === 'vk' && this.info.sdk) {
+        void this.info.sdk.send('VKWebAppInit');
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Игра действительно загружена и показывает меню. Требование Яндекс Игр: LoadingAPI.ready()
+   * вызывается, когда игрок уже может взаимодействовать с игрой (v1.20: раньше звали сразу после
+   * создания Phaser.Game — до готовности меню, и лоадер площадки исчезал на пустом экране).
+   */
+  gameReady(): void {
+    if (this.readySent) return;
+    this.readySent = true;
     try {
       if (this.info.platform === 'yandex' && this.info.sdk?.features?.LoadingAPI) {
         this.info.sdk.features.LoadingAPI.ready();
-      }
-      if (this.info.platform === 'vk' && this.info.sdk) {
-        void this.info.sdk.send('VKWebAppInit');
       }
     } catch {
       /* ignore */

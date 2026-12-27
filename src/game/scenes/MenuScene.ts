@@ -118,6 +118,8 @@ export class MenuScene extends Phaser.Scene {
     this.built = true;
     if (audio.unlocked) audio.startAmbient();
     window.__GS_READY__ = true;
+    // Яндекс Игры: сообщаем площадке, что игра готова (LoadingAPI.ready) — меню уже на экране (v1.20)
+    this.hooks.gameReady();
     // текстуры салона догружаются в фоне по одной, пока игрок в меню: старт больше не «замерзает».
     // Вслед за ними готовим и текстуры первого клиента дня, чтобы вход в салон был мгновенным.
     window.setTimeout(() => {

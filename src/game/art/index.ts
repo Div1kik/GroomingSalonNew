@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { hires, addSvgTexture, type SvgDef } from './svg';
+import { viewport } from '../systems/Viewport';
 import type { PetId, Expression, FurState } from '../types';
 import { UI_ICONS, PARTICLE_TEXTURES } from './icons';
 import { MG_ICONS, MG_FACES } from './minigames';
@@ -55,19 +56,53 @@ export const EQ_SIZE: Record<string, { w: number; h: number }> = {
   staff: { w: 260, h: 420 },
 };
 
+/* ------------------------- плотность растровых текстур (v1.20) ------------------------- */
+
 /**
- * Текстуры для быстрого старта (BootScene → меню): только иконки интерфейса,
- * частицы и логотип. Тяжёлые текстуры салона (оборудование, питомцы, мебель)
- * догружаются в фоне, пока игрок в меню, — запуск перестал «замерзать».
+ * Сколько device-пикселей приходится на мировую единицу (zoom холста) и DPR экрана.
+ * Раньше все текстуры растеризовались с фиксированным запасом (иконки 2×, питомцы 1,25×),
+ * и на 1280×720 это давало миллионы лишних пикселей: загрузка в GPU «замерзала» на старте.
+ * Теперь запас считается от реального разрешения экрана: на обычном мониторе текстуры меньше,
+ * на HiDPI и больших экранах — как прежде.
+ */
+function worldZoom(): number {
+  try {
+    const z = viewport.layout.zoom;
+    return z > 0 ? z : 1;
+  } catch {
+    return 1;
+  }
+}
+/** Масштаб растров UI-иконок: 1× на 1280×720, до 2× на HiDPI и больших мониторах. */
+const iconFactor = (): number => Math.min(2, Math.max(1, Math.round(worldZoom() * 4) / 4));
+/** Масштаб питомцев, украшений и наложений (дизайн 520): 1× на обычных экранах, 1,25× на HiDPI/больших. */
+const petFactor = (): number => (worldZoom() >= 1.5 ? 1.25 : 1);
+/** Масштаб оборудования и мебели: 1×…2× по фактическому разрешению. */
+const bigFactor = (): number => Math.min(2, Math.max(1, Math.round(worldZoom() * 4) / 4));
+const logoFactor = (): number => Math.min(1.4, Math.max(1, Math.round(worldZoom() * 4) / 4));
+
+/** Иконки и частицы, которые реально нужны главному меню и его окнам (остальное — в фоновой догрузке салона). */
+const MENU_TEXTURE_KEYS = new Set([
+  'icon_ad', 'icon_arrow', 'icon_cabinet', 'icon_check', 'icon_clipper', 'icon_close', 'icon_coin',
+  'icon_fullscreen', 'icon_gear', 'icon_gift', 'icon_heart', 'icon_info', 'icon_paw', 'icon_play',
+  'icon_sound_off', 'icon_sound_on', 'icon_sparkle', 'icon_staff', 'icon_star', 'icon_trophy', 'icon_warning',
+  'icon_friends', 'icon_share',
+]);
+
+/**
+ * Текстуры для быстрого старта (BootScene → меню): только то, что видно в меню сразу
+ * (иконки кнопок и стартовых окон + логотип) — 24 текстуры вместо 66. Всё остальное
+ * (иконки салона, частицы, мини-игры, оборудование, питомцы, мебель) догружается в фоне.
  */
 export function buildBootTextureDefs(): SvgDef[] {
   const defs: SvgDef[] = [];
-  for (const d of UI_ICONS) defs.push(hires(d, 2));
-  // мини-игры (v1.13): иконки кнопок и карточек
-  for (const d of MG_ICONS) defs.push(hires(d, 2));
-  defs.push(...PARTICLE_TEXTURES);
-  // логотип в меню показывается 700×282 — 1,4× запаса достаточно для чёткости и вдвое легче
-  defs.push(hires(LOGO, 1.4));
+  const f = iconFactor();
+  for (const d of UI_ICONS) if (MENU_TEXTURE_KEYS.has(d.key)) defs.push(hires(d, f));
+  // мини-игры (v1.13): «Друзья» и «Поделиться» видны в меню VK
+  for (const d of MG_ICONS) if (MENU_TEXTURE_KEYS.has(d.key)) defs.push(hires(d, f));
+  for (const d of PARTICLE_TEXTURES) if (MENU_TEXTURE_KEYS.has(d.key)) defs.push(d);
+  // логотип в меню показывается 700×282 — запас по фактическому масштабу экрана
+  defs.push(hires(LOGO, logoFactor()));
   return defs;
 }
 
@@ -79,6 +114,12 @@ export function buildBootTextureDefs(): SvgDef[] {
  */
 export function buildSalonTextureDefs(): SvgDef[] {
   const defs: SvgDef[] = [];
+  const boot = new Set(buildBootTextureDefs().map((d) => d.key));
+  const f = iconFactor();
+  const pf = petFactor();
+  const bf = bigFactor();
+  // Порядок = приоритет: сначала то, что нужно салону в первую же секунду
+  // (оборудование, инструменты, персонал), затем товары и иконки HUD, наложения питомца.
   const big: SvgDef[] = [
     EQ_TABLE,
     EQ_MAT,
@@ -100,27 +141,32 @@ export function buildSalonTextureDefs(): SvgDef[] {
     CALM_BUBBLE,
     HAND_HINT,
   ];
-  for (const d of big) defs.push(hires(d, 2));
-
-  // аватары генерируемых и редких питомцев создаются лениво вместе с их текстурами
-  for (const id of PET_IDS) {
-    defs.push(hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25));
-  }
-  // «Лавка мелочей»: иконки товаров и «надеваемые» украшения (в координатах питомца)
-  for (const d of ITEM_ICONS) defs.push(hires(d, 2));
-  // «Обустройство салона»: спрайты мебели и иконки для витрины/обстановки
-  for (const it of DECOR_ITEMS) {
-    defs.push(hires(decorSprite(it.id), 1.5));
-    defs.push(hires(decorIcon(it.id), 2));
-  }
-  for (const d of WEAR_TEXTURES) defs.push(hires(d, 1.25));
-  // мини-игры (v1.13): мордочки зверят для плиток и фигурок
-  for (const d of MG_FACES) defs.push(hires(d, 2));
+  for (const d of big) defs.push(hires(d, bf));
+  // «Лавка мелочей»: иконки товаров (лоток лакомств под сердечком)
+  for (const d of ITEM_ICONS) defs.push(hires(d, f));
+  // иконки HUD салона, ремонта и мини-игр, которых нет в меню
+  for (const d of UI_ICONS) if (!boot.has(d.key)) defs.push(hires(d, f));
+  for (const d of MG_ICONS) if (!boot.has(d.key)) defs.push(hires(d, f));
+  for (const d of PARTICLE_TEXTURES) if (!boot.has(d.key)) defs.push(d);
+  // наложения состояния питомца (пыль, пена, мокрость) — нужны к приходу первого гостя
   defs.push(
-    hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, 1.25),
-    hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, 1.25),
-    hires({ key: 'ov_wet', svg: wetOverlaySVG(), w: 520, h: 520 }, 1.25),
+    hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, pf),
+    hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, pf),
+    hires({ key: 'ov_wet', svg: wetOverlaySVG(), w: 520, h: 520 }, pf),
   );
+  // аватары базовых питомцев (генерируемые создаются лениво вместе с их текстурами)
+  for (const id of PET_IDS) {
+    defs.push(hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, pf >= 1.25 ? 1.25 : 1));
+  }
+  // «Обустройство салона»: спрайты мебели и иконки для витрины/обстановки
+  const decorF = Math.min(1.5, Math.max(1, Math.round(worldZoom() * 4) / 4));
+  for (const it of DECOR_ITEMS) {
+    defs.push(hires(decorSprite(it.id), decorF));
+    defs.push(hires(decorIcon(it.id), f));
+  }
+  for (const d of WEAR_TEXTURES) defs.push(hires(d, pf));
+  // мини-игры (v1.13): мордочки зверят для плиток и фигурок
+  for (const d of MG_FACES) defs.push(hires(d, f));
   return defs;
 }
 
@@ -188,16 +234,17 @@ export async function ensurePetTextures(scene: Phaser.Scene, id: PetId, onlyFur?
     jobs.push({ key, svg });
   };
   // аватар для карточек и окон (для базовых уже создан на старте)
+  const pf = petFactor();
   if (!scene.textures.exists(avatarKey(id))) {
-    add(avatarKey(id), hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, 1.25).svg);
+    add(avatarKey(id), hires({ key: avatarKey(id), svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, pf >= 1.25 ? 1.25 : 1).svg);
   }
   const furs = onlyFur ? [onlyFur] : FUR_STATES;
   for (const fur of furs) {
     for (const expr of EXPRESSIONS) {
-      add(petKey(id, fur, expr), hires({ key: petKey(id, fur, expr), svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25).svg);
+      add(petKey(id, fur, expr), hires({ key: petKey(id, fur, expr), svg: petSVG(id, fur, expr), w: 520, h: 520 }, pf).svg);
     }
     const bKey = petBlinkKey(id, fur);
-    add(bKey, hires({ key: bKey, svg: petSVG(id, fur, 'normal', true), w: 520, h: 520 }, 1.25).svg);
+    add(bKey, hires({ key: bKey, svg: petSVG(id, fur, 'normal', true), w: 520, h: 520 }, pf).svg);
   }
   for (const job of jobs) {
     if (!scene.textures.exists(job.key)) await addSvgTexture(scene, job.key, job.svg);
@@ -209,7 +256,7 @@ export async function ensurePetTextures(scene: Phaser.Scene, id: PetId, onlyFur?
 export async function ensurePetTexture(scene: Phaser.Scene, id: PetId, fur: FurState, expr: Expression): Promise<void> {
   const key = petKey(id, fur, expr);
   if (scene.textures.exists(key)) return;
-  const def = hires({ key, svg: petSVG(id, fur, expr), w: 520, h: 520 }, 1.25);
+  const def = hires({ key, svg: petSVG(id, fur, expr), w: 520, h: 520 }, petFactor());
   await addSvgTexture(scene, key, def.svg);
 }
 

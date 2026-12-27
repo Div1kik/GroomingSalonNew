@@ -221,6 +221,9 @@ export class AudioEngine {
   private padBuffers = new Map<string, AudioBuffer>();
   private deferred: Array<() => void> = [];
   private deferredTimer: number | null = null;
+  private deferredIdle: number | null = null;
+  /** Очередь отложенного синтеза пэдов (v1.20): строятся по одному в простое, чтобы не морозить кадры. */
+  private padQueue: string[] = [];
   private padsReady = 0;
 
   private loops = new Map<LoopName, LoopHandle>();
@@ -342,21 +345,35 @@ export class AudioEngine {
     this.ambBus.connect(comp);
     this.applyVolumes(0.01);
 
-    // Синтез сэмплов идёт порциями уже после жеста (в setTimeout), чтобы первый тап
-    // и запуск звука не подвешивали кадр. Порядок: ядро (UI/эффекты/голоса) → инструменты
-    // музыки → лупы → подложки времени суток → фанфары → пэд-аккорды.
+    // Синтез сэмплов идёт порциями уже после жеста (в простое браузера, по коротким срезам), чтобы первый тап
+    // и запуск звука не подвешивали кадр. Порядок: лёгкие эффекты → голоса → инструменты музыки → лупы →
+    // подложки времени суток → фанфары; пэды-аккорды (самые тяжёлые) синтезируются лениво по одному (v1.20).
     const sr = ctx.sampleRate;
+    // пэды и подложки — низкочастотные: вдвое меньшая частота дискретизации вдвое дешевле, на слух не отличить
+    const lowSr = Math.min(sr, 22050);
+    this.padQueue = Object.keys(PAD_CHORDS);
     this.deferred = [
       () => {
         const t0 = performance.now();
-        const core = { ...buildLightSfx(sr), ...buildVoices(sr) };
+        const core = buildLightSfx(sr);
         for (const [name, list] of Object.entries(core)) {
           this.oneShots.set(
             name,
             list.map((b) => this.toBuffer(b)),
           );
         }
-        this.renderMs = performance.now() - t0;
+        this.renderMs += performance.now() - t0;
+      },
+      () => {
+        const t0 = performance.now();
+        const core = buildVoices(sr);
+        for (const [name, list] of Object.entries(core)) {
+          this.oneShots.set(
+            name,
+            list.map((b) => this.toBuffer(b)),
+          );
+        }
+        this.renderMs += performance.now() - t0;
       },
       () => {
         for (const [name, b] of Object.entries(buildInst(sr))) this.instBuffers.set(name, this.toBuffer(b));
@@ -365,7 +382,7 @@ export class AudioEngine {
         for (const [name, b] of Object.entries(buildLoops(sr))) this.loopBuffers.set(name as LoopName, this.toBuffer(b));
       },
       () => {
-        const { beds, bird, cricket } = buildBeds(sr);
+        const { beds, bird, cricket } = buildBeds(lowSr);
         for (const th of THEMES) this.bedBuffers.set(th, this.toBuffer(beds[th]));
         this.birdBuffers = bird.map((b) => this.toBuffer(b));
         this.cricketBuffers = cricket.map((b) => this.toBuffer(b));
@@ -379,30 +396,50 @@ export class AudioEngine {
           );
         }
       },
-      ...Object.keys(PAD_CHORDS).map((name) => () => {
-        const tp = performance.now();
-        this.padBuffers.set(name, this.toBuffer(buildPad(sr, name)));
-        this.padMs += performance.now() - tp;
-        this.padsReady += 1;
-      }),
     ];
     this.deferredTimer = window.setTimeout(() => this.pumpDeferred(), 20);
   }
 
   private pumpDeferred(): void {
-    if (!this.ctx || this.deferred.length === 0) {
+    if (!this.ctx || (this.deferred.length === 0 && this.padQueue.length === 0)) {
       this.deferredTimer = null;
+      this.deferredIdle = null;
       return;
     }
-    const job = this.deferred.shift()!;
+    let job: (() => void) | undefined = this.deferred.shift();
+    if (!job && this.padQueue.length > 0) {
+      // пэды — лениво, по одному: сначала нужные текущему настроению (их выносит вперёд scheduleStep)
+      const name = this.padQueue.shift()!;
+      if (!this.padBuffers.has(name)) {
+        const padSr = Math.min(this.ctx.sampleRate, 22050);
+        job = () => {
+          const tp = performance.now();
+          this.padBuffers.set(name, this.toBuffer(buildPad(padSr, name)));
+          this.padMs += performance.now() - tp;
+          this.padsReady += 1;
+        };
+      }
+    }
     try {
-      job();
+      job?.();
     } catch {
       /* пропускаем порцию */
     }
     // подложки готовы — если эмбиент уже запрашивали, запускаем их
     if (this.bedBuffers.size > 0 && this.ambientOn) this.ensureBeds();
-    this.deferredTimer = window.setTimeout(() => this.pumpDeferred(), 24);
+    // следующая порция — в простое браузера (короткий срез между кадрами); без requestIdleCallback — таймер
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      this.deferredIdle = ric(
+        () => {
+          this.deferredIdle = null;
+          this.pumpDeferred();
+        },
+        { timeout: 300 },
+      );
+    } else {
+      this.deferredTimer = window.setTimeout(() => this.pumpDeferred(), 24);
+    }
   }
 
   private toBuffer(b: Buf): AudioBuffer {
@@ -733,6 +770,8 @@ export class AudioEngine {
     // пэд-аккорд в начале такта
     if (i === 0) {
       const pad = this.padBuffers.get(chord.pad);
+      // нужный аккорда ещё не синтезирован — ставим его в начало очереди (появится через пару тактов)
+      if (!pad && !this.padQueue.includes(chord.pad)) this.padQueue.unshift(chord.pad);
       if (pad) {
         try {
           const src = ctx.createBufferSource();
@@ -875,6 +914,7 @@ export class AudioEngine {
       loops: this.loopBuffers.size,
       beds: this.bedBuffers.size,
       pads: this.padsReady,
+      padsPending: this.padQueue.length,
       deferredPending: this.deferred.length,
       scheduledNotes: this.scheduledNotes,
       activeLoops: [...this.loops.keys()],

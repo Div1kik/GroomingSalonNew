@@ -25,6 +25,7 @@ import {
   M3_ROUND_MOVES,
   M3_ROWS,
   MG_DAILY_LIMIT,
+  MG_ENERGY_AD_REWARD,
   MG_ENERGY_MAX,
   MG_PAY_MIN,
   PZ_COUNT,
@@ -152,6 +153,8 @@ export class MinigamesUI {
   private puzzleSeq = 0;
   /** Последняя межстраничная реклама между партиями (не чаще раза в 2 минуты). */
   private lastInterstitialAt = 0;
+  /** Когда последний раз показывали рекламу (любую) — межстраничная не идёт сразу после rewarded (v1.20). */
+  private lastAdAt = 0;
   // v1.19: энергия мини-игр («лапки») — обновление подписей раз в полсекунды и окно «Лапки закончились»
   private uiTick: Phaser.Time.TimerEvent | null = null;
   private energyOverlay: Phaser.GameObjects.Container | null = null;
@@ -256,9 +259,10 @@ export class MinigamesUI {
     if (this.lobbyEnergyText) this.lobbyEnergyText.setText(`Лапки: ${info.energy} из ${info.max}`);
     if (this.lobbyEnergyTimer) this.lobbyEnergyTimer.setText(timerStr);
     this.paintPaws(this.lobbyPaws, info.energy);
+    const roomForAd = info.energy <= info.max - MG_ENERGY_AD_REWARD;
     if (this.lobbyAdBtn) {
-      this.lobbyAdBtn.setLabel(`+1 лапка за рекламу (${info.adLeft})`);
-      this.lobbyAdBtn.setEnabled(!full && info.adLeft > 0 && !this.adBusy);
+      this.lobbyAdBtn.setLabel(`+${MG_ENERGY_AD_REWARD} лапки за рекламу (${info.adLeft})`);
+      this.lobbyAdBtn.setEnabled(roomForAd && info.adLeft > 0 && !this.adBusy);
     }
     if (this.lobbyCoinBtn) {
       this.lobbyCoinBtn.setLabel(`+1 лапка за ${info.coinPrice} монет`);
@@ -269,8 +273,8 @@ export class MinigamesUI {
       if (this.dialogEnergyTimer) this.dialogEnergyTimer.setText(info.nextInMs > 0 ? `Следующая лапка через ${MinigamesUI.fmtTime(info.nextInMs)}` : 'Запас лапок полон');
       this.paintPaws(this.dialogPaws, info.energy);
       if (this.dialogAdBtn) {
-        this.dialogAdBtn.setLabel(info.adLeft > 0 ? `Смотреть рекламу: +1 лапка (${info.adLeft})` : 'Реклама на сегодня исчерпана');
-        this.dialogAdBtn.setEnabled(info.adLeft > 0 && !this.adBusy && !full);
+        this.dialogAdBtn.setLabel(info.adLeft > 0 ? `Смотреть рекламу: +${MG_ENERGY_AD_REWARD} лапки (${info.adLeft})` : 'Реклама на сегодня исчерпана');
+        this.dialogAdBtn.setEnabled(info.adLeft > 0 && !this.adBusy && roomForAd);
       }
       if (this.dialogCoinBtn) {
         this.dialogCoinBtn.setLabel(`Купить за ${info.coinPrice} монет`);
@@ -342,7 +346,7 @@ export class MinigamesUI {
       w: pw - 72,
       h: 50,
       icon: 'icon_ad',
-      label: 'Смотреть рекламу: +1 лапка',
+      label: `Смотреть рекламу: +${MG_ENERGY_AD_REWARD} лапки`,
       color: 'gold',
       fontSize: 18,
       radius: 25,
@@ -357,7 +361,7 @@ export class MinigamesUI {
       w: pw - 72,
       h: 50,
       icon: 'icon_coin',
-      label: 'Купить лапку',
+      label: 'Купить за 20 монет',
       color: 'cream',
       fontSize: 18,
       radius: 25,
@@ -384,11 +388,11 @@ export class MinigamesUI {
     this.refreshEnergyUi();
   }
 
-  /** «+1 лапка за рекламу» (и в лобби, и в окне «Лапки закончились»). */
+  /** «+2 лапки за рекламу» (и в лобби, и в окне «Лапки закончились»). */
   private async onEnergyAd(): Promise<void> {
     if (this.adBusy) return;
     const info = this.store.mgEnergyInfo();
-    if (info.adLeft <= 0 || info.energy >= info.max) return;
+    if (info.adLeft <= 0 || info.energy > info.max - MG_ENERGY_AD_REWARD) return;
     this.adBusy = true;
     this.refreshEnergyUi();
     const ok = await this.watchAd(AD_PLACEMENTS.minigameEnergy);
@@ -436,14 +440,20 @@ export class MinigamesUI {
     } else {
       showToast(this.scene, 'Реклама сейчас недоступна — попробуйте позже', { icon: 'icon_ad', y: 96, duration: 2400 });
     }
+    this.lastAdAt = Date.now();
     return ok;
   }
 
-  /** Межстраничная реклама в естественной паузе между партиями (не чаще раза в 2 минуты). */
+  /**
+   * Межстраничная реклама в естественной паузе между партиями (не чаще раза в 2 минуты).
+   * v1.20: вызывается только при уходе с экрана итогов (а не в момент его появления — игрок
+   * сначала видит результат) и не показывается сразу после rewarded-ролика.
+   */
   async maybeInterstitial(): Promise<void> {
     if (!this.opts.showInterstitial) return;
     const now = Date.now();
     if (now - this.lastInterstitialAt < 120000) return;
+    if (now - this.lastAdAt < 90000) return;
     this.lastInterstitialAt = now;
     try {
       await this.opts.showInterstitial();
@@ -718,7 +728,7 @@ export class MinigamesUI {
         radius: 26,
         onClick: () => {
           audio.play('click');
-          this.goLobby();
+          void this.maybeInterstitial().then(() => this.goLobby());
         },
       }),
     );
@@ -1305,8 +1315,8 @@ export class Match3Game extends BaseGame {
     this.select(null);
     audio.play(lose ? 'error' : 'success');
     const res = this.submitRun();
-    // межстраничная реклама — только в естественной паузе после результативной партии
-    if (this.score >= MG_PAY_MIN.match3) void this.ui.maybeInterstitial();
+    // v1.20: межстраничная реклама здесь не показывается — игрок сначала видит итог партии;
+    // ролик может показаться только при уходе с экрана итогов («Ещё раз» / «К играм»).
     this.overlayRoot = this.ui.showResult({
       root: this.root,
       x: M3_BX,
@@ -1953,8 +1963,7 @@ export class BlockGame extends BaseGame {
     this.clearDrag();
     audio.play('error');
     const res = this.submitRun();
-    // межстраничная реклама — только в естественной паузе после результативной партии
-    if (this.score >= MG_PAY_MIN.tetris) void this.ui.maybeInterstitial();
+    // v1.20: межстраничная реклама — только при уходе с экрана итогов (см. Match3Game.finish)
     this.overlayRoot = this.ui.showResult({
       root: this.root,
       x: BP_BX,

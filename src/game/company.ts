@@ -20,8 +20,9 @@ export const AGE_RATING_NOTE = '6+ · без насилия, азартных и
  * Пока URL пустые — игра показывает текст без кнопок-ссылок.
  */
 export const SUPPORT_URL = '';
-export const PRIVACY_URL = '';
-export const TERMS_URL = '';
+/** Публичные веб-страницы документов (собираются из docs/*.md в public/*.html, лежат на GitHub Pages). */
+export const PRIVACY_URL = 'https://div1kik.github.io/GroomingSalonNew/privacy.html';
+export const TERMS_URL = 'https://div1kik.github.io/GroomingSalonNew/terms.html';
 
 /** Краткий правовой текст для окна «Об игре» и экрана согласия при первом запуске во VK. */
 export const LEGAL_SHORT = {

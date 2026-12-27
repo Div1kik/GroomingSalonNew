@@ -42,17 +42,18 @@ export class BootScene extends Phaser.Scene {
           document.fonts.load('800 16px Nunito', 'Лапки и бантики 0123456789'),
           document.fonts.load('900 16px Nunito', 'Лапки и бантики 0123456789'),
         ]),
-        new Promise((r) => setTimeout(r, 2000)),
+        new Promise((r) => setTimeout(r, 900)),
       ]);
     } catch {
       /* шрифт не критичен */
     }
 
-    // только лёгкий набор для меню: тяжёлые текстуры салона догружаются в фоне уже в меню
+    // только лёгкий набор для меню (~24 текстуры): тяжёлые текстуры салона догружаются в фоне в меню.
+    // v1.20: по 4 текстуры за кадр и асинхронное декодирование (addSvgTexture) — без длинного «замерзания».
     const defs = buildBootTextureDefs();
     const total = defs.length;
     let done = 0;
-    const batch = 8;
+    const batch = 4;
     for (let i = 0; i < total; i += batch) {
       const chunk = defs.slice(i, i + batch);
       await Promise.all(chunk.map((d) => addSvgTexture(this, d.key, d.svg)));
