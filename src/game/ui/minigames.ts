@@ -59,6 +59,18 @@ import {
   type BpShape,
   type GameId,
 } from '../data/minigames';
+import {
+  LEADERBOARD_TOP_SHOWN,
+  NICK_MAX,
+  cacheScores,
+  fetchScores,
+  leaderboardGameLabel,
+  readCachedScores,
+  submitScore,
+  validateNickname,
+  type LeaderboardGame,
+  type LeaderboardRow,
+} from '../systems/Leaderboard';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import type { PetId } from '../types';
@@ -151,8 +163,17 @@ export interface MinigamesOpts {
  * ========================================================================= */
 
 export class MinigamesUI {
-  screen: 'lobby' | GameId = 'lobby';
+  screen: 'lobby' | GameId | 'leaders' = 'lobby';
   active: BaseGame | null = null;
+  /** Экран таблицы лидеров (v1.25): выбранная вкладка, загруженные строки и состояния. */
+  leadersGame: LeaderboardGame = 'match3';
+  private leadersRows: Record<LeaderboardGame, LeaderboardRow[] | null> = { match3: null, tetris: null };
+  private leadersLoading: Record<LeaderboardGame, boolean> = { match3: false, tetris: false };
+  private leadersError: Record<LeaderboardGame, boolean> = { match3: false, tetris: false };
+  private leadersSeq = 0;
+  private nickOverlay: Phaser.GameObjects.Container | null = null;
+  private nickInputEl: HTMLInputElement | null = null;
+  private nickErrorText: Phaser.GameObjects.Text | null = null;
   private content: Phaser.GameObjects.Container | null = null;
   private disposed = false;
   private puzzleSeq = 0;
@@ -211,6 +232,7 @@ export class MinigamesUI {
     this.uiTick?.remove();
     this.uiTick = null;
     this.hideEnergyDialog();
+    this.closeNickDialog();
     this.active?.flushRun();
     this.active?.destroy();
     this.active = null;
@@ -434,7 +456,19 @@ export class MinigamesUI {
       audio.play('coin');
       this.opts.onCoins?.();
     }
+    // v1.25: новый личный рекорд в «Трёх в ряд» / «Блоках» — отправляем в таблицу лидеров (если задан ник)
+    if (res.best && (id === 'match3' || id === 'tetris')) this.submitBest(id);
     return res;
+  }
+
+  /** Отправить лучший счёт игры в таблицу лидеров (только если игрок задал ник). */
+  submitBest(game: LeaderboardGame): void {
+    const prof = this.store.data.profile;
+    const score = this.store.bestMinigame(game);
+    if (!prof.nick || score <= 0) return;
+    void submitScore(game, prof.id, prof.nick, score).then((ok) => {
+      if (ok) analytics.track('leaderboard_submit', { [game]: 1 });
+    });
   }
 
   /** Rewarded-ролик площадки (продолжить партию). В браузере/APK рекламы нет → false. */
@@ -485,6 +519,7 @@ export class MinigamesUI {
     if (!this.content || this.disposed) return;
     this.flushActive();
     this.hideEnergyDialog();
+    this.closeNickDialog();
     this.content.removeAll(true);
     this.lobbyEnergyText = null;
     this.lobbyEnergyTimer = null;
@@ -493,8 +528,376 @@ export class MinigamesUI {
     this.lobbyCoinBtn = null;
     this.gameEnergyText = null;
     if (this.screen === 'lobby') this.buildLobby(this.content);
+    else if (this.screen === 'leaders') this.buildLeaders(this.content);
     else this.buildGame(this.content, this.screen);
     this.refreshEnergyUi();
+  }
+
+  /* =========================================================================
+   *  Таблица лидеров мини-игр (v1.25): вкладки «Три в ряд» / «Блоки»,
+   *  кросс-платформенный сервер Supabase, ник игрока вводится вручную.
+   * ========================================================================= */
+
+  /** Открыть экран таблицы лидеров (по умолчанию — вкладка «Три в ряд»). */
+  openLeaders(game: LeaderboardGame = 'match3'): void {
+    if (this.disposed) return;
+    this.screen = 'leaders';
+    this.leadersGame = game;
+    this.leadersLoading[game] = true;
+    this.leadersError[game] = false;
+    this.render();
+    void this.loadLeaders(game);
+  }
+
+  /** Отправить рекорды (если задан ник) и загрузить таблицу выбранной игры. */
+  private async loadLeaders(game: LeaderboardGame): Promise<void> {
+    const seq = ++this.leadersSeq;
+    this.leadersLoading[game] = true;
+    this.leadersError[game] = false;
+    if (this.screen === 'leaders' && !this.nickOverlay) this.render();
+    // отправляем текущие лучшие результаты обеих игр (сервер хранит максимум; без ника — не отправляем)
+    const prof = this.store.data.profile;
+    if (prof.nick) {
+      await Promise.all(
+        (['match3', 'tetris'] as LeaderboardGame[]).map((g) => {
+          const sc = this.store.bestMinigame(g);
+          return sc > 0 ? submitScore(g, prof.id, prof.nick, sc) : Promise.resolve(false);
+        }),
+      );
+    }
+    const rows = await fetchScores(game);
+    if (seq !== this.leadersSeq) return;
+    this.leadersLoading[game] = false;
+    if (rows) {
+      this.leadersRows[game] = rows;
+      this.leadersError[game] = false;
+      cacheScores(game, rows);
+      analytics.track('leaderboard_open', { [game]: 1 });
+    } else {
+      if (!this.leadersRows[game]) this.leadersRows[game] = readCachedScores(game);
+      this.leadersError[game] = true;
+    }
+    if (this.screen === 'leaders' && this.leadersGame === game) this.render();
+  }
+
+  private buildLeaders(c: Phaser.GameObjects.Container): void {
+    const sc = this.scene;
+    addModalHeader(c, sc, MW, MH, i18n('Таблица лидеров'), i18n('Лучшие результаты игроков — «Три в ряд» и «Блоки»'));
+    addCloseButton(c, sc, MW, MH, () => this.modal.close());
+    c.add(
+      new UIButton(sc, {
+        x: -MW / 2 + 94,
+        y: -MH / 2 + 44,
+        w: 140,
+        h: 42,
+        icon: 'icon_left',
+        label: i18n('К играм'),
+        color: 'cream',
+        fontSize: 15,
+        radius: 21,
+        onClick: () => {
+          audio.play('click');
+          this.goLobby();
+        },
+      }),
+    );
+    // вкладки игр
+    for (const g of ['match3', 'tetris'] as LeaderboardGame[]) {
+      const active = g === this.leadersGame;
+      c.add(
+        new UIButton(sc, {
+          x: g === 'match3' ? -150 : 150,
+          y: -204,
+          w: 260,
+          h: 46,
+          label: leaderboardGameLabel(g),
+          color: active ? 'pink' : 'cream',
+          fontSize: 19,
+          radius: 23,
+          onClick: () => {
+            if (this.leadersGame === g || this.nickOverlay) return;
+            audio.play('click');
+            this.leadersGame = g;
+            this.leadersError[g] = false;
+            if (!this.leadersRows[g]) this.leadersLoading[g] = true;
+            this.render();
+            void this.loadLeaders(g);
+          },
+        }),
+      );
+    }
+
+    const game = this.leadersGame;
+    const rows = this.leadersRows[game];
+    const loading = this.leadersLoading[game];
+    const failed = this.leadersError[game];
+    const prof = this.store.data.profile;
+    const self = prof.nick ? prof.id : '';
+    const localBest = this.store.bestMinigame(game);
+
+    // ---- левая колонка: таблица ----
+    addCard(c, sc, -520, -160, 680, 478, { fill: 0xffffff, fillAlpha: 0.88, radius: 24 });
+    c.add(addText(sc, -484, -136, '#', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+    c.add(addText(sc, -446, -136, leaderboardGameLabel(game), 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    c.add(addText(sc, 136, -136, i18n('Очки'), 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    const line = sc.add.graphics();
+    line.lineStyle(2, 0xf3e2ea, 1);
+    line.lineBetween(-500, -122, 136, -122);
+    c.add(line);
+
+    if (rows && rows.length > 0) {
+      const shown = rows.slice(0, LEADERBOARD_TOP_SHOWN);
+      const selfIdx = self ? rows.findIndex((r) => r.playerId === self) : -1;
+      shown.forEach((row, i) => {
+        const y = -104 + i * 21.6;
+        const mine = selfIdx === i;
+        if (mine) {
+          const hl = sc.add.graphics();
+          hl.fillStyle(0xffe6f0, 0.95);
+          hl.fillRoundedRect(-504, y - 10.5, 648, 21, 8);
+          c.add(hl);
+        }
+        c.add(addText(sc, -484, y, String(i + 1), 15, mine ? '#D95F86' : COLORS.brownSoft, { fontStyle: mine ? 'bold' : 'normal' }).setOrigin(0.5));
+        c.add(addText(sc, -446, y, mine ? i18n('{0} (вы)', [row.name]) : row.name, 15.5, mine ? '#D95F86' : COLORS.brown).setOrigin(0, 0.5));
+        c.add(addText(sc, 136, y, String(row.score), 15.5, mine ? '#D95F86' : GOLD_TEXT).setOrigin(1, 0.5));
+      });
+      if (failed) {
+        c.add(addText(sc, -180, 300, i18n('Нет связи — показаны последние загруженные рекорды'), 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+      }
+    } else if (loading) {
+      c.add(addText(sc, -180, -24, i18n('Загружаем рекорды…'), 19, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+    } else if (failed) {
+      c.add(
+        addText(sc, -180, -30, i18n('Не удалось загрузить таблицу — проверьте соединение'), 18, COLORS.brownSoft, {
+          fontStyle: 'normal',
+          align: 'center',
+          wordWrap: { width: 600 },
+        }).setOrigin(0.5),
+      );
+      c.add(
+        addText(sc, -180, 30, i18n('Лучшие результаты можно посмотреть позже — рекорд сохраняется на устройстве.'), 13.5, COLORS.brownSoft, {
+          fontStyle: 'normal',
+          align: 'center',
+          wordWrap: { width: 600 },
+        }).setOrigin(0.5),
+      );
+    } else {
+      c.add(addText(sc, -180, -24, i18n('Пока рекордов нет — станьте первым!'), 19, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+      c.add(
+        addText(sc, -180, 16, i18n('Задайте ник в правой колонке — и ваш рекорд появится здесь.'), 14, COLORS.brownSoft, {
+          fontStyle: 'normal',
+          align: 'center',
+          wordWrap: { width: 600 },
+        }).setOrigin(0.5),
+      );
+    }
+
+    // ---- правая колонка: рекорд игрока, ник и обновление ----
+    addCard(c, sc, 180, -160, 420, 232, { fill: 0xffffff, fillAlpha: 0.88, radius: 24 });
+    c.add(addText(sc, 204, -138, i18n('Ваш рекорд'), 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    c.add(addText(sc, 204, -112, String(localBest), 34, COLORS.brown).setOrigin(0, 0).setName('lb-best'));
+    // место в таблице (если игрок в топе)
+    let rankLine = '';
+    if (self && rows) {
+      const idx = rows.findIndex((r) => r.playerId === self);
+      if (idx >= 0) rankLine = i18n('Место в таблице: {0}', [idx + 1]);
+      else if (rows.length > 0 && localBest > 0) rankLine = i18n('Вне топ-{0}', [LEADERBOARD_TOP_SHOWN]);
+    }
+    if (rankLine) c.add(addText(sc, 576, -126, rankLine, 14.5, '#B0791E').setOrigin(1, 0.5));
+    c.add(addText(sc, 204, -56, i18n('Ваш ник'), 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    c.add(addText(sc, 204, -32, prof.nick || i18n('не задан'), 21, prof.nick ? COLORS.brown : COLORS.brownSoft, { fontStyle: prof.nick ? 'bold' : 'normal' }).setOrigin(0, 0.5));
+    c.add(
+      new UIButton(sc, {
+        x: 390,
+        y: 32,
+        w: 372,
+        h: 44,
+        icon: 'icon_friends',
+        label: prof.nick ? i18n('Изменить') : i18n('Задать ник'),
+        color: prof.nick ? 'cream' : 'pink',
+        fontSize: 18,
+        radius: 22,
+        onClick: () => this.openNickDialog(),
+      }),
+    );
+
+    addCard(c, sc, 180, 86, 420, 232, { fill: 0xffffff, fillAlpha: 0.88, radius: 24 });
+    c.add(addText(sc, 204, 108, i18n('Как это работает'), 15.5, COLORS.brown).setOrigin(0, 0.5));
+    c.add(
+      addText(
+        sc,
+        204,
+        132,
+        i18n('В таблицу попадают ваш лучший результат в каждой игре и выбранный ник. Ник и рекорд видят другие игроки на всех площадках — игра общая.'),
+        13.5,
+        COLORS.brownSoft,
+        { fontStyle: 'normal', wordWrap: { width: 372 }, lineSpacing: 2 },
+      ).setOrigin(0, 0),
+    );
+    c.add(
+      new UIButton(sc, {
+        x: 390,
+        y: 282,
+        w: 372,
+        h: 42,
+        icon: 'icon_replay',
+        label: i18n('Обновить'),
+        color: 'lavender',
+        fontSize: 17,
+        radius: 21,
+        onClick: () => {
+          if (this.leadersLoading[game] || this.nickOverlay) return;
+          audio.play('click');
+          this.leadersError[game] = false;
+          void this.loadLeaders(game);
+        },
+      }),
+    );
+  }
+
+  /** Диалог ввода ника (v1.25): родное поле ввода (DOM) + «Сохранить»/«Отмена». */
+  private openNickDialog(): void {
+    if (this.disposed || !this.content || this.nickOverlay) return;
+    audio.play('click');
+    const sc = this.scene;
+    const ov = sc.add.container(0, 0);
+    this.content.add(ov);
+    this.nickOverlay = ov;
+    const shade = sc.add.rectangle(0, 0, MW, MH, 0x3a2636, 0.4).setInteractive();
+    shade.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => ev.stopPropagation());
+    ov.add(shade);
+    const pw = 560;
+    const ph = 300;
+    const g = sc.add.graphics();
+    drawPanel(g, -pw / 2, -ph / 2, pw, ph, { radius: 28, fill: 0xfffdf9, border: 0xf0c060, shadow: true, shadowAlpha: 0.24, highlight: false });
+    ov.add(g);
+    ov.add(addText(sc, 0, -ph / 2 + 38, i18n('Ваш ник'), 26, COLORS.brown).setOrigin(0.5));
+    ov.add(addText(sc, 0, -ph / 2 + 78, i18n('Ник видят другие игроки в таблице (до 20 символов)'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+    this.nickErrorText = addText(sc, 0, 50, '', 15, '#D95F86', { fontStyle: 'normal' }).setOrigin(0.5);
+    ov.add(this.nickErrorText);
+
+    const input = document.createElement('input');
+    input.id = 'gs-nick-input';
+    input.type = 'text';
+    input.maxLength = NICK_MAX;
+    input.value = this.store.data.profile.nick;
+    input.placeholder = i18n('Ваш ник');
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('enterkeyhint', 'done');
+    Object.assign(input.style, {
+      position: 'fixed',
+      left: '50%',
+      top: '50%',
+      transform: 'translate(-50%, -50%)',
+      width: '400px',
+      maxWidth: '80vw',
+      height: '54px',
+      boxSizing: 'border-box',
+      textAlign: 'center',
+      fontFamily: 'Nunito, Arial, sans-serif',
+      fontSize: '26px',
+      fontWeight: '800',
+      color: '#5B3D36',
+      background: '#ffffff',
+      border: '3px solid #F2A7C0',
+      borderRadius: '18px',
+      outline: 'none',
+      zIndex: '4000',
+      boxShadow: '0 6px 18px rgba(58,38,54,0.18)',
+      padding: '0 14px',
+    } as Partial<CSSStyleDeclaration>);
+    this.nickInputEl = input;
+    const save = (): void => {
+      const chk = validateNickname(input.value);
+      if (!chk.ok) {
+        if (this.nickErrorText) this.nickErrorText.setText(chk.reason === 'blocked' ? i18n('Ник не подошёл — попробуйте другой') : i18n('Введите ник'));
+        try {
+          input.focus();
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      this.store.setNickname(chk.value);
+      analytics.track('leaderboard_nick');
+      this.closeNickDialog();
+      showToast(sc, i18n('Ник сохранён — рекорд отправлен в таблицу'), { icon: 'icon_star', y: 96, duration: 2000 });
+      if (this.screen === 'leaders') {
+        const game = this.leadersGame;
+        this.leadersError[game] = false;
+        this.leadersLoading[game] = true;
+        this.render();
+        void this.loadLeaders(game);
+      }
+    };
+    input.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        save();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeNickDialog();
+      }
+    });
+    document.body.appendChild(input);
+    window.setTimeout(() => {
+      try {
+        input.focus();
+        input.select();
+      } catch {
+        /* ignore */
+      }
+    }, 60);
+
+    ov.add(
+      new UIButton(sc, {
+        x: -118,
+        y: 102,
+        w: 220,
+        h: 46,
+        label: i18n('Сохранить'),
+        color: 'pink',
+        fontSize: 19,
+        radius: 23,
+        onClick: save,
+      }),
+    );
+    ov.add(
+      new UIButton(sc, {
+        x: 118,
+        y: 102,
+        w: 220,
+        h: 46,
+        label: i18n('Отмена'),
+        color: 'cream',
+        fontSize: 19,
+        radius: 23,
+        onClick: () => {
+          audio.play('click');
+          this.closeNickDialog();
+        },
+      }),
+    );
+  }
+
+  /** Закрыть диалог ника (убирает и DOM-поле ввода). */
+  private closeNickDialog(): void {
+    if (this.nickInputEl) {
+      try {
+        this.nickInputEl.remove();
+      } catch {
+        /* ignore */
+      }
+      this.nickInputEl = null;
+    }
+    if (this.nickOverlay) {
+      this.nickOverlay.destroy();
+      this.nickOverlay = null;
+    }
+    this.nickErrorText = null;
   }
 
   private buildLobby(c: Phaser.GameObjects.Container): void {
@@ -582,15 +985,16 @@ export class MinigamesUI {
     }
     this.lobbyEnergyTimer = addText(sc, 282, 259, '', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5);
     c.add(this.lobbyEnergyTimer);
+    // нижний ряд: лапки за рекламу и за монеты + таблица лидеров (v1.25)
     this.lobbyAdBtn = new UIButton(sc, {
-      x: -136,
+      x: -270,
       y: 316,
-      w: 268,
+      w: 250,
       h: 42,
       icon: 'icon_ad',
       label: i18n('+1 лапка за рекламу'),
       color: 'gold',
-      fontSize: 16,
+      fontSize: 15.5,
       radius: 21,
       onClick: () => {
         void this.onEnergyAd();
@@ -598,18 +1002,32 @@ export class MinigamesUI {
     });
     c.add(this.lobbyAdBtn);
     this.lobbyCoinBtn = new UIButton(sc, {
-      x: 150,
+      x: 0,
       y: 316,
-      w: 256,
+      w: 250,
       h: 42,
       icon: 'icon_coin',
       label: i18n('+1 лапка за монеты'),
       color: 'cream',
-      fontSize: 16,
+      fontSize: 15.5,
       radius: 21,
       onClick: () => this.onEnergyCoins(),
     });
     c.add(this.lobbyCoinBtn);
+    c.add(
+      new UIButton(sc, {
+        x: 270,
+        y: 316,
+        w: 250,
+        h: 42,
+        icon: 'icon_star',
+        label: i18n('Таблица лидеров'),
+        color: 'lavender',
+        fontSize: 15.5,
+        radius: 21,
+        onClick: () => this.openLeaders('match3'),
+      }),
+    );
   }
 
   private buildGame(c: Phaser.GameObjects.Container, id: GameId): void {

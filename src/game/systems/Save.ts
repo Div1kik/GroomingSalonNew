@@ -36,6 +36,7 @@ import {
 } from '../data/decor';
 import type { StorageAdapter } from './Storage';
 import { analytics } from './Analytics';
+import { newPlayerId, sanitizeNickname, sanitizePlayerId } from './Leaderboard';
 import { canonicalRu, i18n } from '../i18n';
 
 export const SAVE_VERSION = 1;
@@ -115,6 +116,11 @@ export interface SaveData {
   interest: number;
   /** Мини-игры (v1.13): победы, дневной лимит наград и лучшие результаты. */
   minigames: MinigamesSave;
+  /**
+   * Профиль для таблицы лидеров мини-игр (v1.25): обезличенный id устройства
+   * и ник, который игрок ввёл сам (пустой — рекорды на сервер не отправляются).
+   */
+  profile: { id: string; nick: string };
   tutorialSeen: boolean;
   muted: boolean;
   /** Громкость музыки и эмбиента, 0..1. */
@@ -195,6 +201,7 @@ export function createDefaultSave(muted = false): SaveData {
     reputation: 3,
     interest: INTEREST_DEFAULT,
     minigames: defaultMinigames(),
+    profile: { id: newPlayerId(), nick: '' },
     tutorialSeen: false,
     muted,
     musicVolume: 0.7,
@@ -283,6 +290,10 @@ export function sanitizeSave(raw: unknown): SaveData {
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     interest: Math.min(INTEREST_MAX, Math.max(0, Math.round(num(r.interest, INTEREST_DEFAULT)))),
     minigames: sanitizeMinigames(r.minigames),
+    profile: {
+      id: sanitizePlayerId((r.profile as SaveData['profile'] | undefined)?.id),
+      nick: sanitizeNickname(typeof (r.profile as SaveData['profile'] | undefined)?.nick === 'string' ? String((r.profile as SaveData['profile']).nick) : ''),
+    },
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
     musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
@@ -482,6 +493,19 @@ export class GameStore {
 
   get bonuses(): Bonuses {
     return computeBonuses(this.data.upgrades, this.data.level);
+  }
+
+  /* ------------------------- таблица лидеров мини-игр (v1.25) ------------------------- */
+
+  /** Сохранить ник для таблицы лидеров (уже очищенный; пустая строка — сброс). */
+  setNickname(nick: string): void {
+    this.data.profile.nick = sanitizeNickname(nick);
+    this.requestSave();
+  }
+
+  /** Лучший счёт в мини-игре — то, что уходит в таблицу лидеров. */
+  bestMinigame(game: 'match3' | 'tetris'): number {
+    return game === 'match3' ? this.data.minigames.bestMatch3 : this.data.minigames.bestTetris;
   }
 
   requestSave(): void {

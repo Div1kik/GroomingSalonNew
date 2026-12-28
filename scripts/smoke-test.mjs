@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.24.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.24.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.25.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.25.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -1643,6 +1643,137 @@ async function main() {
     mg.nextEnergyAt = 0;
   });
   await setGameTimeScale(1);
+
+  // ================= v1.25: таблица лидеров мини-игр (вкладки «Три в ряд» / «Блоки», Supabase, ник) =================
+  console.log('\n[3d] Таблица лидеров мини-игр: кнопка в лобби, вкладки, ник, отправка рекордов в Supabase (fetch-мок)');
+  // Мок сети: запросы к Supabase (таблица gs_leaderboard + RPC gs_submit_score) обслуживает window.__lb
+  await page.evaluate(() => {
+    window.__lb = {
+      calls: [],
+      posts: [],
+      rows: [
+        { game: 'match3', player_id: 'gs-seed00000001', name: 'Мята-котик', score: 1234 },
+        { game: 'match3', player_id: 'gs-seed00000002', name: 'Печенька', score: 640 },
+        { game: 'tetris', player_id: 'gs-seed00000003', name: 'Блок-мастер', score: 890 },
+      ],
+    };
+    window.__realFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes('supabase.co')) {
+        window.__lb.calls.push({ url: u, method: (opts && opts.method) || 'GET' });
+        if (u.includes('/rpc/gs_submit_score')) {
+          const b = JSON.parse(opts.body);
+          window.__lb.posts.push(b);
+          const i = window.__lb.rows.findIndex((r) => r.game === b.p_game && r.player_id === b.p_player_id);
+          if (i >= 0) window.__lb.rows[i] = { ...window.__lb.rows[i], name: b.p_name, score: Math.max(window.__lb.rows[i].score, b.p_score) };
+          else window.__lb.rows.push({ game: b.p_game, player_id: b.p_player_id, name: b.p_name, score: b.p_score });
+          return new Response(null, { status: 204 });
+        }
+        if (u.includes('/rest/v1/gs_leaderboard')) {
+          const m = u.match(/game=eq\.(\w+)/);
+          const game = m ? m[1] : 'match3';
+          const rows = window.__lb.rows
+            .filter((r) => r.game === game)
+            .sort((a, b) => b.score - a.score)
+            .map((r) => ({ player_id: r.player_id, name: r.name, score: r.score }));
+          return new Response(JSON.stringify(rows), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+      }
+      return window.__realFetch(url, opts);
+    };
+  });
+  const lbBtn = await findTextPos('Таблица лидеров');
+  if (lbBtn) await clickW(lbBtn.x, lbBtn.y);
+  await sleep(1000);
+  const lb0 = await page.evaluate(() => {
+    const g = window.__GS_DEBUG__.games;
+    return { screen: g.screen, game: g.leadersGame, modal: window.__GS_DEBUG__.salon.modal.name, profile: { ...window.__GS_DEBUG__.store.data.profile }, posts: window.__lb.posts.length, calls: window.__lb.calls.length };
+  });
+  gText = await gameText();
+  check(
+    'Таблица лидеров (v1.25): кнопка в лобби открывает экран с вкладкой «Три в ряд»; без ника рекорды не отправляются, таблица с сервера показана',
+    !!lbBtn && lb0.screen === 'leaders' && lb0.game === 'match3' && lb0.modal === 'games' && lb0.profile.nick === '' && /^gs-[0-9a-f]{24}$/.test(lb0.profile.id) && lb0.posts === 0 && lb0.calls >= 1 && gText.includes('Мята-котик') && gText.includes('1234') && gText.includes('Задать ник') && gText.includes('Ваш рекорд'),
+    JSON.stringify({ screen: lb0.screen, game: lb0.game, profile: lb0.profile, posts: lb0.posts, calls: lb0.calls }),
+  );
+  await shot('13k-leaders.png');
+  // ник: кнопка «Задать ник» → DOM-поле ввода; запрещённый ник не сохраняется
+  const nickBtn = await findTextPos('Задать ник');
+  if (nickBtn) await clickW(nickBtn.x, nickBtn.y);
+  await sleep(500);
+  const nickDlg = await page.evaluate(() => ({ input: !!document.getElementById('gs-nick-input'), id: document.getElementById('gs-nick-input')?.value ?? null }));
+  await page.fill('#gs-nick-input', 'fuck you');
+  const nickSave = await findTextPos('Сохранить');
+  if (nickSave) await clickW(nickSave.x, nickSave.y);
+  await sleep(500);
+  gText = await gameText();
+  const nickBad = await page.evaluate(() => ({ nick: window.__GS_DEBUG__.store.data.profile.nick, input: !!document.getElementById('gs-nick-input') }));
+  check(
+    'Ник (v1.25): DOM-поле ввода открывается; запрещённый ник отклоняется фильтром, диалог остаётся открытым',
+    !!nickBtn && nickDlg.input === true && nickBad.nick === '' && nickBad.input === true && gText.includes('Ник не подошёл'),
+    JSON.stringify({ nickDlg, nickBad }),
+  );
+  // нормальный ник → сохраняется, рекорды обеих игр уходят в RPC, в таблице появляются ник и место
+  await page.fill('#gs-nick-input', 'Мастер Лапок');
+  const nickSave2 = await findTextPos('Сохранить');
+  if (nickSave2) await clickW(nickSave2.x, nickSave2.y);
+  await sleep(1500);
+  const lb1 = await page.evaluate(() => {
+    const g = window.__GS_DEBUG__.games;
+    const st = window.__GS_DEBUG__.store;
+    let stored = null;
+    try {
+      const raw = JSON.parse(localStorage.getItem('grooming-salon-save-v1') || '{}');
+      stored = raw.profile?.nick ?? null;
+    } catch {
+      stored = null;
+    }
+    return {
+      nick: st.data.profile.nick,
+      id: st.data.profile.id,
+      stored,
+      input: !!document.getElementById('gs-nick-input'),
+      screen: g.screen,
+      game: g.leadersGame,
+      posts: window.__lb.posts,
+      best: { match3: st.data.minigames.bestMatch3, tetris: st.data.minigames.bestTetris },
+      rows: window.__lb.rows.length,
+    };
+  });
+  gText = await gameText();
+  const postM3 = lb1.posts.find((p) => p.p_game === 'match3');
+  const postBp = lb1.posts.find((p) => p.p_game === 'tetris');
+  check(
+    'Ник сохранён (в т.ч. в сохранении): рекорды «Трёх в ряд» и «Блоков» отправлены в Supabase (RPC gs_submit_score), в таблице появились «(вы)» и место',
+    lb1.nick === 'Мастер Лапок' && lb1.stored === 'Мастер Лапок' && lb1.input === false && lb1.screen === 'leaders' && lb1.posts.length === 2 && !!postM3 && !!postBp && postM3.p_name === 'Мастер Лапок' && postBp.p_name === 'Мастер Лапок' && postM3.p_player_id === lb1.id && postBp.p_player_id === lb1.id && postM3.p_score === lb1.best.match3 && postBp.p_score === lb1.best.tetris && lb1.best.match3 > 0 && lb1.best.tetris > 0 && gText.includes('Мастер Лапок (вы)') && gText.includes('Место в таблице'),
+    JSON.stringify({ nick: lb1.nick, stored: lb1.stored, posts: lb1.posts, best: lb1.best, tail: gText.slice(-180) }),
+  );
+  await shot('13k2-leaders-nick.png');
+  // переключаемая вкладка «Блоки» — своя таблица; «Три в ряд» остаётся отдельной
+  const tabBlocks = await findTextPos('Блоки');
+  if (tabBlocks) await clickW(tabBlocks.x, tabBlocks.y);
+  await sleep(1000);
+  const lb2 = await page.evaluate(() => {
+    const g = window.__GS_DEBUG__.games;
+    return { screen: g.screen, game: g.leadersGame };
+  });
+  gText = await gameText();
+  check(
+    'Переключаемая вкладка «Блоки»: показывается таблица «Блоков» (чужой рекорд и свой «(вы)»), вкладки не смешиваются',
+    lb2.screen === 'leaders' && lb2.game === 'tetris' && gText.includes('Блок-мастер') && gText.includes('890') && gText.includes('Мастер Лапок (вы)'),
+    JSON.stringify({ lb2, tail: gText.slice(0, 220) }),
+  );
+  await shot('13k3-leaders-blocks.png');
+  // «К играм» возвращает в лобби, мок сети убираем
+  const lbBackBtn = await findTextPos('К играм');
+  if (lbBackBtn) await clickW(lbBackBtn.x, lbBackBtn.y);
+  await sleep(600);
+  const lbBack = await page.evaluate(() => ({ screen: window.__GS_DEBUG__.games?.screen ?? null, modal: window.__GS_DEBUG__.salon.modal.name }));
+  check('Из таблицы лидеров «К играм» возвращает в лобби «Игрового уголка»', lbBack.screen === 'lobby' && lbBack.modal === 'games', JSON.stringify(lbBack));
+  await page.evaluate(() => {
+    if (window.__realFetch) window.fetch = window.__realFetch;
+  });
+
   await page.keyboard.press('Escape');
   await sleep(600);
   s = await snap();
@@ -3219,8 +3350,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.24.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.24.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.25.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.25.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

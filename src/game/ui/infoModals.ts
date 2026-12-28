@@ -190,7 +190,8 @@ export interface AboutOptions {
 
 export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: AboutOptions = {}): void {
   const w = 780;
-  const h = 690;
+  // v1.25: текст о таблице лидеров добавил пару строк — окно чуть выше, блоки компактнее
+  const h = 704;
   modal.open({
     name: 'about',
     w,
@@ -243,19 +244,19 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
             : i18n('Вопросы, идеи и сообщения об ошибках — в официальном сообществе разработчика на площадке, где вы играете.'),
         },
       ];
-      let y = dy + 84;
+      let y = dy + 76;
       for (const b of blocks) {
-        content.add(addText(scene, left + 4, y, b.title, 16, COLORS.brown).setOrigin(0, 0));
-        const t = addText(scene, left + 4, y + 22, b.text, 13.5, COLORS.brownSoft, {
+        content.add(addText(scene, left + 4, y, b.title, 15.5, COLORS.brown).setOrigin(0, 0));
+        const t = addText(scene, left + 4, y + 21, b.text, 13, COLORS.brownSoft, {
           fontStyle: 'normal',
           wordWrap: { width: full - 8 },
-          lineSpacing: 2,
+          lineSpacing: 1,
         });
         content.add(t);
-        y += 22 + Math.ceil(t.height) + 10;
+        y += 21 + Math.ceil(t.height) + 5;
       }
       content.add(
-        addText(scene, 0, h / 2 - 100, `© ${COMPANY_NAME} · ${AGE_RATING} · ${LEGAL_SHORT.consent}`, 11.5, '#9A7C6A', {
+        addText(scene, 0, h / 2 - 92, `© ${COMPANY_NAME} · ${AGE_RATING} · ${LEGAL_SHORT.consent}`, 11.5, '#9A7C6A', {
           fontStyle: 'normal',
           align: 'center',
           wordWrap: { width: full - 20 },
@@ -265,7 +266,7 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
 
       const btn = new UIButton(scene, {
         x: opts.onSupport ? -130 : 0,
-        y: h / 2 - 40,
+        y: h / 2 - 38,
         w: opts.onSupport ? 220 : 260,
         h: 46,
         label: opts.onBack ? i18n('Назад') : i18n('Понятно'),
@@ -278,7 +279,7 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
         content.add(
           new UIButton(scene, {
             x: 120,
-            y: h / 2 - 40,
+            y: h / 2 - 38,
             w: 250,
             h: 46,
             icon: 'icon_friends',

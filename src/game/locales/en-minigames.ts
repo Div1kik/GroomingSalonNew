@@ -80,4 +80,32 @@ export const EN_MINIGAMES: Record<string, string> = {
   'Портрет: {0} · собрано: {1}': 'Portrait: {0} · completed: {1}',
   'Ходов: {0} · промахов: {1} · {2}:{3}': 'Moves: {0} · misses: {1} · {2}:{3}',
   'Очки: {0} · портретов: {1}': 'Score: {0} · portraits: {1}',
+
+  // --- таблица лидеров мини-игр (v1.25) ---
+  'Таблица лидеров': 'Leaderboard',
+  'Лучшие результаты игроков — «Три в ряд» и «Блоки»': 'Best player scores — Match-3 and Blocks',
+  'Загружаем рекорды…': 'Loading scores…',
+  'Нет связи — показаны последние загруженные рекорды': 'Offline — showing the last loaded scores',
+  'Не удалось загрузить таблицу — проверьте соединение': 'Could not load the leaderboard — check your connection',
+  'Лучшие результаты можно посмотреть позже — рекорд сохраняется на устройстве.':
+    'You can check the best scores later — your record is kept on the device.',
+  'Пока рекордов нет — станьте первым!': 'No scores yet — be the first!',
+  'Задайте ник в правой колонке — и ваш рекорд появится здесь.': 'Set a nickname in the right column — and your score will appear here.',
+  'Ваш рекорд': 'Your best',
+  'Место в таблице: {0}': 'Rank: {0}',
+  'Вне топ-{0}': 'Outside top {0}',
+  'Ваш ник': 'Your nickname',
+  'не задан': 'not set',
+  'Изменить': 'Change',
+  'Задать ник': 'Set nickname',
+  'Как это работает': 'How it works',
+  'В таблицу попадают ваш лучший результат в каждой игре и выбранный ник. Ник и рекорд видят другие игроки на всех площадках — игра общая.':
+    'Your best score in each game and your chosen nickname go to the leaderboard. Other players on all platforms see the nickname and score — the game is shared.',
+  'Обновить': 'Refresh',
+  'Ник видят другие игроки в таблице (до 20 символов)': 'Other players see this nickname on the leaderboard (up to 20 characters)',
+  'Ник не подошёл — попробуйте другой': 'That nickname is not allowed — try another',
+  'Введите ник': 'Enter a nickname',
+  'Ник сохранён — рекорд отправлен в таблицу': 'Nickname saved — your best score has been sent',
+  'Сохранить': 'Save',
+  '{0} (вы)': '{0} (you)',
 };
