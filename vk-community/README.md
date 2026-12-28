@@ -39,6 +39,15 @@
 
 **Без ключа (вручную):** скопируйте тексты из `posts.json` в посты сообщества, прикрепите картинки из `assets/posts/`, загрузите `assets/avatar.png` и `assets/cover.png`, вставьте описание и сайт из `community.json`.
 
+## Текущее состояние (28.12.2026)
+
+- Опубликовано в сообществе (ключ сообщества лежит в `D:\Easy Dopamine Games\КЛЮЧИ АПК\GroomingSalonNew\vk-token.txt`, локальный журнал — `vk-community/.posted.json`):
+  название «Easy Dopamine Games», описание студии, сайт, обложка `assets/cover.png`, посты №1–6 о «Лапках и бантиках» и №7 «Добро пожаловать в сообщество Easy Dopamine Games!» (`studio-welcome`).
+- Осталось вручную в ВК: закрепить пост №7, загрузить аватар `assets/avatar.png`, вписать статус из `community.json`.
+- Чтобы добавить посты об играх Rock Lab / «Артефакты Времени»: дописать объекты в `posts.json` (id, text, images, при необходимости pin) и запустить `node vk-community/post-to-vk.mjs --only-posts` (уже опубликованное пропускается по `.posted.json`).
+- Обновить описание/название/сайт: поправить `community.json` → `node vk-community/post-to-vk.mjs --only-about --force`.
+- Обложку: `assets/cover.png` → `node vk-community/post-to-vk.mjs --only-cover --force`.
+
 ## План сообщества
 
 - Закреплённый пост-приветствие студии со ссылками на все игры (Лапки и бантики — браузер, Rock Lab — RuStore, Артефакты Времени — браузер).
