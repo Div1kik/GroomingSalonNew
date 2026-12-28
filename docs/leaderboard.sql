@@ -24,7 +24,6 @@ create table if not exists public.gs_leaderboard (
   updated_at timestamptz not null default now(),
   primary key (game, player_id)
 );
-
 create index if not exists gs_leaderboard_top_idx on public.gs_leaderboard (game, score desc, updated_at asc);
 
 alter table public.gs_leaderboard enable row level security;
@@ -76,6 +75,9 @@ $$;
 
 revoke all on function public.gs_submit_score(text, text, text, integer) from public;
 grant execute on function public.gs_submit_score(text, text, text, integer) to anon, authenticated;
+
+-- Удаляем тестовые строки, оставшиеся после проверки интеграции (безопасно запускать повторно)
+delete from public.gs_leaderboard where player_id like 'gs-test-check-%';
 
 -- Проверка после применения (вернёт пустой список — это нормально):
 -- select * from public.gs_leaderboard order by game, score desc limit 10;
