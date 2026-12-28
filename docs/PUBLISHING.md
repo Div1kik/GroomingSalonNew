@@ -1,8 +1,8 @@
 # Публикация «Лапок и бантиков» (Этап 4)
 
-Издатель: **Easy Dopamine Games** · версия 1.22.1 (versionCode 34) · рейтинг 6+ · язык интерфейса — русский.
+Издатель: **Easy Dopamine Games** · версия 1.22.2 (versionCode 35) · рейтинг 6+ · язык интерфейса — русский.
 
-> **v1.22.1:** ссылка поддержки в игре заполнена — сообщество ВКонтакте <https://vk.com/club243880222> (`SUPPORT_URL` в `src/game/company.ts`; кнопка «Сообщество» в окне «Об игре», во VK открывается через `VKWebAppOpenWebView`). Постоянный ключ подписи для RuStore/Google Play создан 28.12.2026 и хранится у владельца вне репозитория (папка «КЛЮЧИ АПК\GroomingSalonNew»); осталось добавить 4 секрета `ANDROID_KEYSTORE_*` в GitHub → Settings → Secrets and variables → Actions (см. раздел 2).
+> **v1.22.1–1.22.2:** ссылка поддержки в игре заполнена — сообщество студии ВКонтакте <https://vk.com/club243880222> (`SUPPORT_URL` в `src/game/company.ts`; кнопка «Сообщество» в окне «Об игре», во VK открывается через `VKWebAppOpenWebView`; текст поддержки говорит «в официальном сообществе разработчика Easy Dopamine Games»). Сообщество общее для всех игр студии (Easy Dopamine Games), наполнено: описание, сайт, обложка, 7 постов; комплект и скрипт — `vk-community/`. Постоянный ключ подписи для RuStore/Google Play создан 28.12.2026 и хранится у владельца вне репозитория (папка «КЛЮЧИ АПК\GroomingSalonNew»); осталось добавить 4 секрета `ANDROID_KEYSTORE_*` в GitHub → Settings → Secrets and variables → Actions (см. раздел 2).
 
 > **v1.20 (важно для магазинов):** самообновление APK из GitHub (`GSUpdater`, `REQUEST_INSTALL_PACKAGES`, `FileProvider`) теперь только в **debug**-сборке — в release-APK/AAB его нет (магазинные сборки обновляются через RuStore / Google Play). `targetSdk`/`compileSdk` — **36** (AGP 8.9.1). Релизная сборка без ключа из секретов CI **падает с ошибкой**, а не подписывается отладочным ключом. Публичные страницы документов: `https://div1kik.github.io/GroomingSalonNew/privacy.html` и `.../terms.html` (собираются из `docs/PRIVACY.md` / `docs/TERMS.md` скриптом `npm run build:legal`).
 
@@ -73,7 +73,7 @@ RuStore проще: это обычное Android-приложение (WebView-
    Добавьте секреты репозитория (Settings → Secrets and variables → Actions):
    - `ANDROID_KEYSTORE_BASE64` — вывод `base64 -w0 upload-keystore.jks`;
    - `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
-   После этого CI на каждый push в `main` соберёт **подписанные** `app-release.apk` и `app-release.aab` (артефакт `grooming-salon-release-v1.22.1`). Без секретов шаг пропускается, debug-APK для автообновления публикуется как раньше. Храните ключ и пароли в надёжном месте — без них не выпустить обновление.
+   После этого CI на каждый push в `main` соберёт **подписанные** `app-release.apk` и `app-release.aab` (артефакт `grooming-salon-release-v1.22.2`). Без секретов шаг пропускается, debug-APK для автообновления публикуется как раньше. Храните ключ и пароли в надёжном месте — без них не выпустить обновление.
 2. **Карточка в RuStore Console** (<https://console.rustore.ru>):
    - название «Лапки и бантики», разработчик **Easy Dopamine Games**;
    - категория «Игры → Казуальные»; возрастной рейтинг **6+**;

@@ -109,6 +109,7 @@ async function doAbout() {
   }
   const res = await api('groups.edit', {
     group_id: GROUP,
+    title: community.title,
     description: community.description,
     website: community.website,
   });
