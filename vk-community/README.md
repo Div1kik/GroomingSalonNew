@@ -22,8 +22,16 @@
 2. Сохранить ключ в файл `D:\Easy Dopamine Games\КЛЮЧИ АПК\GroomingSalonNew\vk-token.txt` (одной строкой; в репозиторий не класть).
 3. Проверить план без отправки: `node vk-community/post-to-vk.mjs --dry`
 4. Запустить: `node vk-community/post-to-vk.mjs` (или по частям: `--only-about`, `--only-cover`, `--only-posts`, `--post welcome`).
-5. Вручную в настройках сообщества: загрузить аватар `assets/avatar.png` и вписать статус из `community.json → status`
-   (аватар и статус через VK API не меняются). Раздел «Ссылки» / «Сайт» — `community.json → website`.
+5. Вручную в интерфейсе ВКонтакте (ключ сообщества этого не позволяет):
+   - закрепить первый пост («Добро пожаловать» — пост №1): `wall.pin` с ключом сообщества возвращает ошибку 27;
+   - загрузить аватар `assets/avatar.png` (в настройках сообщества; `photos.getOwnerPhotoUploadServer` для ключа сообщества недоступен);
+   - вписать статус из `community.json → status` (через `groups.edit` не сохраняется).
+
+Особенности VK API с ключом сообщества (проверено 28.12.2026): `groups.edit` (название, описание, сайт),
+`photos.getOwnerCoverPhotoUploadServer`/`saveOwnerCoverPhoto` (обложка; координаты обрезки — в пикселях
+исходной картинки: `0,0,1590,400`) и `wall.post` + `photos.getMessagesUploadServer`/`saveMessagesPhoto`
+(фото для постов грузятся через сервер сообщений — `photos.getWallUploadServer` ключом сообщества недоступен)
+работают; `wall.pin`, `photos.getOwnerPhotoUploadServer`, `wall.get` — нет.
 
 Повторный запуск безопасен: опубликованное записывается в `.posted.json` и не дублируется.
 

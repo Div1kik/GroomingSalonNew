@@ -15,8 +15,9 @@
  *   node vk-community/post-to-vk.mjs --only-cover    # только обложка
  *   node vk-community/post-to-vk.mjs --only-posts    # только посты
  *   node vk-community/post-to-vk.mjs --post welcome  # один пост по id
- * Аватар и статус сообщества VK API не меняет — их загружают вручную в настройках сообщества
- * (файлы: assets/avatar.png, текст статуса — community.json → status).
+ * Что нужно сделать вручную в интерфейсе ВК (ключ сообщества этого не позволяет): закрепить первый пост
+ * (wall.pin → ошибка 27), загрузить аватар (assets/avatar.png) и вписать статус (community.json → status).
+ * Описание/сайт/название (groups.edit), обложка и посты с фото (wall.post через фото-сервер сообщений) работают.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,15 +75,33 @@ async function api(method, params = {}, opts = {}) {
 
 async function uploadFile(uploadUrl, filePath, field = 'file') {
   const buf = fs.readFileSync(filePath);
-  const fd = new FormData();
-  fd.append(field, new Blob([buf], { type: 'image/png' }), path.basename(filePath));
-  const res = await fetch(uploadUrl, { method: 'POST', body: fd });
-  const j = await res.json();
-  if (j.error) throw new Error(`upload: ${JSON.stringify(j.error)}`);
-  return j;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const fd = new FormData();
+    fd.append(field, new Blob([buf], { type: 'image/png' }), path.basename(filePath));
+    const res = await fetch(uploadUrl, { method: 'POST', body: fd });
+    const text = await res.text();
+    let j;
+    try {
+      j = JSON.parse(text);
+    } catch {
+      j = { raw: text.slice(0, 200) };
+    }
+    if (j.error || !j.photo) {
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+        continue;
+      }
+      throw new Error(`upload (${path.basename(filePath)}): ${JSON.stringify(j)}`);
+    }
+    return j;
+  }
 }
 
 async function doAbout() {
+  if (state.about && !args.includes('--force')) {
+    console.log('— описание и сайт уже обновлены, пропускаем');
+    return;
+  }
   console.log('→ Описание и сайт сообщества');
   if (dry) {
     console.log('  (dry) группы:', GROUP, '| сайт:', community.website, '| описание:', community.description.split('\n')[0] + '…');
@@ -99,6 +118,10 @@ async function doAbout() {
 }
 
 async function doCover() {
+  if (state.cover && !args.includes('--force')) {
+    console.log('— обложка уже загружена, пропускаем');
+    return;
+  }
   console.log('→ Обложка сообщества:', community.cover);
   if (dry) {
     console.log('  (dry) crop:', JSON.stringify(community.cover_crop));
@@ -120,9 +143,12 @@ async function doCover() {
 }
 
 async function uploadPhotoForPost(filePath) {
-  const srv = await api('photos.getWallUploadServer', { group_id: GROUP });
+  // Ключ сообщества не может звать photos.getWallUploadServer (ошибка 27, «method is unavailable with group auth»),
+  // поэтому фото загружаем через сервер фото для сообщений — оно сохраняется в альбоме сообщества (owner_id = -group)
+  // и подходит как вложение к записи на стене.
+  const srv = await api('photos.getMessagesUploadServer', { group_id: GROUP });
   const up = await uploadFile(srv.upload_url, filePath, 'photo');
-  const saved = await api('photos.saveWallPhoto', { group_id: GROUP, photo: up.photo, server: up.server, hash: up.hash });
+  const saved = await api('photos.saveMessagesPhoto', { photo: up.photo, server: up.server, hash: up.hash });
   const ph = Array.isArray(saved) ? saved[0] : saved;
   return `photo${ph.owner_id}_${ph.id}`;
 }
@@ -160,7 +186,7 @@ async function doPost(post) {
     }
   }
   // пауза, чтобы не упираться в лимиты VK API (3 запроса/сек)
-  await new Promise((r) => setTimeout(r, 700));
+  await new Promise((r) => setTimeout(r, 1100));
 }
 
 async function main() {
@@ -173,9 +199,10 @@ async function main() {
     const g = Array.isArray(who.groups) ? who.groups[0] : who[0] ?? who.groups?.[0];
     console.log('Сообщество:', g?.name, '| id:', g?.id ?? GROUP);
   }
-  if (!anyOnly || only('about')) await doAbout();
-  if (!anyOnly || only('cover')) await doCover();
-  if (!anyOnly || only('posts')) {
+  const doAll = !anyOnly && !singlePost;
+  if (doAll || only('about')) await doAbout();
+  if (doAll || only('cover')) await doCover();
+  if (doAll || only('posts') || singlePost) {
     for (const p of posts) {
       if (singlePost && p.id !== singlePost) continue;
       await doPost(p);
