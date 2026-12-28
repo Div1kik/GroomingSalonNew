@@ -854,15 +854,7 @@ export class MenuScene extends Phaser.Scene {
   private openAbout(backToConsent: boolean): void {
     openAboutModal(this.modal, this, {
       onBack: backToConsent ? () => this.openConsentModal() : undefined,
-      onSupport: SUPPORT_URL
-        ? () => {
-            try {
-              window.open(SUPPORT_URL, '_blank', 'noopener');
-            } catch {
-              /* ignore */
-            }
-          }
-        : undefined,
+      onSupport: SUPPORT_URL ? () => this.hooks.openExternal(SUPPORT_URL) : undefined,
     });
   }
 

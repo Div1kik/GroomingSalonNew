@@ -19,7 +19,7 @@ export const AGE_RATING_NOTE = '6+ · без насилия, азартных и
  *  - RuStore / Google Play: ссылки на документы в репозитории (docs/PRIVACY.md, docs/TERMS.md).
  * Пока URL пустые — игра показывает текст без кнопок-ссылок.
  */
-export const SUPPORT_URL = '';
+export const SUPPORT_URL = 'https://vk.com/club243880222';
 /** Публичные веб-страницы документов (собираются из docs/*.md в public/*.html, лежат на GitHub Pages). */
 export const PRIVACY_URL = 'https://div1kik.github.io/GroomingSalonNew/privacy.html';
 export const TERMS_URL = 'https://div1kik.github.io/GroomingSalonNew/terms.html';

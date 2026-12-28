@@ -513,6 +513,33 @@ export class PlatformHooks {
     }
   }
 
+  /**
+   * Открывает внешнюю ссылку (сообщество игры, поддержка) с учётом площадки:
+   * во VK Mini Apps — встроенным браузером (VKWebAppOpenWebView), иначе — новой вкладкой.
+   */
+  openExternal(url: string): void {
+    if (!url) return;
+    if (this.info.platform === 'vk' && this.info.sdk?.send) {
+      try {
+        void Promise.resolve(this.info.sdk.send('VKWebAppOpenWebView', { url })).catch(() => {
+          try {
+            window.open(url, '_blank', 'noopener');
+          } catch {
+            /* ignore */
+          }
+        });
+        return;
+      } catch {
+        /* ignore — уходим в обычный window.open */
+      }
+    }
+    try {
+      window.open(url, '_blank', 'noopener');
+    } catch {
+      /* ignore */
+    }
+  }
+
   /* ------------------------- Соц. механики VK ------------------------- */
 
   /** «Поделиться» (VKWebAppShare). Без бонусов и навязчивых окон. */

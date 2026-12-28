@@ -20,3 +20,6 @@ android/upload-keystore.jks
 *.jks
 *.keystore
 !android/debug.keystore
+# локальное состояние и ключ публикации в сообщество ВКонтакте
+vk-community/.posted.json
+vk-community/vk-token.txt

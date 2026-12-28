@@ -234,11 +234,36 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.22.0, рейтинг 6+ и правовые разделы',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.22.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.22.1, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.22.1') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
+  // v1.22.1: кнопка «Сообщество» открывает сообщество ВКонтакте (ссылка поддержки из company.ts)
+  await page.evaluate(() => {
+    window.__gsOpenOrig = window.open;
+    window.__gsOpened = [];
+    window.open = (u) => {
+      window.__gsOpened.push(String(u));
+      return null;
+    };
+  });
+  await clickW(760, 665); // кнопка «Сообщество» в окне «Об игре»
+  await sleep(500);
+  const supportClick = await page.evaluate(() => {
+    window.open = window.__gsOpenOrig;
+    return {
+      opened: window.__gsOpened ?? [],
+      modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+    };
+  });
+  check(
+    'Кнопка «Сообщество» в «Об игре» открывает сообщество ВКонтакте (vk.com/club243880222) и закрывает окно',
+    supportClick.opened.includes('https://vk.com/club243880222') && supportClick.modal === null,
+    JSON.stringify(supportClick),
+  );
+  await clickW(1108, 44); // открыть «Об игре» снова и проверить закрытие по Esc
+  await sleep(500);
   await page.keyboard.press('Escape');
   await sleep(450);
   const aboutClosed = await page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
@@ -3097,6 +3122,8 @@ async function main() {
             return Promise.resolve({ success: true });
           case 'VKWebAppShare':
             return Promise.resolve([]);
+          case 'VKWebAppOpenWebView':
+            return Promise.resolve({ result: true });
           default:
             return Promise.reject(new Error('unsupported ' + method));
         }
@@ -3128,11 +3155,25 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.22.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.22.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.22.1, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.22.1') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');
+  // v1.22.1: во VK «Сообщество» открывается встроенным браузером (VKWebAppOpenWebView)
+  await vpage.mouse.click(760, 665); // кнопка «Сообщество»
+  await vsleep(900);
+  const vkSupport = await vpage.evaluate(() => ({
+    calls: window.__vk.calls.filter((c) => c[0] === 'VKWebAppOpenWebView').map((c) => c[1]?.url),
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+  }));
+  check(
+    'VK: кнопка «Сообщество» открывает сообщество через VKWebAppOpenWebView и возвращает на экран согласия',
+    vkSupport.calls.includes('https://vk.com/club243880222') && vkSupport.modal === 'consent',
+    JSON.stringify(vkSupport),
+  );
+  await vpage.mouse.click(640, 360 + 270 - 46); // «Об игре и документах» снова
+  await vsleep(600);
   await vpage.keyboard.press('Escape');
   await vsleep(500);
   vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
