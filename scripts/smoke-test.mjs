@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.23.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.23.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.24.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.24.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -920,10 +920,47 @@ async function main() {
   check('В экране игры виден остаток лапок («Лапки: 4 из 5»)', gText.includes('Лапки: 4 из 5'), gText.slice(-160));
   const m3a = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
   check(
-    '«Три в ряд»: поле 8×8 без готовых троек, раунд 1 с целью 250 и запасом 18 ходов, подсказка есть',
-    m3a.status === 'playing' && m3a.board.length === 64 && m3a.moves === 0 && m3a.round === 1 && m3a.goal === 250 && m3a.movesLeft === 18 && m3a.roundGained === 0 && Array.isArray(m3a.hint) && m3a.hint.length === 2,
+    '«Три в ряд» (v1.24): поле 8×8 без готовых троек, раунд 1 с целью 420 и запасом 16 ходов, подсказка есть',
+    m3a.status === 'playing' && m3a.board.length === 64 && m3a.moves === 0 && m3a.round === 1 && m3a.goal === 420 && m3a.movesLeft === 16 && m3a.roundGained === 0 && Array.isArray(m3a.hint) && m3a.hint.length === 2,
     JSON.stringify({ status: m3a.status, cells: m3a.board.length, moves: m3a.moves, round: m3a.round, goal: m3a.goal, movesLeft: m3a.movesLeft, hint: m3a.hint }),
   );
+  // v1.24: подсказка лимитирована — 3 бесплатных на партию, дальше «за рекламу» (+2, одна тратится сразу)
+  gText = await gameText();
+  check('«Три в ряд»: подсказка с лимитом — на старте «Подсказка · 3»', m3a.hintsLeft === 3 && gText.includes('Подсказка · 3'), `hints=${m3a.hintsLeft}, tail=${gText.slice(-140)}`);
+  for (let h = 0; h < 3; h++) {
+    const hp = await findTextPos('Подсказка');
+    if (hp) await clickW(hp.x, hp.y);
+    await sleep(380);
+  }
+  const m3Hints0 = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState().hintsLeft);
+  gText = await gameText();
+  check('«Три в ряд»: три бесплатные подсказки израсходованы — кнопка стала «Подсказка за рекламу»', m3Hints0 === 0 && gText.includes('Подсказка за рекламу'), `hints=${m3Hints0}, tail=${gText.slice(-140)}`);
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    window.__realShowRewarded = h.showRewarded;
+    h.showRewarded = () => Promise.resolve(true);
+  });
+  const hintsAd0 = await page.evaluate(() => ({ ad: window.__GS_DEBUG__.store.data.stats.adViews, used: window.__GS_DEBUG__.analytics.report().counters.hint_used ?? 0 }));
+  const hpAd = await findTextPos('Подсказка');
+  if (hpAd) await clickW(hpAd.x, hpAd.y);
+  await sleep(700);
+  const hintsAd1 = await page.evaluate(() => ({
+    hints: window.__GS_DEBUG__.games.active.debugState().hintsLeft,
+    ad: window.__GS_DEBUG__.store.data.stats.adViews,
+    used: window.__GS_DEBUG__.analytics.report().counters.hint_used ?? 0,
+    adHint: window.__GS_DEBUG__.analytics.report().counters.hint_ad ?? 0,
+  }));
+  gText = await gameText();
+  check(
+    '«Три в ряд»: подсказка за рекламу даёт +2 (одна тратится сразу) — остаётся «Подсказка · 1», ролик и аналитика учтены',
+    hintsAd1.hints === 1 && hintsAd1.ad === hintsAd0.ad + 1 && hintsAd1.used >= 3 && hintsAd1.adHint >= 1 && gText.includes('Подсказка · 1'),
+    JSON.stringify({ ...hintsAd1, adBefore: hintsAd0.ad }),
+  );
+  await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    if (window.__realShowRewarded) h.showRewarded = window.__realShowRewarded;
+  });
+  await sleep(300);
   const tileScreen = (i) => ({ x: 352 + ((i % 8) - 3.5) * 68, y: 402 + (Math.floor(i / 8) - 3.5) * 68 });
   const tp1 = tileScreen(m3a.hint[0]);
   const tp2 = tileScreen(m3a.hint[1]);
@@ -951,8 +988,8 @@ async function main() {
   await sleep(500);
   const m3b2 = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState());
   check(
-    'Зверята меняются местами по клику и собирают ряд: очки растут, ход засчитан (осталось 17), партия продолжается',
-    m3b?.moves === 1 && m3b2.score > 0 && m3b2.movesLeft === 17 && m3b2.roundGained === m3b2.score && m3b2.status === 'playing',
+    'Зверята меняются местами по клику и собирают ряд: очки растут, ход засчитан (осталось 15 из 16), партия продолжается',
+    m3b?.moves === 1 && m3b2.score > 0 && m3b2.movesLeft === 15 && m3b2.roundGained === m3b2.score && m3b2.status === 'playing',
     JSON.stringify({ score: m3b2.score, moves: m3b2.moves, movesLeft: m3b2.movesLeft, status: m3b2.status }),
   );
   await shot('13b-match3.png');
@@ -978,7 +1015,7 @@ async function main() {
     a.rng = mk(1);
     a.newGame();
     await new Promise((r) => setTimeout(r, 400));
-    // проходим первый раунд авто-игрой (лучший ход): цель 250 за 18 ходов набирается с запасом
+    // проходим первый раунд авто-игрой (лучший ход): цель 420 за 16 ходов набирается с запасом
     let steps = 0;
     while (a.debugState().status === 'playing' && a.debugState().round < 2 && steps < 40) {
       const mv = a.bestMove();
@@ -1002,8 +1039,8 @@ async function main() {
   });
   await setGameTimeScale(6);
   check(
-    '«Три в ряд»: цель раунда набрана — начинается раунд 2 с целью 380, полным запасом ходов и бонусом за сэкономленные',
-    m3end.afterRound.status === 'playing' && m3end.afterRound.round === 2 && m3end.afterRound.goal === 380 && m3end.afterRound.movesLeft === 18 && m3end.afterRound.roundGained === 0 && m3end.afterRound.score >= 250,
+    '«Три в ряд»: цель раунда (420) набрана — начинается раунд 2 с целью 630, полным запасом ходов (16) и бонусом за сэкономленные',
+    m3end.afterRound.status === 'playing' && m3end.afterRound.round === 2 && m3end.afterRound.goal === 630 && m3end.afterRound.movesLeft === 16 && m3end.afterRound.roundGained === 0 && m3end.afterRound.score >= 420,
     JSON.stringify({ round: m3end.afterRound.round, goal: m3end.afterRound.goal, movesLeft: m3end.afterRound.movesLeft, score: m3end.afterRound.score, moves: m3end.afterRound.moves }),
   );
   check(
@@ -1063,50 +1100,70 @@ async function main() {
     return { ...a.debugState(), layout: a.debugLayout(), spots: [a.findSpot(0), a.findSpot(1), a.findSpot(2)] };
   });
   check(
-    '«Блоки»: крупное поле 9×9 (клетка 62 px, поле 558 px) из девяти квадратов 3×3, три фигурки на подносе, первая помещается',
-    b0.status === 'playing' && b0.board.length === 81 && b0.layout.cell === 62 && b0.layout.cell * 9 === 558 && b0.pieces.length === 3 && b0.pieces.every(Boolean) && b0.spots[0] !== null,
+    '«Блоки» (v1.24): поле 9×9 (клетка 62 px, поле 558 px), фигурки на подносе — в натуральную величину (клетка 62 px, как на поле)',
+    b0.status === 'playing' && b0.board.length === 81 && b0.layout.cell === 62 && b0.layout.cell * 9 === 558 && b0.layout.trayCell === 62 && b0.layout.traySlots.every((s) => s.scale >= 0.5 && s.scale <= 1) && b0.pieces.length === 3 && b0.pieces.every(Boolean) && b0.spots[0] !== null,
     JSON.stringify({ layout: b0.layout, pieces: b0.pieces, spots: b0.spots }),
   );
   check(
-    '«Блоки»: поднос — столбец из трёх фигурок сразу справа от поля (на общем фоне, не на панели и не поверх поля)',
+    '«Блоки»: поднос — столбец из трёх фигурок в натуре (реальный размер, зона захвата — вся фигурка) справа от поля, слева от панели',
     (() => {
       const L = b0.layout;
       const boardRight = L.bx + (L.cell * 9) / 2;
       const half = (L.trayCell * 5) / 2;
       return (
-        L.slotX.every((x) => x === L.slotX[0]) &&
-        L.slotX[0] - half > boardRight + 12 &&
-        L.slotX[0] + half < L.px &&
-        L.slotY[0] < L.slotY[1] &&
-        L.slotY[1] < L.slotY[2] &&
-        L.slotY[1] === L.by
+        L.traySlots.every((s) => s.x === L.trayX) &&
+        L.trayX - half > boardRight + 12 &&
+        L.trayX + half < L.px &&
+        L.traySlots[0].y < L.traySlots[1].y &&
+        L.traySlots[1].y < L.traySlots[2].y
       );
     })(),
-    JSON.stringify({ slotX: b0.layout.slotX, slotY: b0.layout.slotY, boardRight: b0.layout.bx + (b0.layout.cell * 9) / 2, panelX: b0.layout.px }),
+    JSON.stringify({ tray: b0.layout.traySlots, boardRight: b0.layout.bx + (b0.layout.cell * 9) / 2, panelX: b0.layout.px }),
   );
   await shot('13d-blocks.png');
+  // v1.24: подсказка лимитирована (3 бесплатных на партию, как в «Трёх в ряд»)
+  gText = await gameText();
+  check('«Блоки»: подсказка с лимитом — на старте «Подсказка · 3»', b0.hintsLeft === 3 && gText.includes('Подсказка · 3'), `hints=${b0.hintsLeft}, tail=${gText.slice(-140)}`);
+  const bHintPos = await findTextPos('Подсказка');
+  if (bHintPos) await clickW(bHintPos.x, bHintPos.y);
+  await sleep(1100);
+  const bHintsAfter = await page.evaluate(() => window.__GS_DEBUG__.games.active.debugState().hintsLeft);
+  gText = await gameText();
+  check('«Блоки»: клик по подсказке тратит одну — «Подсказка · 2»', bHintsAfter === 2 && gText.includes('Подсказка · 2'), `hints=${bHintsAfter}, tail=${gText.slice(-140)}`);
   const bDrag = await page.evaluate(() => {
     const a = window.__GS_DEBUG__.games.active;
     const spot = a.findSpot(0);
     const pc = a.debugState().pieces[0];
     if (!spot || !pc) return null;
     const L = a.debugLayout();
-    // берём фигурку не за центр, а правее и ниже на 10 px — зона нажатия по всей фигурке, а не по четверти
+    const sl = L.traySlots[0];
+    // берём фигурку не за центр, а правее и ниже на 10 px — зона нажатия по всей фигурке
     const ox = 10;
     const oy = 10;
-    const k = L.cell / L.trayCell;
+    const W = pc.w * L.cell;
+    const H = pc.h * L.cell;
+    const tw = W * sl.scale;
+    const th = H * sl.scale;
+    const fracX = (ox + tw / 2) / tw;
+    const fracY = (oy + th / 2) / th;
+    // при переносе фигурка «висит» над курсором: подъём = половина высоты + зазор (мышь / палец из констант игры)
+    const lift = -(H / 2) - L.liftMouse;
+    const boardLeft = L.bx - (L.cell * 9) / 2;
+    const boardTop = L.by - (L.cell * 9) / 2;
     return {
       spot,
       w: pc.w,
       h: pc.h,
       size: pc.size,
-      slotX: 640 + L.slotX[0] + ox,
-      slotY: 360 + L.slotY[0] + oy,
-      cellX: 640 + L.bx - (L.cell * 9) / 2 + (spot.col + pc.w / 2) * L.cell + ox * k,
-      cellY: 360 + L.by - (L.cell * 9) / 2 + (spot.row + pc.h / 2) * L.cell + oy * k,
-      k,
-      ox,
-      oy,
+      W,
+      H,
+      fracX,
+      fracY,
+      lift,
+      slotX: 640 + sl.x + ox,
+      slotY: 360 + sl.y + oy,
+      cellX: 640 + boardLeft + spot.col * L.cell + fracX * W,
+      cellY: 360 + boardTop + spot.row * L.cell + fracY * H - lift,
     };
   });
   let b1 = null;
@@ -1122,9 +1179,15 @@ async function main() {
     await sleep(220);
     const gNow = await page.evaluate(() => {
       const a = window.__GS_DEBUG__.games.active;
-      return a.drag ? { x: a.drag.ghost.x, y: a.drag.ghost.y } : null;
+      return a.drag ? { x: a.drag.ghost.x, y: a.drag.ghost.y, lift: a.drag.lift } : null;
     });
-    if (gNow) bGhost = { ...gNow, expectX: mx - 640 - bDrag.ox * bDrag.k, expectY: my - 360 - bDrag.oy * bDrag.k };
+    if (gNow) {
+      bGhost = {
+        ...gNow,
+        expectX: mx - 640 - bDrag.fracX * bDrag.W + bDrag.W / 2,
+        expectY: my - 360 + bDrag.lift - bDrag.fracY * bDrag.H + bDrag.H / 2,
+      };
+    }
     await page.mouse.move(bDrag.cellX, bDrag.cellY, { steps: 6 });
     await sleep(350);
     await page.mouse.up();
@@ -1140,9 +1203,9 @@ async function main() {
     if (b1) break;
   }
   check(
-    '«Блоки»: фигурка хватается за любую точку (и правее-ниже центра) и плавно следует за курсором (призрак не прыгает по клеткам)',
-    !!bGhost && Math.abs(bGhost.x - bGhost.expectX) < 4 && Math.abs(bGhost.y - bGhost.expectY) < 4,
-    JSON.stringify(bGhost),
+    '«Блоки» (v1.24): фигурка хватается за любую точку, плавно следует за курсором и висит над ним (призрак выше курсора на половину высоты фигурки + зазор)',
+    !!bGhost && Math.abs(bGhost.x - bGhost.expectX) < 4 && Math.abs(bGhost.y - bGhost.expectY) < 4 && Math.abs(bGhost.lift - bDrag.lift) < 0.01 && bGhost.lift <= -(bDrag.H / 2) - 8,
+    JSON.stringify({ ghost: bGhost, drag: bDrag && { W: bDrag.W, H: bDrag.H, lift: bDrag.lift } }),
   );
   check(
     '«Блоки»: фигурка перетаскивается мышью с подноса на поле и занимает ровно свои клетки',
@@ -3156,8 +3219,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.23.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.23.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.24.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.24.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

@@ -27,6 +27,8 @@ import {
   MG_DAILY_LIMIT,
   MG_ENERGY_AD_REWARD,
   MG_ENERGY_MAX,
+  MG_HINTS_PER_RUN,
+  MG_HINT_AD_GRANT,
   MG_PAY_MIN,
   PZ_COUNT,
   PZ_N,
@@ -54,6 +56,7 @@ import {
   makeRng,
   pzShuffle,
   type BpPiece,
+  type BpShape,
   type GameId,
 } from '../data/minigames';
 import { audio } from '../systems/AudioEngine';
@@ -763,6 +766,10 @@ abstract class BaseGame {
   protected scene: Phaser.Scene;
   protected root: Phaser.GameObjects.Container;
   protected overlayRoot: Phaser.GameObjects.Container | null = null;
+  /** Остаток подсказок в этой партии (v1.24): бесплатные, а когда кончатся — «за рекламу». */
+  protected hintsLeft = MG_HINTS_PER_RUN;
+  protected hintBtn: UIButton | null = null;
+  private hintAdBusy = false;
 
   constructor(
     protected ui: MinigamesUI,
@@ -772,6 +779,71 @@ abstract class BaseGame {
     this.root = this.scene.add.container(0, 0);
     content.add(this.root);
   }
+
+  /**
+   * Кнопка подсказки с лимитом (v1.24): «Подсказка · N» с остатком бесплатных,
+   * а на нуле — «Подсказка за рекламу» с иконкой ролика.
+   */
+  protected buildHintButton(sc: Phaser.Scene, o: { x: number; y: number; w: number; h: number; fontSize: number; radius: number }): UIButton {
+    const btn = new UIButton(sc, {
+      x: o.x,
+      y: o.y,
+      w: o.w,
+      h: o.h,
+      icon: 'icon_sparkle',
+      label: i18n('Подсказка · {0}', [this.hintsLeft]),
+      color: 'gold',
+      fontSize: o.fontSize,
+      radius: o.radius,
+      onClick: () => {
+        void this.useHint();
+      },
+    });
+    this.hintBtn = btn;
+    this.refreshHintButton();
+    return btn;
+  }
+
+  /** Новая партия — снова полный запас подсказок. */
+  protected resetHints(): void {
+    this.hintsLeft = MG_HINTS_PER_RUN;
+    this.refreshHintButton();
+  }
+
+  protected refreshHintButton(): void {
+    const btn = this.hintBtn;
+    if (!btn) return;
+    if (this.hintsLeft > 0) {
+      btn.setIcon('icon_sparkle');
+      btn.setLabel(i18n('Подсказка · {0}', [this.hintsLeft]));
+    } else {
+      btn.setIcon('icon_ad');
+      btn.setLabel(i18n('Подсказка за рекламу'));
+    }
+  }
+
+  /** Нажатие на подсказку: тратит бесплатную, а на нуле показывает ролик и даёт +2 подсказки. */
+  protected async useHint(): Promise<void> {
+    if (!this.alive || this.status !== 'playing' || this.hintAdBusy) return;
+    if (this.hintsLeft > 0) {
+      if (!this.showHint()) return;
+      this.hintsLeft -= 1;
+      analytics.track('hint_used');
+      this.refreshHintButton();
+      return;
+    }
+    this.hintAdBusy = true;
+    const ok = await this.ui.watchAd(AD_PLACEMENTS.minigameHint);
+    this.hintAdBusy = false;
+    if (!this.alive || !ok || this.status !== 'playing') return;
+    analytics.track('hint_ad');
+    this.hintsLeft += MG_HINT_AD_GRANT;
+    if (this.showHint()) this.hintsLeft -= 1;
+    this.refreshHintButton();
+  }
+
+  /** Показать подсказку (у каждой игры своя); true — если подсказка действительно показана. */
+  protected abstract showHint(): boolean;
 
   /** Зафиксировать партию в сейве (один раз; нулевой счёт не отправляется). */
   protected submitRun(): WinResult {
@@ -920,37 +992,25 @@ export class Match3Game extends BaseGame {
       }).setOrigin(0, 0),
     );
 
+    // v1.24: подсказка стала лимитированной — кнопке нужно место под счётчик и «за рекламу»
+    this.root.add(this.buildHintButton(sc, { x: x0 + 112, y: 196, w: 200, h: 52, fontSize: 16.5, radius: 26 }));
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 90,
+        x: x0 + 290,
         y: 196,
-        w: 165,
-        h: 52,
-        icon: 'icon_sparkle',
-        label: i18n('Подсказка'),
-        color: 'gold',
-        fontSize: 17,
-        radius: 26,
-        onClick: () => this.hint(),
-      }),
-    );
-    this.root.add(
-      new UIButton(sc, {
-        x: x0 + 265,
-        y: 196,
-        w: 165,
+        w: 140,
         h: 52,
         icon: 'icon_replay',
         label: i18n('Заново'),
         color: 'cream',
-        fontSize: 17,
+        fontSize: 16,
         radius: 26,
         onClick: () => this.ui.startGame('match3'),
       }),
     );
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 455,
+        x: x0 + 462,
         y: 196,
         w: 190,
         h: 52,
@@ -995,6 +1055,7 @@ export class Match3Game extends BaseGame {
     this.revived = false;
     this.submitted = false;
     this.lastResult = null;
+    this.resetHints();
     this.board = m3MakeBoard(this.rng);
     for (const img of this.tiles) img?.destroy();
     this.tiles = [];
@@ -1272,16 +1333,17 @@ export class Match3Game extends BaseGame {
     return best;
   }
 
-  hint(): void {
-    if (!this.alive || this.busy || this.status !== 'playing') return;
+  protected showHint(): boolean {
+    if (!this.alive || this.busy || this.status !== 'playing') return false;
     const h = this.bestMove() ?? m3FindHint(this.board);
-    if (!h) return;
+    if (!h) return false;
     audio.play('click');
     for (const i of h) {
       const img = this.tiles[i];
       if (!img || !img.active) continue;
       this.scene.tweens.add({ targets: img, scaleX: this.bs * 1.18, scaleY: this.bs * 1.18, duration: 170, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
     }
+    return true;
   }
 
   private updateHud(): void {
@@ -1379,6 +1441,7 @@ export class Match3Game extends BaseGame {
     revived: boolean;
     board: number[];
     hint: [number, number] | null;
+    hintsLeft: number;
   } {
     return {
       status: this.status,
@@ -1391,6 +1454,7 @@ export class Match3Game extends BaseGame {
       revived: this.revived,
       board: [...this.board],
       hint: m3FindHint(this.board),
+      hintsLeft: this.hintsLeft,
     };
   }
 
@@ -1420,19 +1484,28 @@ export class Match3Game extends BaseGame {
  *  пальцем/курсором, а поле подсвечивает место установки.
  *  v1.18: поле 558 px, а три фигурки стоят столбцом сразу справа от поля — тянуться далеко
  *  не нужно; зона нажатия — вся фигурка целиком (Phaser сам центрирует её по контейнеру).
+ *  v1.24: фигурки на подносе — в натуральную величину (клетка 62 px, как на поле):
+ *  их видно и легко схватить; при переносе фигурка висит над пальцем/курсором
+ *  (палец не закрывает место установки). Инфо-панель ужата и уехала правее,
+ *  чтобы столбцу фигурок хватило места; если три крупные фигурки не помещаются
+ *  по высоте — столбец слегка ужимается (обычно масштаб 1:1).
  * ========================================================================= */
 
 const BP_CELL = 62;
 const BP_BOARD = BP_N * BP_CELL; // 558
 const BP_BX = -333;
 const BP_BY = 35;
-/** Столбец подноса справа от поля: центр по X и шаг по Y между тремя слотами. */
-const BP_TRAY_X = 52;
-const BP_TRAY_Y0 = 35;
-const BP_TRAY_GAP = 146;
-const BP_TRAY_CELL = 28;
-const BP_PX = 146;
-const BP_PW = 464;
+/** Колонка фигурок справа от поля: центр по X, верх/низ зоны и зазор между фигурками. */
+const BP_TRAY_X = 116;
+const BP_TRAY_TOP = -232;
+const BP_TRAY_BOTTOM = 344;
+const BP_TRAY_GAP = 12;
+/** Панель с очками/правилами — правее колонки фигурок. */
+const BP_PX = 278;
+const BP_PW = 340;
+/** Подъём фигурки над указателем при захвате (v1.24): палец/курсор не закрывает клетки. */
+const BP_LIFT_TOUCH = 28;
+const BP_LIFT_MOUSE = 10;
 
 export class BlockGame extends BaseGame {
   readonly id: GameId = 'tetris';
@@ -1449,13 +1522,19 @@ export class BlockGame extends BaseGame {
   private hintG!: Phaser.GameObjects.Graphics;
   private cellImgs: Array<Phaser.GameObjects.Image | null> = new Array(BP_N * BP_N).fill(null);
   private trayViews: Array<Phaser.GameObjects.Container | null> = [null, null, null];
+  /** Раскладка фигурок на подносе (v1.24): центр, масштаб (обычно 1 — в размер поля). */
+  private traySlots: Array<{ x: number; y: number; scale: number }> = [
+    { x: BP_TRAY_X, y: 0, scale: 1 },
+    { x: BP_TRAY_X, y: 0, scale: 1 },
+    { x: BP_TRAY_X, y: 0, scale: 1 },
+  ];
   private drag: {
     slot: number;
     piece: BpPiece;
     fracX: number;
     fracY: number;
     ghost: Phaser.GameObjects.Container;
-    /** На сколько поднять фигурку над пальцем (только для касаний). */
+    /** Сдвиг призрака по Y относительно указателя: отрицательный — фигурка висит над пальцем. */
     lift: number;
     col: number;
     row: number;
@@ -1466,7 +1545,6 @@ export class BlockGame extends BaseGame {
   private textRecord!: Phaser.GameObjects.Text;
   private textReward!: Phaser.GameObjects.Text;
   private readonly bs = (BP_CELL - 5) / FACE_TEX;
-  private readonly ts = (BP_TRAY_CELL - 3) / FACE_TEX;
   private moveHandler: (p: Phaser.Input.Pointer) => void;
   private upHandler: (p: Phaser.Input.Pointer) => void;
 
@@ -1501,13 +1579,30 @@ export class BlockGame extends BaseGame {
     };
   }
 
-  /** Столбец подноса сразу справа от поля: фигурки стоят друг под другом. */
-  private slotX(_slot: number): number {
-    return BP_TRAY_X;
-  }
-
-  private slotY(slot: number): number {
-    return BP_TRAY_Y0 + (slot - 1) * BP_TRAY_GAP;
+  /**
+   * Раскладка колонки фигурок (v1.24): каждая — в натуральную величину (клетка BP_CELL),
+   * столбиком по центру зоны; если три фигурки не влезают по высоте — ужимаются
+   * (масштаб < 1), чтобы ничего не вылезало за окно.
+   */
+  private layoutTray(): void {
+    const shapes: Array<BpShape | null> = this.pieces.map((p) => (p ? BP_SHAPES[p.shape] : null));
+    const active = shapes.filter((s): s is BpShape => !!s);
+    const n = active.length;
+    const avail = BP_TRAY_BOTTOM - BP_TRAY_TOP;
+    const natural = active.reduce((sum, sh) => sum + sh.h * BP_CELL, 0);
+    const scale = n > 0 ? Math.min(1, (avail - BP_TRAY_GAP * (n - 1)) / Math.max(1, natural)) : 1;
+    const used = natural * scale + BP_TRAY_GAP * (n - 1);
+    let y = (BP_TRAY_TOP + BP_TRAY_BOTTOM) / 2 - used / 2;
+    for (let s = 0; s < 3; s++) {
+      const sh = shapes[s];
+      if (!sh) {
+        this.traySlots[s] = { x: BP_TRAY_X, y: 0, scale: 1 };
+        continue;
+      }
+      const h = sh.h * BP_CELL * scale;
+      this.traySlots[s] = { x: BP_TRAY_X, y: y + h / 2, scale };
+      y += h + BP_TRAY_GAP;
+    }
   }
 
   /** Точка указателя в локальных координатах корня игры (работает при любой камере/масштабе). */
@@ -1568,65 +1663,52 @@ export class BlockGame extends BaseGame {
     const sc = this.scene;
     const x0 = BP_PX;
     const w = BP_PW;
-    addCard(this.root, sc, x0, -244, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -222, i18n('Очки'), 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textScore = addText(sc, x0 + 22, -198, '0', 44, COLORS.brown).setOrigin(0, 0);
+    const cx = x0 + w / 2;
+    // v1.24: панель ужата (340 px) — в колонку слева от неё встали фигурки в натуральную величину
+    addCard(this.root, sc, x0, -248, w, 112, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 20, -226, i18n('Очки'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textScore = addText(sc, x0 + 20, -204, '0', 42, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.textRecord = addText(sc, x0 + w - 22, -166, i18n('Рекорд: 0'), 21, GOLD_TEXT).setOrigin(1, 0.5);
+    this.textRecord = addText(sc, x0 + w - 20, -226, i18n('Рекорд: 0'), 19, GOLD_TEXT).setOrigin(1, 0.5);
     this.root.add(this.textRecord);
 
-    addCard(this.root, sc, x0, -116, w, 84, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -98, i18n('Убрано линий и квадратов'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-    this.textLines = addText(sc, x0 + 22, -74, '0', 32, COLORS.brown).setOrigin(0, 0);
+    addCard(this.root, sc, x0, -124, w, 78, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
+    this.root.add(addText(sc, x0 + 20, -106, i18n('Убрано линий и квадратов'), 14, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.textLines = addText(sc, x0 + 20, -82, '0', 30, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textLines);
 
-    this.root.add(
-      addText(sc, x0 + 6, -22, GAME_INFO.tetris.rules, 14.5, COLORS.brownSoft, {
-        fontStyle: 'normal',
-        wordWrap: { width: w - 12 },
-        lineSpacing: 3,
-      }).setOrigin(0, 0),
-    );
-
+    // подсказка с лимитом (v1.24), затем «Заново»
+    this.root.add(this.buildHintButton(sc, { x: cx, y: -2, w: w - 28, h: 46, fontSize: 17, radius: 23 }));
     this.root.add(
       new UIButton(sc, {
-        x: x0 + 108,
-        y: 98,
-        w: 204,
-        h: 48,
-        icon: 'icon_sparkle',
-        label: i18n('Подсказка'),
-        color: 'gold',
-        fontSize: 18,
-        radius: 24,
-        onClick: () => this.hint(),
-      }),
-    );
-    this.root.add(
-      new UIButton(sc, {
-        x: x0 + 352,
-        y: 98,
-        w: 204,
-        h: 48,
+        x: cx,
+        y: 52,
+        w: w - 28,
+        h: 46,
         icon: 'icon_replay',
         label: i18n('Заново'),
         color: 'cream',
-        fontSize: 18,
-        radius: 24,
+        fontSize: 17,
+        radius: 23,
         onClick: () => this.ui.startGame('tetris'),
       }),
     );
-    this.textReward = addText(sc, x0 + w / 2, 132, '', 13.5, GOLD_TEXT, {
+    this.root.add(
+      addText(sc, x0 + 4, 88, GAME_INFO.tetris.rules, 13.5, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        wordWrap: { width: w - 8 },
+        lineSpacing: 2,
+      }).setOrigin(0, 0),
+    );
+    this.textReward = addText(sc, cx, 258, '', 13, GOLD_TEXT, {
       fontStyle: 'normal',
       align: 'center',
       wordWrap: { width: w - 16 },
       lineSpacing: 2,
     }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
-    // подпись над столбцом фигурок (сам столбец — сразу справа от поля)
-    this.root.add(
-      addText(sc, BP_TRAY_X, -226, i18n('Фигурки'), 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
-    );
+    // подпись над колонкой фигурок (сама колонка — между полем и панелью)
+    this.root.add(addText(sc, BP_TRAY_X, -250, i18n('Фигурки'), 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
   }
 
   /* ---------------- партия ---------------- */
@@ -1644,6 +1726,7 @@ export class BlockGame extends BaseGame {
     this.lastResult = null;
     this.board = new Array<number>(BP_N * BP_N).fill(-1);
     this.syncCells();
+    this.resetHints();
     this.newTriple(false);
     this.updateHud();
   }
@@ -1682,19 +1765,23 @@ export class BlockGame extends BaseGame {
     for (const v of this.trayViews) v?.destroy();
     this.trayViews = [null, null, null];
     this.trayRoot.removeAll(true);
+    this.layoutTray();
     for (let s = 0; s < 3; s++) {
       const piece = this.pieces[s];
       if (!piece) continue;
       const shape = BP_SHAPES[piece.shape];
-      const cont = this.scene.add.container(this.slotX(s), this.slotY(s));
+      const slot = this.traySlots[s];
+      // v1.24: в натуральную величину (клетка BP_CELL, как на поле), масштаб < 1 — только если не влезли
+      const cell = BP_CELL * slot.scale;
+      const cont = this.scene.add.container(slot.x, slot.y);
       for (const [c, r] of shape.cells) {
         const img = this.scene.add
-          .image((c - (shape.w - 1) / 2) * BP_TRAY_CELL, (r - (shape.h - 1) / 2) * BP_TRAY_CELL, mgFaceKey(piece.kind))
-          .setScale(this.ts);
+          .image((c - (shape.w - 1) / 2) * cell, (r - (shape.h - 1) / 2) * cell, mgFaceKey(piece.kind))
+          .setScale(((BP_CELL - 5) * slot.scale) / FACE_TEX);
         cont.add(img);
       }
-      const w = shape.w * BP_TRAY_CELL;
-      const h = shape.h * BP_TRAY_CELL;
+      const w = shape.w * cell;
+      const h = shape.h * cell;
       cont.setSize(w, h);
       // Phaser сам прибавляет к локальной точке displayOrigin (для контейнера это w/2, h/2),
       // поэтому прямоугольник (0,0,w,h) закрывает фигурку целиком — от центра в обе стороны
@@ -1714,13 +1801,15 @@ export class BlockGame extends BaseGame {
     if (!piece || this.drag) return;
     const shape = BP_SHAPES[piece.shape];
     const pt = this.ptrLocal(p);
-    const tw = shape.w * BP_TRAY_CELL;
-    const th = shape.h * BP_TRAY_CELL;
+    const sl = this.traySlots[slot];
+    const cellTray = BP_CELL * sl.scale;
+    const tw = shape.w * cellTray;
+    const th = shape.h * cellTray;
     // доля, за которую «схватили» фигурку (0..1 по каждой оси)
-    const fracX = Phaser.Math.Clamp((pt.x - (this.slotX(slot) - tw / 2)) / tw, 0, 0.999);
-    const fracY = Phaser.Math.Clamp((pt.y - (this.slotY(slot) - th / 2)) / th, 0, 0.999);
-    // при касании поднимаем фигурку над пальцем, чтобы её было видно
-    const lift = p.wasTouch ? -46 : 0;
+    const fracX = Phaser.Math.Clamp((pt.x - (sl.x - tw / 2)) / tw, 0, 0.999);
+    const fracY = Phaser.Math.Clamp((pt.y - (sl.y - th / 2)) / th, 0, 0.999);
+    // v1.24: фигурка «висит» над пальцем/курсором — палец не закрывает клетки, куда её ставить
+    const lift = -((shape.h * BP_CELL) / 2) - (p.wasTouch ? BP_LIFT_TOUCH : BP_LIFT_MOUSE);
     audio.play('click');
     const ghost = this.scene.add.container(pt.x, pt.y + lift);
     for (const [c, r] of shape.cells) {
@@ -1831,16 +1920,29 @@ export class BlockGame extends BaseGame {
   }
 
   /** Геометрия для отладки и smoke-теста (координаты внутри контента окна). */
-  debugLayout(): { bx: number; by: number; cell: number; slotX: number[]; slotY: number[]; trayCell: number; px: number; pw: number } {
+  debugLayout(): {
+    bx: number;
+    by: number;
+    cell: number;
+    px: number;
+    pw: number;
+    trayX: number;
+    trayCell: number;
+    traySlots: Array<{ x: number; y: number; scale: number }>;
+    liftTouch: number;
+    liftMouse: number;
+  } {
     return {
       bx: BP_BX,
       by: BP_BY,
       cell: BP_CELL,
-      slotX: [0, 1, 2].map((s) => this.slotX(s)),
-      slotY: [0, 1, 2].map((s) => this.slotY(s)),
-      trayCell: BP_TRAY_CELL,
       px: BP_PX,
       pw: BP_PW,
+      trayX: BP_TRAY_X,
+      trayCell: BP_CELL,
+      traySlots: this.traySlots.map((s) => ({ ...s })),
+      liftTouch: BP_LIFT_TOUCH,
+      liftMouse: BP_LIFT_MOUSE,
     };
   }
 
@@ -1913,8 +2015,8 @@ export class BlockGame extends BaseGame {
   }
 
   /** Подсказка: подсвечивает фигурку, которая помещается, и место на поле. */
-  hint(): void {
-    if (!this.alive || this.busy || this.status !== 'playing') return;
+  protected showHint(): boolean {
+    if (!this.alive || this.busy || this.status !== 'playing') return false;
     for (let s = 0; s < this.pieces.length; s++) {
       const piece = this.pieces[s];
       if (!piece) continue;
@@ -1949,8 +2051,9 @@ export class BlockGame extends BaseGame {
           g.clear();
         },
       });
-      return;
+      return true;
     }
+    return false;
   }
 
   private updateHud(): void {
@@ -2062,6 +2165,7 @@ export class BlockGame extends BaseGame {
     revived: boolean;
     board: number[];
     pieces: Array<(BpPiece & { w: number; h: number; size: number }) | null>;
+    hintsLeft: number;
   } {
     return {
       status: this.status,
@@ -2070,6 +2174,7 @@ export class BlockGame extends BaseGame {
       revived: this.revived,
       board: [...this.board],
       pieces: this.pieces.map((p) => (p ? { ...p, w: BP_SHAPES[p.shape].w, h: BP_SHAPES[p.shape].h, size: BP_SHAPES[p.shape].size } : null)),
+      hintsLeft: this.hintsLeft,
     };
   }
 
@@ -2312,20 +2417,7 @@ export class PuzzleGame extends BaseGame {
       }).setOrigin(0, 0),
     );
 
-    this.root.add(
-      new UIButton(sc, {
-        x: cx,
-        y: 158,
-        w: w - 14,
-        h: 46,
-        icon: 'icon_sparkle',
-        label: i18n('Подсказка'),
-        color: 'gold',
-        fontSize: 18,
-        radius: 23,
-        onClick: () => this.hint(),
-      }),
-    );
+    this.root.add(this.buildHintButton(sc, { x: cx, y: 158, w: w - 14, h: 46, fontSize: 17, radius: 23 }));
     this.root.add(
       new UIButton(sc, {
         x: cx,
@@ -2470,6 +2562,7 @@ export class PuzzleGame extends BaseGame {
     this.score = 0;
     this.submitted = false;
     this.lastResult = null;
+    this.resetHints();
     // порядок портретов — со случайного места, чтобы каждая партия начиналась с нового питомца
     const start = Math.floor(this.rng() * PZ_PETS.length) % PZ_PETS.length;
     this.order = [...PZ_PETS.slice(start), ...PZ_PETS.slice(0, start)];
@@ -2679,16 +2772,16 @@ export class PuzzleGame extends BaseGame {
     this.updateHud();
   }
 
-  hint(): void {
-    if (!this.alive || !this.ready || this.busy || this.status !== 'playing') return;
+  protected showHint(): boolean {
+    if (!this.alive || !this.ready || this.busy || this.status !== 'playing') return false;
     if (this.selected === null || this.tray[this.selected] < 0) {
       const s = this.tray.findIndex((v) => v >= 0);
-      if (s < 0) return;
+      if (s < 0) return false;
       this.selected = s;
       this.drawSelection();
     }
     const target = this.tray[this.selected];
-    if (target === undefined || target < 0) return;
+    if (target === undefined || target < 0) return false;
     audio.play('click');
     // подсветка — по контуру самого кусочка-пазла (с замками), а не по квадрату клетки
     const p = this.boardPos(target);
@@ -2708,6 +2801,7 @@ export class PuzzleGame extends BaseGame {
       ghost.setAlpha(0.15);
       this.scene.tweens.add({ targets: ghost, alpha: 0.32, duration: 220, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
     }
+    return true;
   }
 
   private onTimer(): void {
@@ -2802,6 +2896,7 @@ export class PuzzleGame extends BaseGame {
     petId: PetId;
     ready: boolean;
     busy: boolean;
+    hintsLeft: number;
   } {
     return {
       status: this.status,
@@ -2815,6 +2910,7 @@ export class PuzzleGame extends BaseGame {
       petId: this.chosenPet ?? this.petId,
       ready: this.ready,
       busy: this.busy,
+      hintsLeft: this.hintsLeft,
     };
   }
 

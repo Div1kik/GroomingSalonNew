@@ -128,6 +128,8 @@ export const AD_PLACEMENTS = {
   minigameRevive: 'minigame_revive',
   /** Игровой уголок: +1 лапка энергии (не больше 4 раз в день). */
   minigameEnergy: 'minigame_energy',
+  /** Мини-игры (v1.24): подсказка, когда бесплатные на партию кончились (+2 подсказки, одна сразу тратится). */
+  minigameHint: 'minigame_hint',
 } as const;
 
 export type AdPlacementId = (typeof AD_PLACEMENTS)[keyof typeof AD_PLACEMENTS];

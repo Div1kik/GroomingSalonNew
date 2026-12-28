@@ -34,6 +34,8 @@ export const EN_MINIGAMES: Record<string, string> = {
   'Награда: +{0} монет за партию от {1} очков · сегодня ещё {2} из {3}': 'Reward: +{0} coins per round from {1} points · {2} of {3} left today',
   'Продолжить за рекламу': 'Continue for an ad',
   'Ещё раунд!': 'One more round!',
+  'Подсказка · {0}': 'Hint · {0}',
+  'Подсказка за рекламу': 'Hint for an ad',
 
   // --- общие подписи мини-игр ---
   Очки: 'Score',
@@ -42,7 +44,6 @@ export const EN_MINIGAMES: Record<string, string> = {
   'Новый рекорд!': 'New best score!',
   'Рекорд побит!': 'New record!',
   'Партия завершена': 'Game over',
-  Подсказка: 'Hint',
   Заново: 'Restart',
   Закончить: 'Finish',
 
