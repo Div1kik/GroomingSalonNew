@@ -1,7 +1,7 @@
 /** Версия игры и адреса для обновления Android-сборки (APK поверх старой версии). */
-export const APP_VERSION = '1.22.2';
+export const APP_VERSION = '1.23.0';
 /** Должен совпадать с versionCode в android/app/build.gradle (для веб-проверок и тестов). */
-export const APP_VERSION_CODE = 35;
+export const APP_VERSION_CODE = 36;
 /**
  * Манифест последней сборки: его публикует CI вместе с APK в GitHub Release `apk-latest`.
  * В обычном браузере обновление не нужно (GitHub Pages всегда отдаёт свежую версию).

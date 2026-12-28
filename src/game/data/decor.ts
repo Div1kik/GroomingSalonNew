@@ -7,6 +7,7 @@
  * сейчас это «Уютный дом» и праздничный набор «Новый год».
  */
 import type { SaveData } from '../systems/Save';
+import { i18n } from '../i18n';
 
 export type DecorKind = 'wall' | 'floor' | 'low' | 'hang';
 export type DecorPackId = 'cozy' | 'newyear';
@@ -55,15 +56,15 @@ export interface DecorSlotDef {
 }
 
 export const DECOR_KIND_LABEL: Record<DecorKind, string> = {
-  wall: 'Настенное украшение',
-  floor: 'Напольное украшение',
-  low: 'Небольшой предмет на пол',
-  hang: 'Подвесное украшение',
+  wall: i18n('Настенное украшение'),
+  floor: i18n('Напольное украшение'),
+  low: i18n('Небольшой предмет на пол'),
+  hang: i18n('Подвесное украшение'),
 };
 
 export const DECOR_PACK_LABEL: Record<DecorPackId, string> = {
-  cozy: 'Уютный дом',
-  newyear: 'Праздничный набор «Новый год»',
+  cozy: i18n('Уютный дом'),
+  newyear: i18n('Праздничный набор «Новый год»'),
 };
 
 export const DECOR_PACK_ORDER: DecorPackId[] = ['cozy', 'newyear'];
@@ -72,19 +73,19 @@ export const DECOR_PACK_ORDER: DecorPackId[] = ['cozy', 'newyear'];
 export const DECOR_SLOTS: DecorSlotDef[] = [
   // v1.13: настенные места — широкая полоса стены под полками (тут помещается и широкая гирлянда),
   // после расширения добавляются два места по бокам от эмблемы; подвесные предметы свисают с потолка
-  { id: 'w_left', name: 'Стена под полкой слева', kind: 'wall', x: 443, y: 332, reqSpace: 0, depth: 14, maxW: 204 },
-  { id: 'w_right', name: 'Стена под полкой справа', kind: 'wall', x: 837, y: 332, reqSpace: 0, depth: 14, maxW: 204 },
-  { id: 'f_left', name: 'Ковёр слева', kind: 'floor', x: 392, y: 654, reqSpace: 0, depth: 225 },
-  { id: 'f_right', name: 'Ковёр справа', kind: 'floor', x: 888, y: 654, reqSpace: 0, depth: 225 },
-  { id: 'p_left', name: 'Передний план слева', kind: 'low', x: 962, y: 710, reqSpace: 0, depth: 262 },
-  { id: 'p_right', name: 'Передний план справа', kind: 'low', x: 1186, y: 710, reqSpace: 0, depth: 262 },
+  { id: 'w_left', name: i18n('Стена под полкой слева'), kind: 'wall', x: 443, y: 332, reqSpace: 0, depth: 14, maxW: 204 },
+  { id: 'w_right', name: i18n('Стена под полкой справа'), kind: 'wall', x: 837, y: 332, reqSpace: 0, depth: 14, maxW: 204 },
+  { id: 'f_left', name: i18n('Ковёр слева'), kind: 'floor', x: 392, y: 654, reqSpace: 0, depth: 225 },
+  { id: 'f_right', name: i18n('Ковёр справа'), kind: 'floor', x: 888, y: 654, reqSpace: 0, depth: 225 },
+  { id: 'p_left', name: i18n('Передний план слева'), kind: 'low', x: 962, y: 710, reqSpace: 0, depth: 262 },
+  { id: 'p_right', name: i18n('Передний план справа'), kind: 'low', x: 1186, y: 710, reqSpace: 0, depth: 262 },
   // расширение 1 (с 5 уровня)
-  { id: 'w_left2', name: 'Стена слева от эмблемы', kind: 'wall', x: 518, y: 150, reqSpace: 1, depth: 14, maxW: 112 },
-  { id: 'w_right2', name: 'Стена справа от эмблемы', kind: 'wall', x: 762, y: 150, reqSpace: 1, depth: 14, maxW: 112 },
-  { id: 'p_mid', name: 'Передний план центр', kind: 'low', x: 1078, y: 710, reqSpace: 1, depth: 262 },
+  { id: 'w_left2', name: i18n('Стена слева от эмблемы'), kind: 'wall', x: 518, y: 150, reqSpace: 1, depth: 14, maxW: 112 },
+  { id: 'w_right2', name: i18n('Стена справа от эмблемы'), kind: 'wall', x: 762, y: 150, reqSpace: 1, depth: 14, maxW: 112 },
+  { id: 'p_mid', name: i18n('Передний план центр'), kind: 'low', x: 1078, y: 710, reqSpace: 1, depth: 262 },
   // расширение 2 (с 8 уровня)
-  { id: 'h_left', name: 'Под потолком слева', kind: 'hang', x: 288, y: 0, reqSpace: 2, depth: 12 },
-  { id: 'h_right', name: 'Под потолком справа', kind: 'hang', x: 988, y: 0, reqSpace: 2, depth: 12 },
+  { id: 'h_left', name: i18n('Под потолком слева'), kind: 'hang', x: 288, y: 0, reqSpace: 2, depth: 12 },
+  { id: 'h_right', name: i18n('Под потолком справа'), kind: 'hang', x: 988, y: 0, reqSpace: 2, depth: 12 },
 ];
 
 export const DECOR_SLOT_BY_ID: Record<string, DecorSlotDef> = Object.fromEntries(DECOR_SLOTS.map((s) => [s.id, s]));
@@ -93,8 +94,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   // ------------------------------ Стена ------------------------------
   {
     id: 'wall_clock',
-    name: 'Часы с котиком',
-    desc: 'Тикают уютно и напоминают, что пора принимать гостей',
+    name: i18n('Часы с котиком'),
+    desc: i18n('Тикают уютно и напоминают, что пора принимать гостей'),
     kind: 'wall',
     pack: 'cozy',
     icon: 'dicon_wall_clock',
@@ -107,8 +108,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'wall_photo',
-    name: 'Галерея выпускников',
-    desc: 'Портреты самых довольных клиентов салона',
+    name: i18n('Галерея выпускников'),
+    desc: i18n('Портреты самых довольных клиентов салона'),
     kind: 'wall',
     pack: 'cozy',
     icon: 'dicon_wall_photo',
@@ -121,8 +122,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'wall_garland',
-    name: 'Гирлянда сердечек',
-    desc: 'Мягкие огоньки успокаивают самых робких питомцев',
+    name: i18n('Гирлянда сердечек'),
+    desc: i18n('Мягкие огоньки успокаивают самых робких питомцев'),
     kind: 'wall',
     pack: 'cozy',
     icon: 'dicon_wall_garland',
@@ -135,8 +136,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'wall_neon',
-    name: 'Неоновая лапка',
-    desc: 'Модная вывеска: салон видно даже с другой улицы',
+    name: i18n('Неоновая лапка'),
+    desc: i18n('Модная вывеска: салон видно даже с другой улицы'),
     kind: 'wall',
     pack: 'cozy',
     icon: 'dicon_wall_neon',
@@ -149,8 +150,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'wall_wreath',
-    name: 'Венок с лентами',
-    desc: 'Праздничный венок с ягодами и красным бантом',
+    name: i18n('Венок с лентами'),
+    desc: i18n('Праздничный венок с ягодами и красным бантом'),
     kind: 'wall',
     pack: 'newyear',
     icon: 'dicon_wall_wreath',
@@ -165,8 +166,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   // ------------------------------ Пол ------------------------------
   {
     id: 'floor_plant',
-    name: 'Фикус в кашпо',
-    desc: 'Зелень освежает зал и успокаивает глаз',
+    name: i18n('Фикус в кашпо'),
+    desc: i18n('Зелень освежает зал и успокаивает глаз'),
     kind: 'floor',
     pack: 'cozy',
     icon: 'dicon_floor_plant',
@@ -179,8 +180,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'floor_lamp',
-    name: 'Торшер-ромашка',
-    desc: 'Мягкий свет делает чаевые щедрее',
+    name: i18n('Торшер-ромашка'),
+    desc: i18n('Мягкий свет делает чаевые щедрее'),
     kind: 'floor',
     pack: 'cozy',
     icon: 'dicon_floor_lamp',
@@ -193,8 +194,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'floor_stand',
-    name: 'Витрина с бантиками',
-    desc: 'Красивая подача украшений — гости выбирают лучшее',
+    name: i18n('Витрина с бантиками'),
+    desc: i18n('Красивая подача украшений — гости выбирают лучшее'),
     kind: 'floor',
     pack: 'cozy',
     icon: 'dicon_floor_stand',
@@ -207,8 +208,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'floor_cat_house',
-    name: 'Домик для котика',
-    desc: 'Пока ждёшь очереди — можно вздремнуть в домике',
+    name: i18n('Домик для котика'),
+    desc: i18n('Пока ждёшь очереди — можно вздремнуть в домике'),
     kind: 'floor',
     pack: 'cozy',
     icon: 'dicon_floor_cat_house',
@@ -221,8 +222,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'floor_tree',
-    name: 'Новогодняя ёлочка',
-    desc: 'Настоящий праздник: огоньки, шары и звезда на макушке',
+    name: i18n('Новогодняя ёлочка'),
+    desc: i18n('Настоящий праздник: огоньки, шары и звезда на макушке'),
     kind: 'floor',
     pack: 'newyear',
     icon: 'dicon_floor_tree',
@@ -237,8 +238,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   // -------------------------- Небольшие предметы --------------------------
   {
     id: 'low_catbed',
-    name: 'Лежанка-облачко',
-    desc: 'Мягкое облачко для отдыха после стрижки',
+    name: i18n('Лежанка-облачко'),
+    desc: i18n('Мягкое облачко для отдыха после стрижки'),
     kind: 'low',
     pack: 'cozy',
     icon: 'dicon_low_catbed',
@@ -251,8 +252,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'low_basket',
-    name: 'Корзина с игрушками',
-    desc: 'Мячики, бантики и верёвочки — всегда под рукой',
+    name: i18n('Корзина с игрушками'),
+    desc: i18n('Мячики, бантики и верёвочки — всегда под рукой'),
     kind: 'low',
     pack: 'cozy',
     icon: 'dicon_low_basket',
@@ -265,8 +266,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'low_ottoman',
-    name: 'Пуфик с кисточками',
-    desc: 'Мягкий пуфик для хозяев и их хвостатых друзей',
+    name: i18n('Пуфик с кисточками'),
+    desc: i18n('Мягкий пуфик для хозяев и их хвостатых друзей'),
     kind: 'low',
     pack: 'cozy',
     icon: 'dicon_low_ottoman',
@@ -279,8 +280,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'low_gift',
-    name: 'Гора подарков',
-    desc: 'Праздничные коробки с лентами у входа',
+    name: i18n('Гора подарков'),
+    desc: i18n('Праздничные коробки с лентами у входа'),
     kind: 'low',
     pack: 'newyear',
     icon: 'dicon_low_gift',
@@ -295,8 +296,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   // --------------------------- Под потолком ---------------------------
   {
     id: 'hang_plant',
-    name: 'Ампельная лиана',
-    desc: 'Живые плети под потолком — зелёный уголок даже наверху',
+    name: i18n('Ампельная лиана'),
+    desc: i18n('Живые плети под потолком — зелёный уголок даже наверху'),
     kind: 'hang',
     pack: 'cozy',
     icon: 'dicon_hang_plant',
@@ -309,8 +310,8 @@ export const DECOR_ITEMS: DecorDef[] = [
   },
   {
     id: 'hang_snowflake',
-    name: 'Снежинка-кристалл',
-    desc: 'Переливается огоньками и поднимает настроение',
+    name: i18n('Снежинка-кристалл'),
+    desc: i18n('Переливается огоньками и поднимает настроение'),
     kind: 'hang',
     pack: 'newyear',
     icon: 'dicon_hang_snowflake',
@@ -333,10 +334,10 @@ export function decorFitsSlot(slot: DecorSlotDef, item: DecorDef): boolean {
 export function decorEffectText(it: DecorDef): string {
   const parts: string[] = [];
   const e = it.effects;
-  if (e.calmDecay) parts.push(`−${Math.round(e.calmDecay * 100)}% спад спокойствия`);
-  if (e.tipPct) parts.push(`+${Math.round(e.tipPct * 100)}% чаевых`);
-  if (e.xpPct) parts.push(`+${Math.round(e.xpPct * 100)}% опыта`);
-  if (e.rep) parts.push(`+${e.rep.toFixed(2)} репутации`);
+  if (e.calmDecay) parts.push(i18n('−{0}% спад спокойствия', [Math.round(e.calmDecay * 100)]));
+  if (e.tipPct) parts.push(i18n('+{0}% чаевых', [Math.round(e.tipPct * 100)]));
+  if (e.xpPct) parts.push(i18n('+{0}% опыта', [Math.round(e.xpPct * 100)]));
+  if (e.rep) parts.push(i18n('+{0} репутации', [e.rep.toFixed(2)]));
   return parts.join(' · ');
 }
 
@@ -354,19 +355,19 @@ export interface SpaceTierDef {
 }
 
 export const SPACE_TIERS: SpaceTierDef[] = [
-  { tier: 0, name: 'Уютный зал', desc: 'Стартовый зал: 6 мест для мебели и одно рабочее место — ваше', cost: 0, reqLevel: 1, workplaces: 1 },
+  { tier: 0, name: i18n('Уютный зал'), desc: i18n('Стартовый зал: 6 мест для мебели и одно рабочее место — ваше'), cost: 0, reqLevel: 1, workplaces: 1 },
   {
     tier: 1,
-    name: 'Просторный зал',
-    desc: 'Ещё 3 места для мебели (стена у ламп и центр переднего плана) и +1 рабочее место. С 8 уровня на него можно нанять сотрудника',
+    name: i18n('Просторный зал'),
+    desc: i18n('Ещё 3 места для мебели (стена у ламп и центр переднего плана) и +1 рабочее место. С 8 уровня на него можно нанять сотрудника'),
     cost: 450,
     reqLevel: 5,
     workplaces: 2,
   },
   {
     tier: 2,
-    name: 'Большой салон',
-    desc: '2 подвесных места под потолком и ещё +1 рабочее место (всего 3). Можно нанять второго сотрудника',
+    name: i18n('Большой салон'),
+    desc: i18n('2 подвесных места под потолком и ещё +1 рабочее место (всего 3). Можно нанять второго сотрудника'),
     cost: 850,
     reqLevel: 8,
     workplaces: 3,
@@ -402,27 +403,27 @@ export interface EmployeeDef {
 export const EMPLOYEES: EmployeeDef[] = [
   {
     id: 'liza',
-    name: 'Мастер Лиза',
-    role: 'Стилист-парикмахер',
+    name: i18n('Мастер Лиза'),
+    role: i18n('Стилист-парикмахер'),
     workplace: 1,
     hireCost: 400,
     rate: 22,
     reqLevel: EMPLOYEE_MIN_LEVEL,
     tipPct: 0.03,
-    letter: 'Л',
+    letter: i18n('Л'),
     color: '#FFD6E1',
     accent: '#E58AA8',
   },
   {
     id: 'max',
-    name: 'Грумер Макс',
-    role: 'Мастер стрижки и ухода',
+    name: i18n('Грумер Макс'),
+    role: i18n('Мастер стрижки и ухода'),
     workplace: 2,
     hireCost: 650,
     rate: 34,
     reqLevel: EMPLOYEE_MIN_LEVEL,
     xpPct: 0.03,
-    letter: 'М',
+    letter: i18n('М'),
     color: '#D6ECFF',
     accent: '#6FA8D8',
   },
@@ -431,9 +432,9 @@ export const EMPLOYEES: EmployeeDef[] = [
 export const EMPLOYEE_BY_ID: Record<string, EmployeeDef> = Object.fromEntries(EMPLOYEES.map((e) => [e.id, e]));
 
 export function employeeEffectText(e: EmployeeDef): string {
-  const parts = [`+${e.rate} монет/ч пассивного дохода`];
-  if (e.tipPct) parts.push(`+${Math.round(e.tipPct * 100)}% чаевых`);
-  if (e.xpPct) parts.push(`+${Math.round(e.xpPct * 100)}% опыта`);
+  const parts = [i18n('+{0} монет/ч пассивного дохода', [e.rate])];
+  if (e.tipPct) parts.push(i18n('+{0}% чаевых', [Math.round(e.tipPct * 100)]));
+  if (e.xpPct) parts.push(i18n('+{0}% опыта', [Math.round(e.xpPct * 100)]));
   return parts.join(' · ');
 }
 

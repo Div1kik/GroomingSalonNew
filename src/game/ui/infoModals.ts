@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { addText, COLORS, drawPanel, UIButton, type ModalHost } from './widgets';
 import { AGE_RATING, COMPANY_NAME, COMPANY_TAGLINE, GAME_NAME, LEGAL_SHORT } from '../company';
 import { APP_VERSION } from '../version';
+import { i18n } from '../i18n';
 
 interface HowToRow {
   icon: string;
@@ -14,45 +15,45 @@ const ROWS: HowToRow[] = [
   {
     icon: 'icon_clipper',
     color: 0xffdfe8,
-    title: 'Разные процедуры ухода',
-    text: 'У каждого гостя свой маршрут: глазки и ушки, коготки (жми на лапки), стрижка, ножницы, мытьё, уход, вытирание и сушка. Води инструментом — просто зажать и держать недостаточно!',
+    title: i18n('Разные процедуры ухода'),
+    text: i18n('У каждого гостя свой маршрут: глазки и ушки, коготки (жми на лапки), стрижка, ножницы, мытьё, уход, вытирание и сушка. Води инструментом — просто зажать и держать недостаточно!'),
   },
   {
     icon: 'icon_gift',
     color: 0xe4f6ee,
-    title: 'Свобода выбора: лавка мелочей',
-    text: 'В «Ремонт → Лавка» покупай средства ухода, лакомства, игрушки и украшения или бери набор за рекламу. Угощай и играй в процессе, выбирай средство и финальный бантик — это бонусы к опыту, репутации и чаевым!',
+    title: i18n('Свобода выбора: лавка мелочей'),
+    text: i18n('В «Ремонт → Лавка» покупай средства ухода, лакомства, игрушки и украшения или бери набор за рекламу. Угощай и играй в процессе, выбирай средство и финальный бантик — это бонусы к опыту, репутации и чаевым!'),
   },
   {
     icon: 'icon_heart',
     color: 0xffe3ec,
-    title: 'Успокаивай питомца',
-    text: 'Нажимай на сердечко рядом с питомцем (или жми Пробел). Следи, чтобы шкала спокойствия не опустела.',
+    title: i18n('Успокаивай питомца'),
+    text: i18n('Нажимай на сердечко рядом с питомцем (или жми Пробел). Следи, чтобы шкала спокойствия не опустела.'),
   },
   {
     icon: 'icon_cabinet',
     color: 0xe8e1ff,
-    title: 'Выбирай способ сушки',
-    text: 'Фен быстрый, но шумный. Тихий сушильный шкаф медленнее, зато не пугает и успокаивает.',
+    title: i18n('Выбирай способ сушки'),
+    text: i18n('Фен быстрый, но шумный. Тихий сушильный шкаф медленнее, зато не пугает и успокаивает.'),
   },
   {
     icon: 'icon_warning',
     color: 0xfff0d2,
-    title: 'Характер, пожелания и события',
-    text: 'У гостя есть характер и личное пожелание на визит (у VIP — два): выполнишь — больше чаевых, опыта и интереса клиентов. Со 2-го дня у каждой смены своё событие: щедрые чаевые, спа-день, день желаний или VIP-гость!',
+    title: i18n('Характер, пожелания и события'),
+    text: i18n('У гостя есть характер и личное пожелание на визит (у VIP — два): выполнишь — больше чаевых, опыта и интереса клиентов. Со 2-го дня у каждой смены своё событие: щедрые чаевые, спа-день, день желаний или VIP-гость!'),
   },
   {
     icon: 'icon_coin',
     color: 0xfff3c4,
-    title: 'Развивай салон и репутацию',
-    text: 'Звёзды поднимают репутацию, а пожелания и уход — интерес клиентов: больше гостей, эксклюзивов, VIP и чаевых. В свободную минутку загляни в «Игровой уголок»: «Три в ряд», «Блоки» и «Пазл» — бесконечные партии, рекорды по очкам и монеты за результативные партии. Салон листай перетаскиванием, кнопка справа вернёт общий вид.',
+    title: i18n('Развивай салон и репутацию'),
+    text: i18n('Звёзды поднимают репутацию, а пожелания и уход — интерес клиентов: больше гостей, эксклюзивов, VIP и чаевых. В свободную минутку загляни в «Игровой уголок»: «Три в ряд», «Блоки» и «Пазл» — бесконечные партии, рекорды по очкам и монеты за результативные партии. Салон листай перетаскиванием, кнопка справа вернёт общий вид.'),
   },
 ];
 
 /** Содержимое окна «Как играть» (используется и в меню, и на паузе). */
 export function buildHowTo(content: Phaser.GameObjects.Container, w: number, h: number): void {
   const scene = content.scene;
-  const title = addText(scene, 0, -h / 2 + 46, 'Как играть', 38, COLORS.pinkDeep);
+  const title = addText(scene, 0, -h / 2 + 46, i18n('Как играть'), 38, COLORS.pinkDeep);
   title.setOrigin(0.5);
   content.add(title);
 
@@ -94,7 +95,7 @@ export function openHowToModal(modal: ModalHost, scene: Phaser.Scene, onDone: ()
         y: h / 2 - 52,
         w: 260,
         h: 62,
-        label: 'Понятно',
+        label: i18n('Понятно'),
         color: 'pink',
         fontSize: 26,
         onClick: () => {
@@ -198,7 +199,7 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
     // закрытие любым способом (крестик, Esc, клик по фону, кнопка) возвращает на экран согласия
     onClose: () => opts.onBack?.(),
     build: (content) => {
-      addModalHeader(content, scene, w, h, 'Об игре');
+      addModalHeader(content, scene, w, h, i18n('Об игре'));
       addCloseButton(content, scene, w, h, () => modal.close());
       const left = -w / 2 + 44;
       const full = w - 88;
@@ -213,7 +214,7 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
       content.add(scene.add.image(left + 34, -h / 2 + 128, 'icon_paw').setDisplaySize(40, 40));
       content.add(addText(scene, left + 84, -h / 2 + 114, GAME_NAME, 22, COLORS.brown).setOrigin(0, 0.5));
       content.add(
-        addText(scene, left + 84, -h / 2 + 142, `Версия ${APP_VERSION} · возрастной рейтинг ${AGE_RATING}`, 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
+        addText(scene, left + 84, -h / 2 + 142, i18n('Версия {0} · возрастной рейтинг {1}', [APP_VERSION, AGE_RATING]), 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5),
       );
 
       // разработчик
@@ -224,22 +225,22 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
       g.lineStyle(2.5, 0xd3c6f2, 1);
       g.strokeRoundedRect(left, dy, full, 62, 16);
       content.add(g);
-      content.add(addText(scene, left + 18, dy + 20, `Разработчик: ${COMPANY_NAME}`, 18, '#6A54B0').setOrigin(0, 0.5));
+      content.add(addText(scene, left + 18, dy + 20, i18n('Разработчик: {0}', [COMPANY_NAME]), 18, '#6A54B0').setOrigin(0, 0.5));
       content.add(addText(scene, left + 18, dy + 44, COMPANY_TAGLINE, 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
       // разделы-пояснения
       const blocks: Array<{ title: string; text: string }> = [
         {
-          title: 'Что это за игра',
-          text: 'Уютная 2D-игра про груминг-салон: стригите, мойте и наряжайте питомцев, обустраивайте зал, играйте в мини-игры и собирайте коллекцию. Работает без интернета, прогресс сохраняется автоматически.',
+          title: i18n('Что это за игра'),
+          text: i18n('Уютная 2D-игра про груминг-салон: стригите, мойте и наряжайте питомцев, обустраивайте зал, играйте в мини-игры и собирайте коллекцию. Работает без интернета, прогресс сохраняется автоматически.'),
         },
-        { title: 'Конфиденциальность', text: LEGAL_SHORT.privacy },
-        { title: 'Реклама и покупки', text: `${LEGAL_SHORT.ads} ${LEGAL_SHORT.purchases}` },
+        { title: i18n('Конфиденциальность'), text: LEGAL_SHORT.privacy },
+        { title: i18n('Реклама и покупки'), text: `${LEGAL_SHORT.ads} ${LEGAL_SHORT.purchases}` },
         {
-          title: 'Поддержка',
+          title: i18n('Поддержка'),
           text: opts.onSupport
-            ? 'Вопросы, идеи и сообщения об ошибках — в официальном сообществе разработчика Easy Dopamine Games (кнопка ниже).'
-            : 'Вопросы, идеи и сообщения об ошибках — в официальном сообществе разработчика на площадке, где вы играете.',
+            ? i18n('Вопросы, идеи и сообщения об ошибках — в официальном сообществе разработчика Easy Dopamine Games (кнопка ниже).')
+            : i18n('Вопросы, идеи и сообщения об ошибках — в официальном сообществе разработчика на площадке, где вы играете.'),
         },
       ];
       let y = dy + 84;
@@ -267,7 +268,7 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
         y: h / 2 - 40,
         w: opts.onSupport ? 220 : 260,
         h: 46,
-        label: opts.onBack ? 'Назад' : 'Понятно',
+        label: opts.onBack ? i18n('Назад') : i18n('Понятно'),
         color: opts.onBack ? 'cream' : 'pink',
         fontSize: 21,
         onClick: () => modal.close(),
@@ -281,7 +282,7 @@ export function openAboutModal(modal: ModalHost, scene: Phaser.Scene, opts: Abou
             w: 250,
             h: 46,
             icon: 'icon_friends',
-            label: 'Сообщество',
+            label: i18n('Сообщество'),
             color: 'lavender',
             fontSize: 19,
             onClick: () => {

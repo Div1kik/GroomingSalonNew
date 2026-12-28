@@ -9,6 +9,7 @@
  * либо приходит подарочным набором за просмотр рекламы (1 раз в день).
  */
 import type { PetKind } from '../types';
+import { i18n } from '../i18n';
 
 export type ItemCategory = 'care' | 'treat' | 'toy' | 'style';
 
@@ -59,18 +60,18 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'care_base',
     category: 'care',
-    name: 'Стандартный уход',
-    short: 'стандартный уход',
-    desc: 'Лёгкий базовый уход. Всегда в наличии, без бонусов.',
+    name: i18n('Стандартный уход'),
+    short: i18n('стандартный уход'),
+    desc: i18n('Лёгкий базовый уход. Всегда в наличии, без бонусов.'),
     icon: 'item_care_base',
     price: 0,
   },
   {
     id: 'care_balm',
     category: 'care',
-    name: 'Ромашковый бальзам',
-    short: 'ромашковый бальзам',
-    desc: 'Сильно успокаивает в уходе и потом замедляет спад спокойствия.',
+    name: i18n('Ромашковый бальзам'),
+    short: i18n('ромашковый бальзам'),
+    desc: i18n('Сильно успокаивает в уходе и потом замедляет спад спокойствия.'),
     icon: 'item_care_balm',
     price: 16,
     careCalm: 4.5,
@@ -79,9 +80,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'care_oil',
     category: 'care',
-    name: 'Кокосовое масло',
-    short: 'кокосовое масло',
-    desc: 'Мягко успокаивает и даёт +30% к чаевым.',
+    name: i18n('Кокосовое масло'),
+    short: i18n('кокосовое масло'),
+    desc: i18n('Мягко успокаивает и даёт +30% к чаевым.'),
     icon: 'item_care_oil',
     price: 20,
     careCalm: 1.0,
@@ -90,9 +91,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'care_spray',
     category: 'care',
-    name: 'Спрей-блеск',
-    short: 'спрей-блеск',
-    desc: '+25% к чаевым и +0.20 к репутации салона.',
+    name: i18n('Спрей-блеск'),
+    short: i18n('спрей-блеск'),
+    desc: i18n('+25% к чаевым и +0.20 к репутации салона.'),
     icon: 'item_care_spray',
     price: 16,
     tipPct: 0.25,
@@ -101,9 +102,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'care_mask',
     category: 'care',
-    name: 'Маска с арганой',
-    short: 'маска с арганой',
-    desc: '+40% опыта за визит: питомец выглядит как с обложки.',
+    name: i18n('Маска с арганой'),
+    short: i18n('маска с арганой'),
+    desc: i18n('+40% опыта за визит: питомец выглядит как с обложки.'),
     icon: 'item_care_mask',
     price: 18,
     xpPct: 0.4,
@@ -113,9 +114,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'treat_biscuit',
     category: 'treat',
-    name: 'Печенье-лапка',
-    short: 'печенье-лапка',
-    desc: '+32 спокойствия в любой момент визита — как три поглаживания, но не отрываясь от работы.',
+    name: i18n('Печенье-лапка'),
+    short: i18n('печенье-лапка'),
+    desc: i18n('+32 спокойствия в любой момент визита — как три поглаживания, но не отрываясь от работы.'),
     icon: 'item_treat_biscuit',
     price: 16,
     calm: 32,
@@ -123,9 +124,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'treat_fish',
     category: 'treat',
-    name: 'Рыбные снеки',
-    short: 'рыбные снеки',
-    desc: '+42 спокойствия, а котикам особенно по душе (+12).',
+    name: i18n('Рыбные снеки'),
+    short: i18n('рыбные снеки'),
+    desc: i18n('+42 спокойствия, а котикам особенно по душе (+12).'),
     icon: 'item_treat_fish',
     price: 22,
     calm: 42,
@@ -137,9 +138,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'toy_ball',
     category: 'toy',
-    name: 'Мячик с бубенчиком',
-    short: 'мячик',
-    desc: '+16 спокойствия и 12 секунд питомец почти не нервничает.',
+    name: i18n('Мячик с бубенчиком'),
+    short: i18n('мячик'),
+    desc: i18n('+16 спокойствия и 12 секунд питомец почти не нервничает.'),
     icon: 'item_toy_ball',
     price: 22,
     calm: 16,
@@ -149,9 +150,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'toy_feather',
     category: 'toy',
-    name: 'Пёрышко на палочке',
-    short: 'пёрышко',
-    desc: '+22 спокойствия (котикам +10) и 12 секунд заметно меньше стресса.',
+    name: i18n('Пёрышко на палочке'),
+    short: i18n('пёрышко'),
+    desc: i18n('+22 спокойствия (котикам +10) и 12 секунд заметно меньше стресса.'),
     icon: 'item_toy_feather',
     price: 28,
     calm: 22,
@@ -165,9 +166,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'bow_pink',
     category: 'style',
-    name: 'Бантик-роза',
-    short: 'бантик-роза',
-    desc: '+20% опыта за визит.',
+    name: i18n('Бантик-роза'),
+    short: i18n('бантик-роза'),
+    desc: i18n('+20% опыта за визит.'),
     icon: 'item_bow_pink',
     wear: 'wear_bow_pink',
     price: 12,
@@ -176,9 +177,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'ribbon_lilac',
     category: 'style',
-    name: 'Ленточка-сирень',
-    short: 'ленточка-сирень',
-    desc: '+0.25 к репутации салона и +10% к чаевым.',
+    name: i18n('Ленточка-сирень'),
+    short: i18n('ленточка-сирень'),
+    desc: i18n('+0.25 к репутации салона и +10% к чаевым.'),
     icon: 'item_ribbon_lilac',
     wear: 'wear_ribbon_lilac',
     price: 10,
@@ -188,9 +189,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'flower_daisy',
     category: 'style',
-    name: 'Ромашка за ушком',
-    short: 'ромашка',
-    desc: '+15% опыта и +0.15 к репутации.',
+    name: i18n('Ромашка за ушком'),
+    short: i18n('ромашка'),
+    desc: i18n('+15% опыта и +0.15 к репутации.'),
     icon: 'item_flower_daisy',
     wear: 'wear_flower_daisy',
     price: 16,
@@ -200,9 +201,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'bandana_mint',
     category: 'style',
-    name: 'Мятная бандана',
-    short: 'мятная бандана',
-    desc: '+30% к чаевым за визит.',
+    name: i18n('Мятная бандана'),
+    short: i18n('мятная бандана'),
+    desc: i18n('+30% к чаевым за визит.'),
     icon: 'item_bandana_mint',
     wear: 'wear_bandana_mint',
     price: 20,
@@ -211,9 +212,9 @@ export const ITEMS: ItemDef[] = [
   {
     id: 'crown_gold',
     category: 'style',
-    name: 'Золотая коронка',
-    short: 'золотая коронка',
-    desc: '+35% чаевых, +30% опыта и +0.30 репутации. Для звёздных салонов.',
+    name: i18n('Золотая коронка'),
+    short: i18n('золотая коронка'),
+    desc: i18n('+35% чаевых, +30% опыта и +0.30 репутации. Для звёздных салонов.'),
     icon: 'item_crown_gold',
     wear: 'wear_crown_gold',
     price: 36,
@@ -266,13 +267,13 @@ export function adBundleText(): string {
 /** Строка эффектов для карточки товара. */
 export function itemEffectText(it: ItemDef): string {
   const parts: string[] = [];
-  if (it.careCalm) parts.push(`+${it.careCalm.toFixed(1)} спокойствия/с в уходе`);
-  if (it.calmDecayCut) parts.push(`−${Math.round(it.calmDecayCut * 100)}% спада спокойствия`);
-  if (it.calm) parts.push(`+${it.calm} спокойствия${it.favKind === 'cat' && it.calmExtra ? ' (котикам +' + it.calmExtra + ')' : it.favKind === 'dog' && it.calmExtra ? ' (собакам +' + it.calmExtra + ')' : ''}`);
-  if (it.guardSec) parts.push(`${it.guardSec} с антистресса`);
-  if (it.xpPct) parts.push(`+${Math.round(it.xpPct * 100)}% опыта`);
-  if (it.tipPct) parts.push(`+${Math.round(it.tipPct * 100)}% чаевых`);
-  if (it.rep) parts.push(`+${it.rep.toFixed(2)} репутации`);
+  if (it.careCalm) parts.push(i18n('+{0} спокойствия/с в уходе', [it.careCalm.toFixed(1)]));
+  if (it.calmDecayCut) parts.push(i18n('−{0}% спада спокойствия', [Math.round(it.calmDecayCut * 100)]));
+  if (it.calm) parts.push(i18n('+{0} спокойствия{1}', [it.calm, it.favKind === 'cat' && it.calmExtra ? i18n(' (котикам +') + it.calmExtra + ')' : it.favKind === 'dog' && it.calmExtra ? i18n(' (собакам +') + it.calmExtra + ')' : '']));
+  if (it.guardSec) parts.push(i18n('{0} с антистресса', [it.guardSec]));
+  if (it.xpPct) parts.push(i18n('+{0}% опыта', [Math.round(it.xpPct * 100)]));
+  if (it.tipPct) parts.push(i18n('+{0}% чаевых', [Math.round(it.tipPct * 100)]));
+  if (it.rep) parts.push(i18n('+{0} репутации', [it.rep.toFixed(2)]));
   return parts.join(' · ');
 }
 

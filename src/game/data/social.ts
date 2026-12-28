@@ -1,3 +1,4 @@
+import { i18n } from '../i18n';
 /**
  * Социальный слой: «гости» (визиты к другим грумерам за подарками) и
  * таблица лидеров. Сейчас данные генерируются локально и детерминированно,
@@ -19,14 +20,14 @@ export interface GuestDef {
 }
 
 const GUEST_POOL: GuestDef[] = [
-  { id: 'nastya', name: 'Настя', salon: '«Пушистый домик»', pet: 'Мотик', color: '#FFD3E0', accent: '#F27FA2', gift: 16, note: 'Обожает твою Луну и её бантик!' },
-  { id: 'maks', name: 'Максим', salon: '«Хвост трубой»', pet: 'Рыжик', color: '#FFE2B8', accent: '#F0A53A', gift: 20, note: 'Говорит, у тебя самый уютный зал в районе' },
-  { id: 'sonya', name: 'Соня', salon: '«Лапка в лапку»', pet: 'Плюшка', color: '#D9E6FF', accent: '#6E9BE8', gift: 18, note: 'Переняла твой рецепт шампуня «Облачко»' },
-  { id: 'kirill', name: 'Кирилл', salon: '«Бархатные лапы»', pet: 'Бублик', color: '#D6F3E6', accent: '#4FB894', gift: 22, note: 'В восторге от твоего сушильного шкафа' },
-  { id: 'alisa', name: 'Алиса', salon: '«Мяу-студия»', pet: 'Клякса', color: '#E9DCFF', accent: '#9B7FE6', gift: 15, note: 'Прислала лукошко игрушек для Мии' },
-  { id: 'timur', name: 'Тимур', salon: '«Гав-гав сервис»', pet: 'Шарик', color: '#FFE0D2', accent: '#F0825A', gift: 19, note: 'Хвалит твою выдержку с пугливыми питомцами' },
-  { id: 'lera', name: 'Лера', salon: '«Облако шерсти»', pet: 'Пушок', color: '#D2F1FB', accent: '#4AA8D8', gift: 17, note: 'Мечтает о таком же ковре, как у тебя' },
-  { id: 'denis', name: 'Денис', salon: '«Коготь и бант»', pet: 'Тимка', color: '#F6E4B8', accent: '#D9A52E', gift: 21, note: 'Зовёт тебя на городской чемпионат грумеров' },
+  { id: 'nastya', name: i18n('Настя'), salon: i18n('«Пушистый домик»'), pet: i18n('Мотик'), color: '#FFD3E0', accent: '#F27FA2', gift: 16, note: i18n('Обожает твою Луну и её бантик!') },
+  { id: 'maks', name: i18n('Максим'), salon: i18n('«Хвост трубой»'), pet: i18n('Рыжик'), color: '#FFE2B8', accent: '#F0A53A', gift: 20, note: i18n('Говорит, у тебя самый уютный зал в районе') },
+  { id: 'sonya', name: i18n('Соня'), salon: i18n('«Лапка в лапку»'), pet: i18n('Плюшка'), color: '#D9E6FF', accent: '#6E9BE8', gift: 18, note: i18n('Переняла твой рецепт шампуня «Облачко»') },
+  { id: 'kirill', name: i18n('Кирилл'), salon: i18n('«Бархатные лапы»'), pet: i18n('Бублик'), color: '#D6F3E6', accent: '#4FB894', gift: 22, note: i18n('В восторге от твоего сушильного шкафа') },
+  { id: 'alisa', name: i18n('Алиса'), salon: i18n('«Мяу-студия»'), pet: i18n('Клякса'), color: '#E9DCFF', accent: '#9B7FE6', gift: 15, note: i18n('Прислала лукошко игрушек для Мии') },
+  { id: 'timur', name: i18n('Тимур'), salon: i18n('«Гав-гав сервис»'), pet: i18n('Шарик'), color: '#FFE0D2', accent: '#F0825A', gift: 19, note: i18n('Хвалит твою выдержку с пугливыми питомцами') },
+  { id: 'lera', name: i18n('Лера'), salon: i18n('«Облако шерсти»'), pet: i18n('Пушок'), color: '#D2F1FB', accent: '#4AA8D8', gift: 17, note: i18n('Мечтает о таком же ковре, как у тебя') },
+  { id: 'denis', name: i18n('Денис'), salon: i18n('«Коготь и бант»'), pet: i18n('Тимка'), color: '#F6E4B8', accent: '#D9A52E', gift: 21, note: i18n('Зовёт тебя на городской чемпионат грумеров') },
 ];
 
 const hash = (n: number): number => {
@@ -66,14 +67,14 @@ export interface LeaderRow {
 }
 
 const RIVAL_POOL: Array<{ id: string; name: string; salon: string; color: string; accent: string }> = [
-  { id: 'r_irina', name: 'Ирина', salon: '«Кошачья нежность»', color: '#FFD3E0', accent: '#F27FA2' },
-  { id: 'r_pavel', name: 'Павел', salon: '«Стрижка и точка»', color: '#D9E6FF', accent: '#6E9BE8' },
-  { id: 'r_vika', name: 'Вика', salon: '«Мокрый нос»', color: '#D6F3E6', accent: '#4FB894' },
-  { id: 'r_artem', name: 'Артём', salon: '«Пушистый барон»', color: '#FFE2B8', accent: '#E8962E' },
-  { id: 'r_dasha', name: 'Даша', salon: '«Кудри и лапы»', color: '#E9DCFF', accent: '#9B7FE6' },
-  { id: 'r_gleb', name: 'Глеб', salon: '«Хвостатый рай»', color: '#D2F1FB', accent: '#4AA8D8' },
-  { id: 'r_olya', name: 'Оля', salon: '«Мягкие лапки»', color: '#FFE0D2', accent: '#F0825A' },
-  { id: 'r_semyon', name: 'Семён', salon: '«Бант и коготь»', color: '#F6E4B8', accent: '#D9A52E' },
+  { id: 'r_irina', name: i18n('Ирина'), salon: i18n('«Кошачья нежность»'), color: '#FFD3E0', accent: '#F27FA2' },
+  { id: 'r_pavel', name: i18n('Павел'), salon: i18n('«Стрижка и точка»'), color: '#D9E6FF', accent: '#6E9BE8' },
+  { id: 'r_vika', name: i18n('Вика'), salon: i18n('«Мокрый нос»'), color: '#D6F3E6', accent: '#4FB894' },
+  { id: 'r_artem', name: i18n('Артём'), salon: i18n('«Пушистый барон»'), color: '#FFE2B8', accent: '#E8962E' },
+  { id: 'r_dasha', name: i18n('Даша'), salon: i18n('«Кудри и лапы»'), color: '#E9DCFF', accent: '#9B7FE6' },
+  { id: 'r_gleb', name: i18n('Глеб'), salon: i18n('«Хвостатый рай»'), color: '#D2F1FB', accent: '#4AA8D8' },
+  { id: 'r_olya', name: i18n('Оля'), salon: i18n('«Мягкие лапки»'), color: '#FFE0D2', accent: '#F0825A' },
+  { id: 'r_semyon', name: i18n('Семён'), salon: i18n('«Бант и коготь»'), color: '#F6E4B8', accent: '#D9A52E' },
 ];
 
 /**
@@ -90,7 +91,7 @@ export function buildLeaderboard(day: number, bestDayCoins: number, level: numbe
     const score = Math.max(20, Math.round(base * mults[i] * jitter + level * 6));
     return { ...r, score };
   });
-  rows.push({ id: 'me', name: 'Вы', salon: '«Лапки и бантики»', color: '#FFE9F0', accent: '#F27FA2', score: Math.round(bestDayCoins), me: true });
+  rows.push({ id: 'me', name: i18n('Вы'), salon: i18n('«Лапки и бантики»'), color: '#FFE9F0', accent: '#F27FA2', score: Math.round(bestDayCoins), me: true });
   rows.sort((a, b) => b.score - a.score);
   return rows;
 }

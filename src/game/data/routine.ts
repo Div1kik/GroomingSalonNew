@@ -11,6 +11,7 @@
  */
 import type { PetDef, PetId, StageId } from '../types';
 import { seededRandom } from './quests';
+import { i18n } from '../i18n';
 
 export type WorkStageId = 'ears' | 'nails' | 'comb' | 'cut' | 'scissors' | 'wash' | 'care' | 'towel' | 'dry';
 
@@ -33,89 +34,89 @@ export interface StageInfo {
 
 export const STAGE_INFO: Record<WorkStageId, StageInfo> = {
   ears: {
-    short: 'Глазки и ушки',
+    short: i18n('Глазки и ушки'),
     icon: 'icon_ears',
     tool: 'tool_cotton',
     station: 'table',
     // v1.15: быстрее (было 4.8 с) — протираем только мордочку, а не всю шёрстку
     baseSec: 3.0,
     color: 0x8fd0f0,
-    prompt: () => 'Води ватным диском по мордочке',
+    prompt: () => i18n('Води ватным диском по мордочке'),
   },
   nails: {
-    short: 'Коготки',
+    short: i18n('Коготки'),
     icon: 'icon_nails',
     tool: 'tool_nails',
     station: 'table',
     baseSec: 0,
     color: 0xffc24a,
-    prompt: () => 'Коготки: нажми щипцами на лапки',
+    prompt: () => i18n('Коготки: нажми щипцами на лапки'),
   },
   cut: {
-    short: 'Стрижка',
+    short: i18n('Стрижка'),
     icon: 'icon_clipper',
     tool: 'tool_clipper',
     station: 'table',
     baseSec: 9.5,
     color: 0xf59bb0,
-    prompt: () => 'Води машинкой по шёрстке',
+    prompt: () => i18n('Води машинкой по шёрстке'),
   },
   comb: {
-    short: 'Колтуны',
+    short: i18n('Колтуны'),
     icon: 'icon_comb',
     tool: 'tool_comb',
     station: 'table',
     // v1.21: разнообразие ухода — у длинношёрстных гостей бывают колтуны, их распутывают пуходёркой
     baseSec: 5.0,
     color: 0xd9a066,
-    prompt: () => 'Расчеши колтуны пуходёркой',
+    prompt: () => i18n('Расчеши колтуны пуходёркой'),
   },
   scissors: {
-    short: 'Ножницы',
+    short: i18n('Ножницы'),
     icon: 'icon_scissors',
     tool: 'tool_scissors',
     station: 'table',
     baseSec: 5.5,
     color: 0xf59bb0,
-    prompt: () => 'Ровняй шёрстку ножницами',
+    prompt: () => i18n('Ровняй шёрстку ножницами'),
   },
   wash: {
-    short: 'Мытьё',
+    short: i18n('Мытьё'),
     icon: 'icon_sponge',
     tool: 'tool_sponge',
     station: 'tub',
     // чуть быстрее, чем в v1.4 (было 10.5 с): мытьё не должно утомлять
     baseSec: 8.6,
     color: 0x7fc7f0,
-    prompt: () => 'Води губкой — смывай пену',
+    prompt: () => i18n('Води губкой — смывай пену'),
   },
   care: {
-    short: 'Уход',
+    short: i18n('Уход'),
     icon: 'icon_care',
     tool: 'tool_care',
     station: 'mat',
     // короче (было 6 с, затем 4.5 с): в v1.15 ускорено ещё — нанесение средства не рутина
     baseSec: 3.0,
     color: 0xa9d99a,
-    prompt: () => 'Води флаконом — наноси уход',
+    prompt: () => i18n('Води флаконом — наноси уход'),
   },
   towel: {
-    short: 'Вытирание',
+    short: i18n('Вытирание'),
     icon: 'icon_towel',
     tool: 'tool_towel',
     station: 'mat',
     baseSec: 7,
     color: 0x7fd3a8,
-    prompt: () => 'Води полотенцем по шёрстке',
+    prompt: () => i18n('Води полотенцем по шёрстке'),
   },
   dry: {
-    short: 'Сушка',
+    short: i18n('Сушка'),
     icon: 'icon_dryer',
     tool: 'tool_dryer',
     station: 'mat',
     baseSec: 9.5,
     color: 0xb7a3ef,
-    prompt: () => 'Води феном по шёрстке',
+    prompt: () => i18n('Води феном по шёрстке'),
   },
 };
 
@@ -197,6 +198,6 @@ export function routineFor(def: PetDef, day: number, slotIndex: number, petIndex
 /** Короткая строка маршрута для карточки заказа: «Глазки и ушки → Коготки → Стрижка…». */
 export function routineText(route: StageId[]): string {
   return route
-    .map((s) => (s === 'dry' ? 'Сушка' : (STAGE_INFO[s as WorkStageId]?.short ?? s)))
+    .map((s) => (s === 'dry' ? i18n('Сушка') : (STAGE_INFO[s as WorkStageId]?.short ?? s)))
     .join(' → ');
 }

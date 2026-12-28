@@ -96,7 +96,8 @@ async function main() {
     throw new Error('dist/ не найден — сначала выполните npm run build');
   }
   const { server, port } = await startServer();
-  const url = `http://127.0.0.1:${port}${BASE}`;
+  // ?lang=ru фиксирует русский интерфейс (у headless-Chrome язык браузера английский — v1.23)
+  const url = `http://127.0.0.1:${port}${BASE}?lang=ru`;
   const browser = await chromium.launch({
     executablePath: findChrome(),
     headless: true,
@@ -234,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.22.2, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.22.2') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.23.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.23.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -346,7 +347,7 @@ async function main() {
   const mOff = await page.evaluate(() => ({ s: window.__GS_DEBUG__.store.data.muted, e: window.__GS_DEBUG__.audio.muted }));
   check('Переключатель «Звук вкл/выкл» работает', mOn.s === true && mOn.e === true && mOff.s === false && mOff.e === false, `${mOn.s}→${mOff.s}`);
   await shot('20b-sound-modal-after.png');
-  await clickW(640, 519); // «Готово»
+  await clickW(640, 582); // «Готово» (окно v1.23 стало выше — добавлена строка выбора языка)
   await sleep(500);
   check('Окно звука закрывается кнопкой «Готово»', (await menuModalName()) === null);
 
@@ -3155,8 +3156,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.22.2, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.22.2') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.23.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.23.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');
@@ -3443,6 +3444,132 @@ async function main() {
     JSON.stringify(mTool),
   );
   check('На мобильном нет JS-ошибок', merrors.length === 0, merrors.join('; '));
+
+  // ================= 12. v1.23: английская локализация и переключатель языка =================
+  console.log('\n[12] Локализация EN: загрузочный экран, меню, «Как играть», «Звук» и переключатель языка');
+  await mctx.close();
+  const ectx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  const epage = await ectx.newPage();
+  const eerrors = [];
+  epage.on('pageerror', (e) => eerrors.push(e.message));
+  epage.on('console', (m) => {
+    if (m.type() === 'error') eerrors.push('console: ' + m.text());
+  });
+  const esleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // клик по мировым координатам (как clickW в основном прогоне)
+  const eclick = async (x, y) => {
+    const p = await epage.evaluate(
+      ([wx, wy]) => {
+        const r = document.querySelector('canvas').getBoundingClientRect();
+        const v = window.__GS_DEBUG__.viewport.layout;
+        return { x: r.left + ((wx - v.left) / v.worldW) * r.width, y: r.top + ((wy - v.top) / v.worldH) * r.height };
+      },
+      [x, y],
+    );
+    await epage.mouse.click(p.x, p.y);
+  };
+  // видимые тексты сцены/модалки: ищем маркеры и кириллицу
+  const eTexts = (target) =>
+    epage.evaluate((where) => {
+      const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+      const out = [];
+      const walk = (o) => {
+        if (!o) return;
+        if (typeof o.text === 'string' && o.visible !== false) out.push(o.text);
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      if (where === 'panel') walk(sc.modal?.panel);
+      else walk(sc.children);
+      return { modal: sc.modal?.name ?? null, texts: out, cyr: out.filter((t) => /[А-Яа-яЁё]/.test(t)) };
+    }, target);
+
+  await epage.goto(url.replace('?lang=ru', '?lang=en'), { waitUntil: 'load', timeout: 90000 });
+  const enBoot = await epage.evaluate(() => ({
+    boot: document.getElementById('boot-screen')?.textContent ?? '',
+    htmlLang: document.documentElement.lang,
+    title: document.title,
+  }));
+  await epage.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 90000 });
+  await epage.waitForFunction(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name === 'dailyGift', null, { timeout: 8000 }).catch(() => undefined);
+  await esleep(900);
+  check(
+    'EN: загрузочный экран, заголовок вкладки и атрибут lang — на английском',
+    enBoot.boot.includes('Paws & Bows') && enBoot.boot.includes('loading the cosiness') && enBoot.htmlLang === 'en' && enBoot.title === 'Grooming Salon “Paws & Bows”',
+    JSON.stringify({ lang: enBoot.htmlLang, title: enBoot.title, boot: enBoot.boot.slice(0, 60) }),
+  );
+  const enGift = await eTexts('panel');
+  check(
+    'EN: окно ежедневного подарка переведено, кириллицы на экране нет',
+    enGift.modal === 'dailyGift' && enGift.texts.includes('Daily gift') && enGift.texts.some((t) => t.startsWith('Collect 25 coins')) && enGift.cyr.length === 0,
+    JSON.stringify({ modal: enGift.modal, cyr: enGift.cyr.slice(0, 3), sample: enGift.texts.slice(0, 4) }),
+  );
+  await epage.screenshot({ path: path.join(OUT, '17-en-gift.png') });
+  console.log('    📸 17-en-gift.png');
+  await epage.keyboard.press('Enter');
+  await esleep(700);
+  const enMenu = await eTexts('scene');
+  check(
+    'EN: главное меню переведено (Play, How to play, Reset progress, Game Corner), кириллицы нет',
+    enMenu.texts.includes('Play') && enMenu.texts.includes('How to play') && enMenu.texts.includes('Reset progress') && enMenu.texts.includes('Game Corner') && enMenu.cyr.length === 0,
+    JSON.stringify({ cyr: enMenu.cyr.slice(0, 3), sample: enMenu.texts.slice(0, 8) }),
+  );
+  await epage.screenshot({ path: path.join(OUT, '17a-en-menu.png') });
+  console.log('    📸 17a-en-menu.png');
+
+  // «Как играть» — кнопка под «Играть» в меню
+  await eclick(510, 485);
+  await esleep(600);
+  const enHowto = await eTexts('panel');
+  check(
+    'EN: окно «How to play» переведено, кириллицы нет',
+    enHowto.modal === 'howto' && enHowto.texts.includes('How to play') && enHowto.texts.includes('Got it') && enHowto.texts.includes('A variety of care steps') && enHowto.cyr.length === 0,
+    JSON.stringify({ modal: enHowto.modal, cyr: enHowto.cyr.slice(0, 3), sample: enHowto.texts.slice(0, 4) }),
+  );
+  await epage.screenshot({ path: path.join(OUT, '17b-en-howto.png') });
+  console.log('    📸 17b-en-howto.png');
+  await epage.keyboard.press('Escape');
+  await esleep(500);
+
+  // «Звук» — кнопка в правом верхнем углу меню; в окне новая кнопка языка
+  await eclick(1236, 44);
+  await esleep(600);
+  const enSound = await eTexts('panel');
+  check(
+    'EN: окно Sound переведено, есть кнопка Language: English, кириллицы нет',
+    enSound.modal === 'sound' && enSound.texts.includes('Sound') && enSound.texts.includes('Music') && enSound.texts.includes('Effects') && enSound.texts.includes('Sound on') && enSound.texts.includes('Language: English') && enSound.texts.includes('Done') && enSound.cyr.length === 0,
+    JSON.stringify({ modal: enSound.modal, cyr: enSound.cyr.slice(0, 3), sample: enSound.texts.slice(0, 8) }),
+  );
+  await epage.screenshot({ path: path.join(OUT, '17c-en-sound.png') });
+  console.log('    📸 17c-en-sound.png');
+
+  // переключатель языка: клик по «Language: English» → выбор сохраняется, ?lang= убирается, страница перезагружается на русском
+  const enNav = epage.waitForNavigation({ waitUntil: 'load', timeout: 60000 }).catch(() => undefined);
+  await eclick(640, 490);
+  await enNav;
+  await epage.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 90000 });
+  await esleep(700);
+  const ruAfterSwitch = await epage.evaluate(() => ({
+    lang: document.documentElement.lang,
+    title: document.title,
+    stored: (() => {
+      try {
+        return localStorage.getItem('grooming-salon-lang');
+      } catch {
+        return null;
+      }
+    })(),
+    search: location.search,
+  }));
+  const ruMenu = await eTexts('scene');
+  check(
+    'Переключатель языка: выбор сохраняется (localStorage), ?lang= убирается, интерфейс становится русским',
+    ruAfterSwitch.lang === 'ru' && ruAfterSwitch.title.includes('Лапки и бантики') && ruAfterSwitch.stored === 'ru' && !/[?&]lang=/.test(ruAfterSwitch.search) && ruMenu.texts.includes('Играть') && ruMenu.texts.includes('Как играть'),
+    JSON.stringify({ lang: ruAfterSwitch.lang, stored: ruAfterSwitch.stored, search: ruAfterSwitch.search, title: ruAfterSwitch.title }),
+  );
+  await epage.screenshot({ path: path.join(OUT, '17d-lang-switch-ru.png') });
+  console.log('    📸 17d-lang-switch-ru.png');
+  check('EN-прогон и переключение языка — без JS-ошибок', eerrors.length === 0, eerrors.slice(0, 3).join(' | '));
+  await ectx.close();
 
   // ================= Итоги =================
   // закрытие headless-браузера иногда подвисает на софтверном рендере — не ждём вечно

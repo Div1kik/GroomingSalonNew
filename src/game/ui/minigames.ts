@@ -62,6 +62,7 @@ import type { PetId } from '../types';
 import { addCard, addCloseButton, addModalHeader } from './infoModals';
 import { analytics } from '../systems/Analytics';
 import { addText, COLORS, drawPanel, showToast, UIButton, type ModalHost } from './widgets';
+import { i18n } from '../i18n';
 
 // v1.15: окно «Игрового уголка» почти во весь экран (1280×720) — поля и интерфейс крупнее
 const MW = 1250;
@@ -257,29 +258,29 @@ export class MinigamesUI {
     if (this.disposed) return;
     const info = this.store.mgEnergyInfo();
     const full = info.energy >= info.max;
-    const timerStr = info.nextInMs > 0 ? `следующая через ${MinigamesUI.fmtTime(info.nextInMs)}` : 'запас полон';
-    if (this.lobbyEnergyText) this.lobbyEnergyText.setText(`Лапки: ${info.energy} из ${info.max}`);
+    const timerStr = info.nextInMs > 0 ? i18n('следующая через {0}', [MinigamesUI.fmtTime(info.nextInMs)]) : i18n('запас полон');
+    if (this.lobbyEnergyText) this.lobbyEnergyText.setText(i18n('Лапки: {0} из {1}', [info.energy, info.max]));
     if (this.lobbyEnergyTimer) this.lobbyEnergyTimer.setText(timerStr);
     this.paintPaws(this.lobbyPaws, info.energy);
     const roomForAd = info.energy <= info.max - MG_ENERGY_AD_REWARD;
     if (this.lobbyAdBtn) {
-      this.lobbyAdBtn.setLabel(`+${MG_ENERGY_AD_REWARD} лапки за рекламу (${info.adLeft})`);
+      this.lobbyAdBtn.setLabel(i18n('+{0} лапки за рекламу ({1})', [MG_ENERGY_AD_REWARD, info.adLeft]));
       this.lobbyAdBtn.setEnabled(roomForAd && info.adLeft > 0 && !this.adBusy);
     }
     if (this.lobbyCoinBtn) {
-      this.lobbyCoinBtn.setLabel(`+1 лапка за ${info.coinPrice} монет`);
+      this.lobbyCoinBtn.setLabel(i18n('+1 лапка за {0} монет', [info.coinPrice]));
       this.lobbyCoinBtn.setEnabled(!full && this.store.data.coins >= info.coinPrice);
     }
-    if (this.gameEnergyText) this.gameEnergyText.setText(`Лапки: ${info.energy} из ${info.max}`);
+    if (this.gameEnergyText) this.gameEnergyText.setText(i18n('Лапки: {0} из {1}', [info.energy, info.max]));
     if (this.energyOverlay) {
-      if (this.dialogEnergyTimer) this.dialogEnergyTimer.setText(info.nextInMs > 0 ? `Следующая лапка через ${MinigamesUI.fmtTime(info.nextInMs)}` : 'Запас лапок полон');
+      if (this.dialogEnergyTimer) this.dialogEnergyTimer.setText(info.nextInMs > 0 ? i18n('Следующая лапка через {0}', [MinigamesUI.fmtTime(info.nextInMs)]) : i18n('Запас лапок полон'));
       this.paintPaws(this.dialogPaws, info.energy);
       if (this.dialogAdBtn) {
-        this.dialogAdBtn.setLabel(info.adLeft > 0 ? `Смотреть рекламу: +${MG_ENERGY_AD_REWARD} лапки (${info.adLeft})` : 'Реклама на сегодня исчерпана');
+        this.dialogAdBtn.setLabel(info.adLeft > 0 ? i18n('Смотреть рекламу: +{0} лапки ({1})', [MG_ENERGY_AD_REWARD, info.adLeft]) : i18n('Реклама на сегодня исчерпана'));
         this.dialogAdBtn.setEnabled(info.adLeft > 0 && !this.adBusy && roomForAd);
       }
       if (this.dialogCoinBtn) {
-        this.dialogCoinBtn.setLabel(`Купить за ${info.coinPrice} монет`);
+        this.dialogCoinBtn.setLabel(i18n('Купить за {0} монет', [info.coinPrice]));
         this.dialogCoinBtn.setEnabled(!full && this.store.data.coins >= info.coinPrice);
       }
       // лапка восстановилась сама, пока окно открыто, — запускаем партию, которую хотел игрок
@@ -327,9 +328,9 @@ export class MinigamesUI {
     cap.fillStyle(0xfff3d0, 0.9);
     cap.fillRoundedRect(-pw / 2 + 10, -ph / 2 + 10, pw - 20, 64, 22);
     ov.add(cap);
-    ov.add(addText(sc, 0, -ph / 2 + 42, 'Лапки закончились', 29, '#D95F86').setOrigin(0.5));
+    ov.add(addText(sc, 0, -ph / 2 + 42, i18n('Лапки закончились'), 29, '#D95F86').setOrigin(0.5));
     ov.add(
-      addText(sc, 0, -ph / 2 + 100, 'Каждая партия в мини-играх стоит 1 лапку.\nЛапки восстанавливаются сами — по одной каждые 8 минут.', 15.5, COLORS.brownSoft, {
+      addText(sc, 0, -ph / 2 + 100, i18n('Каждая партия в мини-играх стоит 1 лапку.\nЛапки восстанавливаются сами — по одной каждые 8 минут.'), 15.5, COLORS.brownSoft, {
         fontStyle: 'normal',
         align: 'center',
         lineSpacing: 3,
@@ -349,7 +350,7 @@ export class MinigamesUI {
       w: pw - 72,
       h: 50,
       icon: 'icon_ad',
-      label: `Смотреть рекламу: +${MG_ENERGY_AD_REWARD} лапки`,
+      label: i18n('Смотреть рекламу: +{0} лапки', [MG_ENERGY_AD_REWARD]),
       color: 'gold',
       fontSize: 18,
       radius: 25,
@@ -364,7 +365,7 @@ export class MinigamesUI {
       w: pw - 72,
       h: 50,
       icon: 'icon_coin',
-      label: 'Купить за 20 монет',
+      label: i18n('Купить за 20 монет'),
       color: 'cream',
       fontSize: 18,
       radius: 25,
@@ -377,7 +378,7 @@ export class MinigamesUI {
         y: -ph / 2 + 358,
         w: 200,
         h: 42,
-        label: 'Назад',
+        label: i18n('Назад'),
         color: 'cream',
         fontSize: 17,
         radius: 21,
@@ -413,7 +414,7 @@ export class MinigamesUI {
     const info = this.store.mgEnergyInfo();
     if (info.energy >= info.max) return;
     if (!this.store.mgBuyEnergy()) {
-      showToast(this.scene, 'Не хватает монет на лапку', { icon: 'icon_coin', y: 96, duration: 1800 });
+      showToast(this.scene, i18n('Не хватает монет на лапку'), { icon: 'icon_coin', y: 96, duration: 1800 });
       return;
     }
     analytics.track('energy_coins');
@@ -446,7 +447,7 @@ export class MinigamesUI {
       this.store.recordAdView();
       audio.play('coin');
     } else {
-      showToast(this.scene, 'Реклама сейчас недоступна — попробуйте позже', { icon: 'icon_ad', y: 96, duration: 2400 });
+      showToast(this.scene, i18n('Реклама сейчас недоступна — попробуйте позже'), { icon: 'icon_ad', y: 96, duration: 2400 });
     }
     this.lastAdAt = Date.now();
     return ok;
@@ -495,13 +496,13 @@ export class MinigamesUI {
 
   private buildLobby(c: Phaser.GameObjects.Container): void {
     const sc = this.scene;
-    addModalHeader(c, sc, MW, MH, 'Игровой уголок', 'Поиграйте в свободную минутку — рекорды и монеты за результативные партии');
+    addModalHeader(c, sc, MW, MH, i18n('Игровой уголок'), i18n('Поиграйте в свободную минутку — рекорды и монеты за результативные партии'));
     addCloseButton(c, sc, MW, MH, () => this.modal.close());
 
     const mg = this.store.data.minigames;
     const left = this.store.mgRewardsLeft();
     c.add(
-      addText(this.scene, 0, -224, `Оплачиваемых партий сегодня: ${left} из ${MG_DAILY_LIMIT} · сыграно партий: ${mg.totalWins} · партия — 1 лапка`, 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
+      addText(this.scene, 0, -224, i18n('Оплачиваемых партий сегодня: {0} из {1} · сыграно партий: {2} · партия — 1 лапка', [left, MG_DAILY_LIMIT, mg.totalWins]), 17, left > 0 ? GOLD_TEXT : COLORS.brownSoft, {
         fontStyle: 'normal',
       }).setOrigin(0.5),
     );
@@ -544,10 +545,10 @@ export class MinigamesUI {
       );
       // лучший результат (очки за партию)
       const best = id === 'match3' ? mg.bestMatch3 : id === 'tetris' ? mg.bestTetris : mg.bestPuzzle;
-      const bestText = best <= 0 ? 'Рекорд: пока нет' : `Рекорд: ${best} очков`;
+      const bestText = best <= 0 ? i18n('Рекорд: пока нет') : i18n('Рекорд: {0} очков', [best]);
       c.add(addText(sc, cx, top + 308, bestText, 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
       c.add(sc.add.image(cx - 74, top + 336, 'icon_coin').setDisplaySize(22, 22));
-      c.add(addText(sc, cx - 60, top + 336, `+${info.reward} монет за партию`, 16, GOLD_TEXT).setOrigin(0, 0.5));
+      c.add(addText(sc, cx - 60, top + 336, i18n('+{0} монет за партию', [info.reward]), 16, GOLD_TEXT).setOrigin(0, 0.5));
       c.add(
         new UIButton(sc, {
           x: cx,
@@ -555,7 +556,7 @@ export class MinigamesUI {
           w: 222,
           h: 48,
           icon: 'icon_play',
-          label: 'Играть',
+          label: i18n('Играть'),
           color: id === 'match3' ? 'pink' : id === 'tetris' ? 'sky' : 'lavender',
           fontSize: 20,
           radius: 24,
@@ -584,7 +585,7 @@ export class MinigamesUI {
       w: 268,
       h: 42,
       icon: 'icon_ad',
-      label: '+1 лапка за рекламу',
+      label: i18n('+1 лапка за рекламу'),
       color: 'gold',
       fontSize: 16,
       radius: 21,
@@ -599,7 +600,7 @@ export class MinigamesUI {
       w: 256,
       h: 42,
       icon: 'icon_coin',
-      label: '+1 лапка за монеты',
+      label: i18n('+1 лапка за монеты'),
       color: 'cream',
       fontSize: 16,
       radius: 21,
@@ -620,7 +621,7 @@ export class MinigamesUI {
         w: 140,
         h: 42,
         icon: 'icon_left',
-        label: 'К играм',
+        label: i18n('К играм'),
         color: 'cream',
         fontSize: 15,
         radius: 21,
@@ -715,7 +716,7 @@ export class MinigamesUI {
         w: 178,
         h: 52,
         icon: 'icon_replay',
-        label: 'Ещё раз',
+        label: i18n('Ещё раз'),
         color: 'pink',
         fontSize: 19,
         radius: 26,
@@ -730,7 +731,7 @@ export class MinigamesUI {
         y: btnY,
         w: 178,
         h: 52,
-        label: 'К играм',
+        label: i18n('К играм'),
         color: 'cream',
         fontSize: 19,
         radius: 26,
@@ -788,15 +789,15 @@ abstract class BaseGame {
 
   /** Текст о награде под кнопками. */
   protected rewardText(res?: WinResult): string {
-    if (res && res.coins > 0) return `+${res.coins} монет`;
-    if (this.score < MG_PAY_MIN[this.id]) return `Наберите ${MG_PAY_MIN[this.id]} очков — и партия принесёт монеты`;
-    return 'Награды на сегодня закончились — играйте в удовольствие!';
+    if (res && res.coins > 0) return i18n('+{0} монет', [res.coins]);
+    if (this.score < MG_PAY_MIN[this.id]) return i18n('Наберите {0} очков — и партия принесёт монеты', [MG_PAY_MIN[this.id]]);
+    return i18n('Награды на сегодня закончились — играйте в удовольствие!');
   }
 
   /** Строка-подсказка о награде для панели игры. */
   protected rewardHint(): string {
     const info = GAME_INFO[this.id];
-    return `Награда: +${info.reward} монет за партию от ${MG_PAY_MIN[this.id]} очков · сегодня ещё ${this.ui.store.mgRewardsLeft()} из ${MG_DAILY_LIMIT}`;
+    return i18n('Награда: +{0} монет за партию от {1} очков · сегодня ещё {2} из {3}', [info.reward, MG_PAY_MIN[this.id], this.ui.store.mgRewardsLeft(), MG_DAILY_LIMIT]);
   }
 
   protected killOverlay(): void {
@@ -894,18 +895,18 @@ export class Match3Game extends BaseGame {
     const x0 = M3_PX;
     const w = M3_PW;
     addCard(this.root, sc, x0, -190, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -168, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.root.add(addText(sc, x0 + 22, -168, i18n('Очки'), 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
     this.textScore = addText(sc, x0 + 22, -144, '0', 42, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.textRecord = addText(sc, x0 + w - 22, -138, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
+    this.textRecord = addText(sc, x0 + w - 22, -138, i18n('Рекорд: 0'), 21, GOLD_TEXT).setOrigin(1, 0.5);
     this.root.add(this.textRecord);
 
     addCard(this.root, sc, x0, -60, w, 104, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.textGoalLabel = addText(sc, x0 + 22, -42, 'Цель раунда 1', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    this.textGoalLabel = addText(sc, x0 + 22, -42, i18n('Цель раунда 1'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
     this.root.add(this.textGoalLabel);
     this.textGoal = addText(sc, x0 + 22, -16, '0 / 250', 32, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textGoal);
-    this.root.add(addText(sc, x0 + w - 22, -42, 'Осталось ходов', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    this.root.add(addText(sc, x0 + w - 22, -42, i18n('Осталось ходов'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     this.textMovesLeft = addText(sc, x0 + w - 22, -16, String(M3_ROUND_MOVES), 32, COLORS.brown).setOrigin(1, 0);
     this.root.add(this.textMovesLeft);
     this.goalBar = sc.add.graphics();
@@ -926,7 +927,7 @@ export class Match3Game extends BaseGame {
         w: 165,
         h: 52,
         icon: 'icon_sparkle',
-        label: 'Подсказка',
+        label: i18n('Подсказка'),
         color: 'gold',
         fontSize: 17,
         radius: 26,
@@ -940,7 +941,7 @@ export class Match3Game extends BaseGame {
         w: 165,
         h: 52,
         icon: 'icon_replay',
-        label: 'Заново',
+        label: i18n('Заново'),
         color: 'cream',
         fontSize: 17,
         radius: 26,
@@ -954,7 +955,7 @@ export class Match3Game extends BaseGame {
         w: 190,
         h: 52,
         icon: 'icon_star',
-        label: 'Закончить',
+        label: i18n('Закончить'),
         color: 'pink',
         fontSize: 18,
         radius: 26,
@@ -1117,7 +1118,7 @@ export class Match3Game extends BaseGame {
       this.root,
       M3_BX,
       M3_BY - 30,
-      bonus > 0 ? `Раунд ${done} пройден! Бонус +${bonus}` : `Раунд ${done} пройден!`,
+      bonus > 0 ? i18n('Раунд {0} пройден! Бонус +{1}', [done, bonus]) : i18n('Раунд {0} пройден!', [done]),
       '#4FA987',
       24,
     );
@@ -1216,7 +1217,7 @@ export class Match3Game extends BaseGame {
 
   private async shuffleBoard(): Promise<void> {
     audio.play('pop');
-    floatText(this.scene, this.root, M3_BX, M3_BY - 170, 'Ходов нет — перемешиваем!', '#8A6A58', 22);
+    floatText(this.scene, this.root, M3_BX, M3_BY - 170, i18n('Ходов нет — перемешиваем!'), '#8A6A58', 22);
     this.board = m3Shuffle(this.board, this.rng);
     for (const img of this.tiles) {
       if (img) this.scene.tweens.add({ targets: img, scaleX: this.bs * 0.2, scaleY: this.bs * 0.2, duration: 160, ease: 'Back.easeIn' });
@@ -1285,12 +1286,12 @@ export class Match3Game extends BaseGame {
 
   private updateHud(): void {
     this.textScore?.setText(String(this.score));
-    this.textGoalLabel?.setText(`Цель раунда ${this.round}`);
+    this.textGoalLabel?.setText(i18n('Цель раунда {0}', [this.round]));
     this.textGoal?.setText(`${Math.min(this.roundGained, this.goal)} / ${this.goal}`);
     this.textMovesLeft?.setText(String(Math.max(0, this.movesLeft)));
     this.textMovesLeft?.setColor(this.movesLeft <= 3 ? '#D95F86' : COLORS.brown);
     const best = this.ui.store.data.minigames.bestMatch3;
-    this.textRecord?.setText(`Рекорд: ${Math.max(best, this.score)}`);
+    this.textRecord?.setText(i18n('Рекорд: {0}', [Math.max(best, this.score)]));
     if (this.goalBar) {
       const x0 = M3_PX;
       const bw = M3_PW - 44;
@@ -1332,14 +1333,14 @@ export class Match3Game extends BaseGame {
       w: M3_BOARD + 20,
       h: M3_BOARD + 20,
       win: res.best,
-      title: res.best ? 'Новый рекорд!' : lose ? 'Ходы закончились' : 'Партия завершена',
-      subtitle: `Очки: ${this.score} · раунд: ${this.round} · ходов: ${this.moves}${res.best ? ' · рекорд!' : ''}`,
+      title: res.best ? i18n('Новый рекорд!') : lose ? i18n('Ходы закончились') : i18n('Партия завершена'),
+      subtitle: i18n('Очки: {0} · раунд: {1} · ходов: {2}{3}', [this.score, this.round, this.moves, res.best ? i18n(' · рекорд!') : '']),
       reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
       ad:
         lose && !this.revived
           ? {
-              label: `Продолжить: +${M3_REVIVE_MOVES} ходов за рекламу`,
+              label: i18n('Продолжить: +{0} ходов за рекламу', [M3_REVIVE_MOVES]),
               onClick: () => {
                 void this.reviveForAd();
               },
@@ -1362,7 +1363,7 @@ export class Match3Game extends BaseGame {
     this.busy = false;
     this.movesLeft += M3_REVIVE_MOVES;
     audio.play('upgrade');
-    floatText(this.scene, this.root, M3_BX, M3_BY - 30, `Ещё ${M3_REVIVE_MOVES} ходов!`, '#4FA987', 28);
+    floatText(this.scene, this.root, M3_BX, M3_BY - 30, i18n('Ещё {0} ходов!', [M3_REVIVE_MOVES]), '#4FA987', 28);
     this.updateHud();
   }
 
@@ -1568,14 +1569,14 @@ export class BlockGame extends BaseGame {
     const x0 = BP_PX;
     const w = BP_PW;
     addCard(this.root, sc, x0, -244, w, 118, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -222, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.root.add(addText(sc, x0 + 22, -222, i18n('Очки'), 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
     this.textScore = addText(sc, x0 + 22, -198, '0', 44, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.textRecord = addText(sc, x0 + w - 22, -166, 'Рекорд: 0', 21, GOLD_TEXT).setOrigin(1, 0.5);
+    this.textRecord = addText(sc, x0 + w - 22, -166, i18n('Рекорд: 0'), 21, GOLD_TEXT).setOrigin(1, 0.5);
     this.root.add(this.textRecord);
 
     addCard(this.root, sc, x0, -116, w, 84, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 22, -98, 'Убрано линий и квадратов', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.root.add(addText(sc, x0 + 22, -98, i18n('Убрано линий и квадратов'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
     this.textLines = addText(sc, x0 + 22, -74, '0', 32, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textLines);
 
@@ -1594,7 +1595,7 @@ export class BlockGame extends BaseGame {
         w: 204,
         h: 48,
         icon: 'icon_sparkle',
-        label: 'Подсказка',
+        label: i18n('Подсказка'),
         color: 'gold',
         fontSize: 18,
         radius: 24,
@@ -1608,7 +1609,7 @@ export class BlockGame extends BaseGame {
         w: 204,
         h: 48,
         icon: 'icon_replay',
-        label: 'Заново',
+        label: i18n('Заново'),
         color: 'cream',
         fontSize: 18,
         radius: 24,
@@ -1624,7 +1625,7 @@ export class BlockGame extends BaseGame {
     this.root.add(this.textReward);
     // подпись над столбцом фигурок (сам столбец — сразу справа от поля)
     this.root.add(
-      addText(sc, BP_TRAY_X, -226, 'Фигурки', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
+      addText(sc, BP_TRAY_X, -226, i18n('Фигурки'), 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5),
     );
   }
 
@@ -1871,7 +1872,7 @@ export class BlockGame extends BaseGame {
     if (nLines > 0) {
       this.lines += nLines;
       const cleared = bpClearLines(this.board, full);
-      const word = nLines >= 2 ? `Комбо ×${nLines}! +${gain}` : full.blocks.length > 0 && full.rows.length === 0 && full.cols.length === 0 ? `Квадрат! +${gain}` : `Ряд! +${gain}`;
+      const word = nLines >= 2 ? i18n('Комбо ×{0}! +{1}', [nLines, gain]) : full.blocks.length > 0 && full.rows.length === 0 && full.cols.length === 0 ? i18n('Квадрат! +{0}', [gain]) : i18n('Ряд! +{0}', [gain]);
       floatText(this.scene, this.root, BP_BX, BP_BY - 20, word, nLines >= 2 ? '#F0A52A' : '#D95F86', nLines >= 2 ? 30 : 26);
       audio.play(nLines >= 2 ? 'upgrade' : 'star');
       for (const i of cleared) {
@@ -1957,7 +1958,7 @@ export class BlockGame extends BaseGame {
     this.textLines?.setText(String(this.lines));
     const best = this.ui.store.data.minigames.bestTetris;
     const shown = Math.max(best, this.score);
-    this.textRecord?.setText(best > 0 && this.score >= best ? 'Рекорд побит!' : `Рекорд: ${shown}`);
+    this.textRecord?.setText(best > 0 && this.score >= best ? i18n('Рекорд побит!') : i18n('Рекорд: {0}', [shown]));
     if (this.textReward) {
       const left = this.ui.store.mgRewardsLeft();
       this.textReward.setText(this.rewardHint());
@@ -1980,14 +1981,14 @@ export class BlockGame extends BaseGame {
       w: BP_BOARD + 24,
       h: BP_BOARD + 24,
       win: res.best,
-      title: res.best ? 'Новый рекорд!' : 'Фигурки не помещаются',
-      subtitle: `Очки: ${this.score} · убрано линий: ${this.lines}${res.best ? ' · рекорд!' : ''}`,
+      title: res.best ? i18n('Новый рекорд!') : i18n('Фигурки не помещаются'),
+      subtitle: i18n('Очки: {0} · убрано линий: {1}{2}', [this.score, this.lines, res.best ? i18n(' · рекорд!') : '']),
       reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
       ad: this.revived
         ? null
         : {
-            label: 'Продолжить за рекламу',
+            label: i18n('Продолжить за рекламу'),
             onClick: () => {
               void this.reviveForAd();
             },
@@ -2020,7 +2021,7 @@ export class BlockGame extends BaseGame {
       if (i % 3 === 0) burst(this.scene, this.root, this.cellXY(i).x, this.cellXY(i).y, ['p_star', 'p_sparkle'], 1, 34, 18, 520);
     }
     audio.play('upgrade');
-    floatText(this.scene, this.root, BP_BX, BP_BY, 'Ещё раунд!', '#4FA987', 30);
+    floatText(this.scene, this.root, BP_BX, BP_BY, i18n('Ещё раунд!'), '#4FA987', 30);
     this.newTriple(true);
   }
 
@@ -2290,17 +2291,17 @@ export class PuzzleGame extends BaseGame {
     const w = PZ_PW;
     const cx = x0 + w / 2;
     addCard(this.root, sc, x0, -214, w, 112, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
-    this.root.add(addText(sc, x0 + 18, -194, 'Очки', 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    this.root.add(addText(sc, x0 + 18, -194, i18n('Очки'), 16, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
     this.textScore = addText(sc, x0 + 18, -170, '0', 38, COLORS.brown).setOrigin(0, 0);
     this.root.add(this.textScore);
-    this.textRecord = addText(sc, x0 + w - 18, -134, 'Рекорд: 0', 19, GOLD_TEXT).setOrigin(1, 0.5);
+    this.textRecord = addText(sc, x0 + w - 18, -134, i18n('Рекорд: 0'), 19, GOLD_TEXT).setOrigin(1, 0.5);
     this.root.add(this.textRecord);
 
     addCard(this.root, sc, x0, -92, w, 98, { fill: 0xffffff, fillAlpha: 0.9, radius: 22 });
     const def = getPetDef(this.petId);
-    this.textPortraits = addText(sc, x0 + 18, -74, `Портрет: ${def?.name ?? 'любимец'}`, 18, COLORS.brown).setOrigin(0, 0.5);
+    this.textPortraits = addText(sc, x0 + 18, -74, i18n('Портрет: {0}', [def?.name ?? i18n('любимец')]), 18, COLORS.brown).setOrigin(0, 0.5);
     this.root.add(this.textPortraits);
-    this.textStats = addText(sc, x0 + 18, -46, 'Ходов: 0 · промахов: 0', 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    this.textStats = addText(sc, x0 + 18, -46, i18n('Ходов: 0 · промахов: 0'), 14.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
     this.root.add(this.textStats);
 
     this.root.add(
@@ -2318,7 +2319,7 @@ export class PuzzleGame extends BaseGame {
         w: w - 14,
         h: 46,
         icon: 'icon_sparkle',
-        label: 'Подсказка',
+        label: i18n('Подсказка'),
         color: 'gold',
         fontSize: 18,
         radius: 23,
@@ -2332,7 +2333,7 @@ export class PuzzleGame extends BaseGame {
         w: w - 14,
         h: 46,
         icon: 'icon_replay',
-        label: 'Заново',
+        label: i18n('Заново'),
         color: 'cream',
         fontSize: 18,
         radius: 23,
@@ -2346,7 +2347,7 @@ export class PuzzleGame extends BaseGame {
         w: w - 14,
         h: 48,
         icon: 'icon_star',
-        label: 'Закончить',
+        label: i18n('Закончить'),
         color: 'pink',
         fontSize: 19,
         radius: 24,
@@ -2361,7 +2362,7 @@ export class PuzzleGame extends BaseGame {
     }).setOrigin(0.5, 0);
     this.root.add(this.textReward);
 
-    this.loadingText = addText(sc, PZ_BX, PZ_BY, 'Рисуем портрет…', 22, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
+    this.loadingText = addText(sc, PZ_BX, PZ_BY, i18n('Рисуем портрет…'), 22, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5);
     this.root.add(this.loadingText);
 
     // кликабельные места на картине (зоны) — создаются один раз
@@ -2575,7 +2576,7 @@ export class PuzzleGame extends BaseGame {
   private onCell(i: number): void {
     if (!this.alive || !this.ready || this.busy || this.status !== 'playing') return;
     if (this.selected === null) {
-      floatText(this.scene, this.root, this.boardPos(i).x, this.boardPos(i).y - 30, 'Сначала выберите кусочек!', '#8A6A58', 18);
+      floatText(this.scene, this.root, this.boardPos(i).x, this.boardPos(i).y - 30, i18n('Сначала выберите кусочек!'), '#8A6A58', 18);
       return;
     }
     if (this.placed[i]) return;
@@ -2637,7 +2638,7 @@ export class PuzzleGame extends BaseGame {
     this.updateHud();
     audio.play('quest');
     burst(this.scene, this.root, PZ_BX, PZ_BY - 40, ['p_star', 'p_sparkle', 'p_heart', 'p_coin'], 24, 200, 26, 900);
-    floatText(this.scene, this.root, PZ_BX, PZ_BY - 60, `Портрет собран! +${PZ_PORTRAIT_BONUS}`, '#F0A52A', 30);
+    floatText(this.scene, this.root, PZ_BX, PZ_BY - 60, i18n('Портрет собран! +{0}', [PZ_PORTRAIT_BONUS]), '#F0A52A', 30);
     for (let i = 0; i < PZ_COUNT; i++) {
       const img = this.placedImgs[i];
       if (!img || !img.active) continue;
@@ -2661,7 +2662,7 @@ export class PuzzleGame extends BaseGame {
     this.mistakes += 1;
     audio.play('error');
     const to = this.boardPos(i);
-    floatText(this.scene, this.root, to.x, to.y - 44, 'Мимо!', '#D95F86', 22);
+    floatText(this.scene, this.root, to.x, to.y - 44, i18n('Мимо!'), '#D95F86', 22);
     // клетка-цель мягко вспыхивает розовым, кусочек на подносе качает головой
     const g = this.hintG;
     g.clear();
@@ -2717,14 +2718,14 @@ export class PuzzleGame extends BaseGame {
 
   private updateHud(): void {
     const def = getPetDef(this.chosenPet ?? this.petId);
-    this.textPortraits?.setText(`Портрет: ${def?.name ?? 'любимец'} · собрано: ${this.portraits}`);
+    this.textPortraits?.setText(i18n('Портрет: {0} · собрано: {1}', [def?.name ?? i18n('любимец'), this.portraits]));
     this.textScore?.setText(String(this.score));
     const best = this.ui.store.data.minigames.bestPuzzle;
-    this.textRecord?.setText(best > 0 && this.score >= best ? 'Рекорд побит!' : `Рекорд: ${Math.max(best, this.score)}`);
+    this.textRecord?.setText(best > 0 && this.score >= best ? i18n('Рекорд побит!') : i18n('Рекорд: {0}', [Math.max(best, this.score)]));
     const sec = Math.floor(this.elapsed);
     const mm = Math.floor(sec / 60);
     const ss = String(sec % 60).padStart(2, '0');
-    this.textStats?.setText(`Ходов: ${this.moves} · промахов: ${this.mistakes} · ${mm}:${ss}`);
+    this.textStats?.setText(i18n('Ходов: {0} · промахов: {1} · {2}:{3}', [this.moves, this.mistakes, mm, ss]));
     if (this.textReward) {
       const left = this.ui.store.mgRewardsLeft();
       this.textReward.setText(this.rewardHint());
@@ -2749,8 +2750,8 @@ export class PuzzleGame extends BaseGame {
       w: PZ_BOARD + 24,
       h: PZ_BOARD + 24,
       win: res.best,
-      title: res.best ? 'Новый рекорд!' : 'Партия завершена',
-      subtitle: `Очки: ${this.score} · портретов: ${this.portraits}`,
+      title: res.best ? i18n('Новый рекорд!') : i18n('Партия завершена'),
+      subtitle: i18n('Очки: {0} · портретов: {1}', [this.score, this.portraits]),
       reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
       onRestart: () => this.ui.startGame('puzzle'),

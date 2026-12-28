@@ -13,6 +13,7 @@ import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, t
 import { MinigamesUI } from '../ui/minigames';
 import type { AdPlacementId } from '../data/economy';
 import { analytics } from '../systems/Analytics';
+import { getLang, i18n, langName, switchLangAndReload } from '../i18n';
 
 /** Главное меню: адаптивный фон салона, логотип, кнопки, статистика, питомцы. */
 export class MenuScene extends Phaser.Scene {
@@ -188,7 +189,7 @@ export class MenuScene extends Phaser.Scene {
   /** Кнопка «Обновить до vX» под кнопками меню (появляется, если найдено обновление). */
   private refreshUpdateButton(): void {
     if (!this.updateInfo) return;
-    const label = `Обновить до v${this.updateInfo.versionName ?? ''}`.trim();
+    const label = i18n('Обновить до v{0}', [this.updateInfo.versionName ?? '']).trim();
     if (!this.updateBtn) {
       this.updateBtn = new UIButton(this, {
         x: 640,
@@ -223,14 +224,14 @@ export class MenuScene extends Phaser.Scene {
       h,
       dismissible: true,
       build: (content) => {
-        content.add(addText(this, 0, -h / 2 + 50, 'Доступно обновление', 34, COLORS.pinkDeep).setOrigin(0.5));
+        content.add(addText(this, 0, -h / 2 + 50, i18n('Доступно обновление'), 34, COLORS.pinkDeep).setOrigin(0.5));
         content.add(this.add.image(0, -h / 2 + 112, 'icon_gift').setDisplaySize(52, 52));
         content.add(
           addText(
             this,
             0,
             -h / 2 + 162,
-            `Вышла версия ${info.versionName ?? info.versionCode} (у вас ${APP_VERSION}).\nОна установится поверх текущей — прогресс и монеты сохранятся!`,
+            i18n('Вышла версия {0} (у вас {1}).\nОна установится поверх текущей — прогресс и монеты сохранятся!', [info.versionName ?? info.versionCode, APP_VERSION]),
             18,
             COLORS.brown,
             { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 }, lineSpacing: 3 },
@@ -247,7 +248,7 @@ export class MenuScene extends Phaser.Scene {
           w: 320,
           h: 58,
           icon: 'icon_arrow',
-          label: 'Обновить сейчас',
+          label: i18n('Обновить сейчас'),
           color: 'pink',
           fontSize: 23,
           onClick: () => this.startUpdate(btn),
@@ -259,7 +260,7 @@ export class MenuScene extends Phaser.Scene {
             y: h / 2 - 52,
             w: 220,
             h: 46,
-            label: 'Позже',
+            label: i18n('Позже'),
             color: 'cream',
             fontSize: 19,
             onClick: () => this.modal.close(),
@@ -277,24 +278,24 @@ export class MenuScene extends Phaser.Scene {
     if (!info || !native) return;
     const url = info.apkUrl || APK_DOWNLOAD_URL;
     audio.play('click');
-    btn.setEnabled(false).setLabel('Скачиваем…').setSublabel('Установка откроется автоматически');
+    btn.setEnabled(false).setLabel(i18n('Скачиваем…')).setSublabel(i18n('Установка откроется автоматически'));
     try {
       native.downloadAndInstall(url);
     } catch {
       try {
         native.openUrl?.(url);
       } catch {
-        showToast(this, 'Не удалось запустить загрузку — попробуйте позже', { icon: 'icon_warning', y: 96 });
+        showToast(this, i18n('Не удалось запустить загрузку — попробуйте позже'), { icon: 'icon_warning', y: 96 });
       }
-      btn.setEnabled(true).setLabel('Обновить сейчас').setSublabel('');
+      btn.setEnabled(true).setLabel(i18n('Обновить сейчас')).setSublabel('');
     }
   }
 
   /** Перерисовывает цифры в карточке прогресса меню. */
   private refreshStatsCard(): void {
     const s = this.store.data;
-    this.statLevelText?.setText(`Уровень ${s.level}`);
-    this.statDayText?.setText(`День ${s.day}`);
+    this.statLevelText?.setText(i18n('Уровень {0}', [s.level]));
+    this.statDayText?.setText(i18n('День {0}', [s.day]));
     this.statCoinsText?.setText(String(s.coins));
     this.statStarsText?.setText(String(s.stars));
   }
@@ -335,9 +336,9 @@ export class MenuScene extends Phaser.Scene {
       h,
       dismissible: false,
       build: (content) => {
-        addModalHeader(content, this, w, h, 'Добро пожаловать!');
+        addModalHeader(content, this, w, h, i18n('Добро пожаловать!'));
         content.add(addText(this, 0, -h / 2 + 100, GAME_NAME, 21, COLORS.brown).setOrigin(0.5));
-        content.add(addText(this, 0, -h / 2 + 128, `Разработчик — ${COMPANY_NAME} · возрастной рейтинг ${AGE_RATING}`, 15, '#7E68C8').setOrigin(0.5));
+        content.add(addText(this, 0, -h / 2 + 128, i18n('Разработчик — {0} · возрастной рейтинг {1}', [COMPANY_NAME, AGE_RATING]), 15, '#7E68C8').setOrigin(0.5));
         const body = `${LEGAL_SHORT.privacy}\n\n${LEGAL_SHORT.ads}\n\n${LEGAL_SHORT.consent}`;
         content.add(
           addText(this, 0, -h / 2 + 154, body, 13.5, COLORS.brownSoft, {
@@ -361,7 +362,7 @@ export class MenuScene extends Phaser.Scene {
             w: 330,
             h: 56,
             icon: 'icon_check',
-            label: 'Принять и играть',
+            label: i18n('Принять и играть'),
             color: 'pink',
             fontSize: 22,
             radius: 28,
@@ -375,7 +376,7 @@ export class MenuScene extends Phaser.Scene {
             w: 330,
             h: 44,
             icon: 'icon_info',
-            label: 'Об игре и документах',
+            label: i18n('Об игре и документах'),
             color: 'cream',
             fontSize: 17,
             radius: 22,
@@ -399,15 +400,15 @@ export class MenuScene extends Phaser.Scene {
     const w = 660;
     const h = 520;
     const staffLvl = this.store.data.upgrades.staff;
-    const hoursStr = off.hours >= 1 ? `${off.hours.toFixed(1)} ч` : `${Math.round(off.hours * 60)} мин`;
-    const earnLine = staffLvl > 0 ? 'помощница Таня заработала' : 'ночная смена 24/7 принесла';
+    const hoursStr = off.hours >= 1 ? i18n('{0} ч', [off.hours.toFixed(1)]) : i18n('{0} мин', [Math.round(off.hours * 60)]);
+    const earnLine = staffLvl > 0 ? i18n('помощница Таня заработала') : i18n('ночная смена 24/7 принесла');
     this.modal.open({
       name: 'offline',
       w,
       h,
       dismissible: false,
       build: (content) => {
-        const title = addText(this, 0, -h / 2 + 52, 'С возвращением!', 36, COLORS.pinkDeep).setOrigin(0.5);
+        const title = addText(this, 0, -h / 2 + 52, i18n('С возвращением!'), 36, COLORS.pinkDeep).setOrigin(0.5);
         content.add(title);
         const badge = this.add.graphics();
         badge.fillStyle(0xffe69a, 1);
@@ -418,7 +419,7 @@ export class MenuScene extends Phaser.Scene {
         content.add(this.add.image(0, -h / 2 + 140, 'icon_staff').setDisplaySize(56, 56));
 
         content.add(
-          addText(this, 0, -h / 2 + 216, `Пока вас не было (${hoursStr}), ${earnLine}`, 19, COLORS.brown, {
+          addText(this, 0, -h / 2 + 216, i18n('Пока вас не было ({0}), {1}', [hoursStr, earnLine]), 19, COLORS.brown, {
             fontStyle: 'normal',
             align: 'center',
             wordWrap: { width: w - 90 },
@@ -426,13 +427,13 @@ export class MenuScene extends Phaser.Scene {
           }).setOrigin(0.5),
         );
         content.add(this.add.image(-58, -h / 2 + 276, 'icon_coin').setDisplaySize(48, 48));
-        content.add(addText(this, -24, -h / 2 + 276, `${off.coins} монет`, 40, '#B0791E').setOrigin(0, 0.5));
+        content.add(addText(this, -24, -h / 2 + 276, i18n('{0} монет', [off.coins]), 40, '#B0791E').setOrigin(0, 0.5));
         content.add(
           addText(
             this,
             0,
             -h / 2 + 320,
-            `Ставка ≈ ${Math.round(off.rate)} монет/ч · лимит ${off.capHours} ч${off.capped ? ' (накоплено по максимуму)' : ''}${off.mode247 ? ' · режим 24/7 ×1.25' : ''}`,
+            i18n('Ставка ≈ {0} монет/ч · лимит {1} ч{2}{3}', [Math.round(off.rate), off.capHours, off.capped ? i18n(' (накоплено по максимуму)') : '', off.mode247 ? i18n(' · режим 24/7 ×1.25') : '']),
             14.5,
             COLORS.brownSoft,
             { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
@@ -440,7 +441,7 @@ export class MenuScene extends Phaser.Scene {
         );
         if (staffLvl === 0) {
           content.add(
-            addText(this, 0, -h / 2 + 350, 'Нанять помощницу и включить 24/7 — доход будет копиться быстрее!', 14, '#7E68C8', {
+            addText(this, 0, -h / 2 + 350, i18n('Нанять помощницу и включить 24/7 — доход будет копиться быстрее!'), 14, '#7E68C8', {
               fontStyle: 'normal',
               align: 'center',
               wordWrap: { width: w - 90 },
@@ -454,7 +455,7 @@ export class MenuScene extends Phaser.Scene {
           if (got > 0) {
             analytics.track('offline_modal', { doubled: doubled ? 1 : 0, coins: Math.min(99999, got) });
             audio.play('coin');
-            showToast(this, `Зачислено +${got} монет!`, { icon: 'icon_coin', color: 'gold', y: 96 });
+            showToast(this, i18n('Зачислено +{0} монет!', [got]), { icon: 'icon_coin', color: 'gold', y: 96 });
           }
           this.refreshStatsCard();
           this.modal.closeSilent();
@@ -467,7 +468,7 @@ export class MenuScene extends Phaser.Scene {
           w: 340,
           h: 48,
           icon: 'icon_ad',
-          label: `×2 за рекламу: ${off.coins * 2} монет`,
+          label: i18n('×2 за рекламу: {0} монет', [off.coins * 2]),
           color: 'gold',
           fontSize: 18,
           radius: 24,
@@ -484,7 +485,7 @@ export class MenuScene extends Phaser.Scene {
                   this.store.recordAdView();
                   claim(true);
                 } else {
-                  showToast(this, 'Реклама сейчас недоступна — попробуйте позже', { icon: 'icon_ad', y: 96 });
+                  showToast(this, i18n('Реклама сейчас недоступна — попробуйте позже'), { icon: 'icon_ad', y: 96 });
                 }
               });
           },
@@ -496,7 +497,7 @@ export class MenuScene extends Phaser.Scene {
           w: 300,
           h: 58,
           icon: 'icon_coin',
-          label: `Забрать ${off.coins}`,
+          label: i18n('Забрать {0}', [off.coins]),
           color: 'mint',
           fontSize: 23,
           onClick: () => claim(false),
@@ -525,14 +526,14 @@ export class MenuScene extends Phaser.Scene {
       h,
       dismissible: false,
       build: (content) => {
-        const title = addText(this, 0, -h / 2 + 50, 'Ежедневный подарок', 34, COLORS.pinkDeep).setOrigin(0.5);
+        const title = addText(this, 0, -h / 2 + 50, i18n('Ежедневный подарок'), 34, COLORS.pinkDeep).setOrigin(0.5);
         content.add(title);
         content.add(this.add.image(0, -h / 2 + 106, 'icon_gift').setDisplaySize(48, 48));
         const sub = addText(
           this,
           0,
           -h / 2 + 144,
-          `Серия визитов: ${streakDay}-й день подряд · заходите каждый день, и подарок растёт!`,
+          i18n('Серия визитов: {0}-й день подряд · заходите каждый день, и подарок растёт!', [streakDay]),
           15.5,
           COLORS.brownSoft,
           { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
@@ -576,7 +577,7 @@ export class MenuScene extends Phaser.Scene {
           if (got > 0) {
             analytics.track('daily_gift', { streak: info.streak });
             audio.play('coin');
-            showToast(this, `Ежедневный подарок: +${got} монет!`, { icon: 'icon_gift', color: 'gold', y: 96 });
+            showToast(this, i18n('Ежедневный подарок: +{0} монет!', [got]), { icon: 'icon_gift', color: 'gold', y: 96 });
             this.refreshStatsCard();
           }
           this.modal.closeSilent();
@@ -587,7 +588,7 @@ export class MenuScene extends Phaser.Scene {
           w: 320,
           h: 60,
           icon: 'icon_gift',
-          label: `Забрать ${info.reward} монет`,
+          label: i18n('Забрать {0} монет', [info.reward]),
           color: 'gold',
           fontSize: 23,
           onClick: claim,
@@ -671,7 +672,7 @@ export class MenuScene extends Phaser.Scene {
     const logoFullScale = this.logo.scaleX;
     const s = 700 / 820;
     this.logoTitle = this.add
-      .text(640, 150, 'Лапки и бантики', {
+      .text(640, 150, i18n('Лапки и бантики'), {
         fontFamily: FONT,
         fontSize: `${Math.round(82 * s)}px`,
         color: '#FF8FB2',
@@ -684,7 +685,7 @@ export class MenuScene extends Phaser.Scene {
     this.logoTitle.setResolution(viewport.textResolution);
     this.logoTitle.setShadow(0, 4, 'rgba(201,84,126,0.45)', 2, true, true);
     this.logoRibbon = this.add
-      .text(640, 150, 'ГРУМИНГ-САЛОН', {
+      .text(640, 150, i18n('ГРУМИНГ-САЛОН'), {
         fontFamily: FONT,
         fontSize: `${Math.round(30 * s)}px`,
         color: '#FFFAF7',
@@ -710,8 +711,8 @@ export class MenuScene extends Phaser.Scene {
       w: 380,
       h: 88,
       icon: 'icon_play',
-      label: 'Играть',
-      sublabel: `День ${d.day} · уровень ${d.level}`,
+      label: i18n('Играть'),
+      sublabel: i18n('День {0} · уровень {1}', [d.day, d.level]),
       color: 'pink',
       fontSize: 34,
       radius: 30,
@@ -725,7 +726,7 @@ export class MenuScene extends Phaser.Scene {
       w: 250,
       h: 56,
       icon: 'icon_info',
-      label: 'Как играть',
+      label: i18n('Как играть'),
       color: 'cream',
       fontSize: 20,
       onClick: () => {
@@ -742,7 +743,7 @@ export class MenuScene extends Phaser.Scene {
       w: 280,
       h: 56,
       icon: 'icon_gear',
-      label: 'Сброс прогресса',
+      label: i18n('Сброс прогресса'),
       color: 'cream',
       fontSize: 20,
       onClick: () => this.confirmReset(),
@@ -756,7 +757,7 @@ export class MenuScene extends Phaser.Scene {
       w: 330,
       h: 52,
       icon: 'icon_games',
-      label: 'Игровой уголок',
+      label: i18n('Игровой уголок'),
       color: 'lavender',
       fontSize: 22,
       radius: 26,
@@ -807,7 +808,7 @@ export class MenuScene extends Phaser.Scene {
       w: 170,
       h: 44,
       icon: 'icon_trophy',
-      label: 'Рекорды VK',
+      label: i18n('Рекорды VK'),
       color: 'gold',
       fontSize: 15,
       radius: 22,
@@ -822,7 +823,7 @@ export class MenuScene extends Phaser.Scene {
       w: 140,
       h: 44,
       icon: 'icon_friends',
-      label: 'Друзья',
+      label: i18n('Друзья'),
       color: 'lavender',
       fontSize: 15,
       radius: 22,
@@ -837,7 +838,7 @@ export class MenuScene extends Phaser.Scene {
       w: 160,
       h: 44,
       icon: 'icon_share',
-      label: 'Поделиться',
+      label: i18n('Поделиться'),
       color: 'sky',
       fontSize: 15,
       radius: 22,
@@ -873,9 +874,9 @@ export class MenuScene extends Phaser.Scene {
     badge.fillEllipse(33, 27, 22, 11);
     c.add(badge);
     c.add(addText(this, 40, 38, String(s.level), 26, '#6A54B0').setOrigin(0.5));
-    this.statLevelText = addText(this, 74, 22, `Уровень ${s.level}`, 19, COLORS.brown).setOrigin(0, 0.5);
+    this.statLevelText = addText(this, 74, 22, i18n('Уровень {0}', [s.level]), 19, COLORS.brown).setOrigin(0, 0.5);
     c.add(this.statLevelText);
-    this.statDayText = addText(this, 74, 47, `День ${s.day}`, 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+    this.statDayText = addText(this, 74, 47, i18n('День {0}', [s.day]), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
     c.add(this.statDayText);
     c.add(this.add.image(218, 38, 'icon_coin').setDisplaySize(30, 30));
     this.statCoinsText = addText(this, 238, 38, String(s.coins), 20, '#7A5220').setOrigin(0, 0.5);
@@ -952,29 +953,43 @@ export class MenuScene extends Phaser.Scene {
     img?.setTexture(this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on');
   }
 
-  /** Окно настроек звука из главного меню: ползунки громкости и mute. */
+  /** Окно настроек звука из главного меню: ползунки громкости, mute и выбор языка (v1.23). */
   private openSoundModal(): void {
     audio.unlock();
     audio.startAmbient();
     const w = 560;
-    const h = 430;
+    const h = 540;
     this.modal.open({
       name: 'sound',
       w,
       h,
       dismissible: true,
       build: (content) => {
-        addModalHeader(content, this, w, h, 'Звук');
+        addModalHeader(content, this, w, h, i18n('Звук'));
         addCloseButton(content, this, w, h, () => this.modal.close());
         const ctl = addSoundControls(this, this.store, { y: -48, onMute: () => this.refreshSoundIcon() });
         content.add(ctl.root);
+        // язык интерфейса: кнопка показывает текущий, клик переключает и перезагружает игру
         content.add(
           new UIButton(this, {
             x: 0,
-            y: h / 2 - 56,
+            y: 130,
+            w: 320,
+            h: 42,
+            label: i18n('Язык: {0}', [langName()]),
+            color: 'lavender',
+            fontSize: 19,
+            radius: 21,
+            onClick: () => switchLangAndReload(getLang() === 'ru' ? 'en' : 'ru'),
+          }),
+        );
+        content.add(
+          new UIButton(this, {
+            x: 0,
+            y: h / 2 - 48,
             w: 230,
             h: 54,
-            label: 'Готово',
+            label: i18n('Готово'),
             color: 'pink',
             fontSize: 24,
             onClick: () => this.modal.close(),
@@ -994,10 +1009,10 @@ export class MenuScene extends Phaser.Scene {
       h,
       dismissible: true,
       build: (content) => {
-        const t = addText(this, 0, -84, 'Сбросить весь прогресс?', 30, COLORS.pinkDeep);
+        const t = addText(this, 0, -84, i18n('Сбросить весь прогресс?'), 30, COLORS.pinkDeep);
         t.setOrigin(0.5);
         content.add(t);
-        const d = addText(this, 0, -22, 'Монеты, уровень салона, улучшения, задания и помощница будут удалены безвозвратно.', 18, COLORS.brownSoft, {
+        const d = addText(this, 0, -22, i18n('Монеты, уровень салона, улучшения, задания и помощница будут удалены безвозвратно.'), 18, COLORS.brownSoft, {
           fontStyle: 'normal',
           align: 'center',
           wordWrap: { width: w - 100 },
@@ -1011,7 +1026,7 @@ export class MenuScene extends Phaser.Scene {
             y: 86,
             w: 210,
             h: 60,
-            label: 'Отмена',
+            label: i18n('Отмена'),
             color: 'mint',
             fontSize: 24,
             onClick: () => this.modal.close(),
@@ -1023,7 +1038,7 @@ export class MenuScene extends Phaser.Scene {
             y: 86,
             w: 210,
             h: 60,
-            label: 'Сбросить',
+            label: i18n('Сбросить'),
             color: 'danger',
             fontSize: 24,
             onClick: () => {

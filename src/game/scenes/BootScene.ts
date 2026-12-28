@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { buildBootTextureDefs, addSvgTexture } from '../art';
 import { FONT } from '../ui/widgets';
+import { i18n } from '../i18n';
 
 /**
  * BootScene: генерирует базовый набор SVG-текстур (иконки, оборудование,
@@ -16,7 +17,7 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor('#F7DCD3');
     this.add
-      .text(640, 360, 'Лапки и бантики', {
+      .text(640, 360, i18n('Лапки и бантики'), {
         fontFamily: FONT,
         fontSize: '46px',
         color: '#D46A8A',
@@ -37,10 +38,10 @@ export class BootScene extends Phaser.Scene {
     try {
       await Promise.race([
         Promise.all([
-          document.fonts.load('400 16px Nunito', 'Лапки и бантики 0123456789'),
-          document.fonts.load('700 16px Nunito', 'Лапки и бантики 0123456789'),
-          document.fonts.load('800 16px Nunito', 'Лапки и бантики 0123456789'),
-          document.fonts.load('900 16px Nunito', 'Лапки и бантики 0123456789'),
+          document.fonts.load('400 16px Nunito', i18n('Лапки и бантики 0123456789')),
+          document.fonts.load('700 16px Nunito', i18n('Лапки и бантики 0123456789')),
+          document.fonts.load('800 16px Nunito', i18n('Лапки и бантики 0123456789')),
+          document.fonts.load('900 16px Nunito', i18n('Лапки и бантики 0123456789')),
         ]),
         new Promise((r) => setTimeout(r, 900)),
       ]);

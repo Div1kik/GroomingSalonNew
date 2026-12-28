@@ -36,6 +36,7 @@ import {
 } from '../data/decor';
 import type { StorageAdapter } from './Storage';
 import { analytics } from './Analytics';
+import { canonicalRu, i18n } from '../i18n';
 
 export const SAVE_VERSION = 1;
 
@@ -395,7 +396,7 @@ export function sanitizeSave(raw: unknown): SaveData {
         const target = Math.max(1, Math.round(num(q.target, tpl?.targets[0] ?? 1)));
         return {
           templateId: q.templateId,
-          title: typeof q.title === 'string' ? q.title : (tpl?.title(target) ?? 'Задание'),
+          title: typeof q.title === 'string' ? q.title : (tpl?.title(target) ?? i18n('Задание')),
           target,
           progress: Math.min(target, Math.max(0, Math.round(num(q.progress, 0)))),
           reward: Math.max(0, Math.round(num(q.reward, tpl?.rewardBase ?? 0))),
@@ -422,7 +423,7 @@ export function sanitizeSave(raw: unknown): SaveData {
             const target = Math.max(1, Math.round(num(q.target, 1)));
             return {
               templateId: q.templateId,
-              title: typeof q.title === 'string' ? q.title : (QUEST_BY_ID[q.templateId]?.title(target) ?? 'Заказ'),
+              title: typeof q.title === 'string' ? q.title : (QUEST_BY_ID[q.templateId]?.title(target) ?? i18n('Заказ')),
               target,
               progress: Math.min(target, Math.max(0, Math.round(num(q.progress, 0)))),
               reward: Math.max(0, Math.round(num(q.reward, 0))),
@@ -777,7 +778,9 @@ export class GameStore {
   /** Записать нового знакомого (и его породу в альбом); возвращает true, если он действительно новый. */
   meetClient(id: string, breed?: string): boolean {
     if (this.data.metBreeds === undefined) this.data.metBreeds = [];
-    if (breed && !this.data.metBreeds.includes(breed)) this.data.metBreeds.push(breed);
+    // в сохранении порода хранится каноническим русским ключом (v1.23) — не зависит от языка игрока
+    const key = breed ? canonicalRu(breed) : '';
+    if (key && !this.data.metBreeds.includes(key)) this.data.metBreeds.push(key);
     if (this.data.metClients.includes(id)) {
       if (breed) this.requestSave();
       return false;

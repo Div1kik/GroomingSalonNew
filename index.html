@@ -54,6 +54,36 @@
         </div>
       </div>
     </div>
+    <script>
+      // Локализация загрузочного экрана (v1.23): язык выбираем так же, как в src/game/i18n.ts —
+      // ?lang=ru|en → запомненный выбор → vk_language/язык браузера (русский для ru/be/uk/kk…).
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get('lang');
+          var l = q === 'ru' || q === 'en' ? q : null;
+          try {
+            var s = localStorage.getItem('grooming-salon-lang');
+            if (!l && (s === 'ru' || s === 'en')) l = s;
+          } catch (e) {}
+          if (!l) {
+            var nav = (navigator.language || 'ru').toLowerCase();
+            var m = (location.search + location.hash).match(/[?#&]vk_language=([a-z_]+)/i);
+            if (m) nav = m[1].toLowerCase();
+            l = /^(ru|be|uk|kk|ky|uz|tg|hy|az)/.test(nav) ? 'ru' : 'en';
+          }
+          if (l === 'en') {
+            document.documentElement.lang = 'en';
+            document.title = 'Grooming Salon “Paws & Bows”';
+            var bt = document.querySelector('.boot-title');
+            var bs = document.querySelector('.boot-sub');
+            var rh = document.querySelector('.rotate-card div:last-child');
+            if (bt) bt.textContent = 'Paws & Bows';
+            if (bs) bs.textContent = 'Grooming salon · Easy Dopamine Games · 6+ · loading the cosiness…';
+            if (rh) rh.textContent = 'Turn your device sideways — it is comfier to play that way!';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

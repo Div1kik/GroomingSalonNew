@@ -6,6 +6,7 @@
  */
 import type { SaveData } from '../systems/Save';
 import { EMPLOYEE_BY_ID } from './decor';
+import { i18n } from '../i18n';
 
 /* ============================ Ежедневный подарок ============================ */
 
@@ -148,13 +149,13 @@ export function dayAdBonus(dayCoins: number): number {
  */
 export const VK_KIT = {
   id: 'groomer_kit',
-  name: 'Набор мастера',
-  desc: 'Монеты и запас товаров для идеального визита',
+  name: i18n('Набор мастера'),
+  desc: i18n('Монеты и запас товаров для идеального визита'),
   coins: 250,
   items: {
     care_balm: 3,
     treat_biscuit: 3,
     bow_pink: 2,
   } as Record<string, number>,
-  note: 'Покупка за голоса VK (VK Votes) — необязательна и ни на что не влияет: всё в игре можно получить бесплатно.',
+  note: i18n('Покупка за голоса VK (VK Votes) — необязательна и ни на что не влияет: всё в игре можно получить бесплатно.'),
 };

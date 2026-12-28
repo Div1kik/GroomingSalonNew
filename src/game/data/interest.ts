@@ -1,3 +1,4 @@
+import { i18n } from '../i18n';
 /**
  * «Интерес клиентов» — показатель салона 0..100 (v1.12).
  *
@@ -29,8 +30,8 @@ export const INTEREST_DEFAULT = 20;
 export const INTEREST_TIERS: InterestTierDef[] = [
   {
     min: 0,
-    label: 'Слух по району',
-    hint: 'Клиенты присматриваются к салону',
+    label: i18n('Слух по району'),
+    hint: i18n('Клиенты присматриваются к салону'),
     tipPct: 0,
     extraClient: false,
     exoticBonus: 0,
@@ -38,8 +39,8 @@ export const INTEREST_TIERS: InterestTierDef[] = [
   },
   {
     min: 35,
-    label: 'Любопытные гости',
-    hint: '+2% к чаевым, выше шанс VIP-гостя',
+    label: i18n('Любопытные гости'),
+    hint: i18n('+2% к чаевым, выше шанс VIP-гостя'),
     tipPct: 0.02,
     extraClient: false,
     exoticBonus: 0.05,
@@ -47,8 +48,8 @@ export const INTEREST_TIERS: InterestTierDef[] = [
   },
   {
     min: 60,
-    label: 'Мода на салон',
-    hint: '+1 клиент в день, +4% к чаевым, чаще эксклюзивные гости и VIP',
+    label: i18n('Мода на салон'),
+    hint: i18n('+1 клиент в день, +4% к чаевым, чаще эксклюзивные гости и VIP'),
     tipPct: 0.04,
     extraClient: true,
     exoticBonus: 0.12,
@@ -56,8 +57,8 @@ export const INTEREST_TIERS: InterestTierDef[] = [
   },
   {
     min: 85,
-    label: 'Местная знаменитость',
-    hint: '+1 клиент в день, +6% к чаевым, много эксклюзивных гостей и VIP',
+    label: i18n('Местная знаменитость'),
+    hint: i18n('+1 клиент в день, +6% к чаевым, много эксклюзивных гостей и VIP'),
     tipPct: 0.06,
     extraClient: true,
     exoticBonus: 0.2,
@@ -84,4 +85,4 @@ export function decayInterest(interest: number, reputation: number): number {
 }
 
 export const INTEREST_HOWTO =
-  'Интерес растёт от отзывов, исполненных пожеланий, новых гостей, VIP и обустройства салона. С высоким интересом приходит больше клиентов, чаще заглядывают эксклюзивы и VIP, а чаевые щедрее.';
+  i18n('Интерес растёт от отзывов, исполненных пожеланий, новых гостей, VIP и обустройства салона. С высоким интересом приходит больше клиентов, чаще заглядывают эксклюзивы и VIP, а чаевые щедрее.');

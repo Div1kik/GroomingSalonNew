@@ -4,6 +4,7 @@ import { EXOTIC_ORDER, PET_ORDER } from './pets';
 import { seededRandom } from './quests';
 import { interestTier } from './interest';
 import { DAY_EVENTS, eventForDay } from './events';
+import { getLang, i18n } from '../i18n';
 
 /** Доля «старых знакомых» (фиксированные питомцы) среди обычных клиентов дня. */
 const FIXED_CHANCE = 0.35;
@@ -26,10 +27,10 @@ const DAY_LAST_SLOT = 20 * 60 + 50; // 20:50
 
 /** Репутация салона (0..5) определяет поток клиентов и размер чаевых. */
 export function reputationTier(rep: number): { label: string; hint: string } {
-  if (rep >= 4.3) return { label: 'Салон мечты', hint: 'Клиенты идут потоком, чаевые щедрые' };
-  if (rep >= 3.6) return { label: 'Популярный салон', hint: '+1 клиент в день и больше чаевых' };
-  if (rep >= 2.9) return { label: 'Уютный салон', hint: 'Стабильный поток клиентов' };
-  return { label: 'Новичок', hint: 'Чаевых меньше — поднимайте репутацию звёздами' };
+  if (rep >= 4.3) return { label: i18n('Салон мечты'), hint: i18n('Клиенты идут потоком, чаевые щедрые') };
+  if (rep >= 3.6) return { label: i18n('Популярный салон'), hint: i18n('+1 клиент в день и больше чаевых') };
+  if (rep >= 2.9) return { label: i18n('Уютный салон'), hint: i18n('Стабильный поток клиентов') };
+  return { label: i18n('Новичок'), hint: i18n('Чаевых меньше — поднимайте репутацию звёздами') };
 }
 
 /** Надбавка к чаевым от репутации (доля от базовой оплаты). */
@@ -166,21 +167,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Дата игрового дня: «23 декабря, ср». */
 export function formatDate(day: number): string {
   const date = new Date(START_DATE_UTC + (day - 1) * DAY_MS);
+  const en = getLang() === 'en';
   try {
-    return new Intl.DateTimeFormat('ru-RU', {
+    const fmt = new Intl.DateTimeFormat(en ? 'en-US' : 'ru-RU', {
       day: 'numeric',
       month: 'long',
       weekday: 'short',
       timeZone: 'UTC',
-    })
-      .format(date)
-      .replace(' г.', '');
+    }).format(date);
+    return en ? fmt : fmt.replace(' г.', '');
   } catch {
-    return `День ${day}`;
+    return i18n('День {0}', [day]);
   }
 }
 
 /** Ближайший подходящий слот для старта дня (для тестов и отладки). */
 export function slotsSummary(slots: Slot[]): string {
-  return slots.map((s) => `${formatClock(s.minute)} ${s.petId}${s.night ? ' (ночь)' : ''}`).join(' → ');
+  return slots.map((s) => `${formatClock(s.minute)} ${s.petId}${s.night ? i18n(' (ночь)') : ''}`).join(' → ');
 }

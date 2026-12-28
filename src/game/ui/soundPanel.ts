@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../systems/AudioEngine';
 import type { GameStore } from '../systems/Save';
 import { addText, COLORS, UIButton, VolumeSlider } from './widgets';
+import { i18n } from '../i18n';
 
 export interface SoundControlsHandle {
   root: Phaser.GameObjects.Container;
@@ -57,8 +58,8 @@ export function addSoundControls(
     root.add(sl);
   };
 
-  row(0, 'icon_sound_on', 'Музыка', () => d.musicVolume, (v) => (d.musicVolume = v), 0xf27fa2);
-  row(46, 'icon_sparkle', 'Эффекты', () => d.sfxVolume, (v) => (d.sfxVolume = v), 0x63c79c, 'pop');
+  row(0, 'icon_sound_on', i18n('Музыка'), () => d.musicVolume, (v) => (d.musicVolume = v), 0xf27fa2);
+  row(46, 'icon_sparkle', i18n('Эффекты'), () => d.sfxVolume, (v) => (d.sfxVolume = v), 0x63c79c, 'pop');
 
   const muteBtn = new UIButton(scene, {
     x: 0,
@@ -66,7 +67,7 @@ export function addSoundControls(
     w: 290,
     h: 46,
     icon: d.muted ? 'icon_sound_off' : 'icon_sound_on',
-    label: d.muted ? 'Звук выключен' : 'Звук включён',
+    label: d.muted ? i18n('Звук выключен') : i18n('Звук включён'),
     color: 'cream',
     fontSize: 19,
     radius: 23,
@@ -86,7 +87,7 @@ export function addSoundControls(
   root.add(muteBtn);
 
   const refresh = (): void => {
-    muteBtn.setLabel(store.data.muted ? 'Звук выключен' : 'Звук включён');
+    muteBtn.setLabel(store.data.muted ? i18n('Звук выключен') : i18n('Звук включён'));
     muteBtn.setIcon(store.data.muted ? 'icon_sound_off' : 'icon_sound_on');
   };
   return { root, refresh };

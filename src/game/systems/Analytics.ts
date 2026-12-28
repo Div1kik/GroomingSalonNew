@@ -1,3 +1,4 @@
+import { i18n } from '../i18n';
 /**
  * Локальная продуктовая аналитика (v1.22).
  *
@@ -326,12 +327,12 @@ export function mountStatsOverlay(): void {
     try {
       const r = analytics.report();
       el.textContent =
-        `СЕССИИ: ${r.sessions} · дней: ${r.daysActive} · возврат D1: ${r.returnedNextDay ? 'да' : 'нет'}\n` +
-        `ср. сессия: ${r.avgSessionSec} с · всего: ${r.totalMin} мин\n` +
-        `меню готово: ${r.funnel.menuReadyMs ?? '—'} мс · 1-й визит: ${r.funnel.firstVisitSec ?? '—'} с\n` +
-        `1-й день: ${r.funnel.firstDaySec ?? '—'} с · 1-я мини-игра: ${r.funnel.firstMinigameSec ?? '—'} с\n` +
-        `визитов: ${r.funnel.visitDone} · дней: ${r.funnel.dayDone} · макс. ур.: ${r.funnel.levelMax}\n` +
-        `счётчики: ${JSON.stringify(r.counters)}`;
+        i18n('СЕССИИ: {0} · дней: {1} · возврат D1: {2}\n', [r.sessions, r.daysActive, r.returnedNextDay ? i18n('да') : i18n('нет')]) +
+        i18n('ср. сессия: {0} с · всего: {1} мин\n', [r.avgSessionSec, r.totalMin]) +
+        i18n('меню готово: {0} мс · 1-й визит: {1} с\n', [r.funnel.menuReadyMs ?? '—', r.funnel.firstVisitSec ?? '—']) +
+        i18n('1-й день: {0} с · 1-я мини-игра: {1} с\n', [r.funnel.firstDaySec ?? '—', r.funnel.firstMinigameSec ?? '—']) +
+        i18n('визитов: {0} · дней: {1} · макс. ур.: {2}\n', [r.funnel.visitDone, r.funnel.dayDone, r.funnel.levelMax]) +
+        i18n('счётчики: {0}', [JSON.stringify(r.counters)]);
     } catch {
       el.textContent = 'analytics error';
     }
