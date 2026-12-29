@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "gen:assets": "node scripts/gen-assets.mjs",
+    "gen:appgallery": "node scripts/gen-appgallery.mjs",
     "build:legal": "node scripts/build-legal.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
     "test:smoke": "node scripts/smoke-test.mjs"
