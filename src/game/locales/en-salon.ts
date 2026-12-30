@@ -335,4 +335,7 @@ export const EN_SALON: Record<string, string> = {
   'Промокай полотенцем — влажная шёрстка высыхает': 'Blot with the towel — the damp fur dries',
   'Выбери фен (быстро) или тихий шкаф (долго, но спокойно)': 'Choose the dryer (fast) or the quiet cabinet (slow but calm)',
   'Выбери украшение — и визит завершён!': 'Pick an accessory — and the visit is complete!',
+  // --- видимая прогрессия: окно уровня и итоги дня (v1.28) ---
+  'До {0} уровня: {1} опыта': 'To level {0}: {1} XP',
+  '{0}: {1}': '{0}: {1}',
 };

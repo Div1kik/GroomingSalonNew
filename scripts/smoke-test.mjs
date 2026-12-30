@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.27.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.27.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.28.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.28.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -339,6 +339,26 @@ async function main() {
       JSON.stringify(unlockLogic.day5) === '["upgrades","decor"]' &&
       JSON.stringify(unlockLogic.level3) === '["reno","quests"]',
     JSON.stringify(unlockLogic),
+  );
+  // v1.28: пороги опыта первых уровней снижены — 2 ур. после второго гостя, 3 ур. в первый день, 4 ур. к «Игровому уголку»
+  const xpCurve = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const d = st.data;
+    const keep = { xp: d.xp, level: d.level };
+    const at = (xp) => {
+      d.xp = xp;
+      return st.addXp(0).newLevel;
+    };
+    const out = { x0: at(0), x79: at(79), x80: at(80), x199: at(199), x200: at(200), x399: at(399), x400: at(400) };
+    d.xp = keep.xp;
+    d.level = keep.level;
+    st.requestSave();
+    return out;
+  });
+  check(
+    'Видимая прогрессия (v1.28): пороги опыта 80 / 200 / 400 — 2 ур. на 80, 3 ур. на 200, 4 ур. на 400 XP',
+    xpCurve.x0 === 1 && xpCurve.x79 === 1 && xpCurve.x80 === 2 && xpCurve.x199 === 2 && xpCurve.x200 === 3 && xpCurve.x399 === 3 && xpCurve.x400 === 4,
+    JSON.stringify(xpCurve),
   );
 
   // v1.21: «Игровой уголок» доступен прямо из главного меню (те же лапки и рекорды)
@@ -2088,12 +2108,14 @@ async function main() {
   }
   s = await waitFor((x) => x.modal === 'dryChoice' || x.modal === 'result', 6000, 150);
   check('Барсик: пройдены все этапы маршрута до выбора сушки', s?.modal === 'dryChoice' && bIdx >= bRoute.length - 2, `modal=${s?.modal}, route=${JSON.stringify(bRoute)}, reached=${bIdx}, panics=${s?.panics}`);
-  // чуть-чуть не хватает опыта до 2 уровня — досыпаем 80 XP, чтобы гарантированно
-  // проверить окно повышения уровня (сама награда за Барсика даст остаток)
+  // чуть-чуть не хватает опыта до 2 уровня — досыпаем 50 XP (порог 2 ур. — 80 XP, v1.28),
+  // чтобы гарантированно проверить окно повышения уровня (сама награда за Барсика даст остаток)
   await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
-    d.xp = 80;
+    d.xp = 50;
     d.level = 1;
+    // v1.28: «Ремонт и гости» ещё закрыт — на 2 уровне он откроется прямо в окне «Новый уровень!»
+    d.unlocks.reno = false;
   });
   await sleep(300);
   // основной вариант для Барсика (не боится фена) — обычный фен
@@ -2120,15 +2142,33 @@ async function main() {
   await sleep(700);
   let mid = await snap();
   let sawLevelUp = mid?.modal === 'levelup';
+  let levelUpText = '';
   if (sawLevelUp) {
     await sleep(400);
     await shot('09d-levelup.png');
+    levelUpText = await page.evaluate(() => {
+      const out = [];
+      const walk = (o) => {
+        if (!o) return;
+        if (typeof o.text === 'string' && o.text) out.push(o.text);
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      const m = window.__GS_DEBUG__.salon.modal;
+      walk(m.root);
+      walk(m.panel);
+      return out.join(' | ');
+    });
     await page.keyboard.press('Enter');
     await sleep(500);
   }
   s = await callNextFromIdle('mia');
   if (!sawLevelUp && s?.level >= 2) sawLevelUp = true;
   check('Повышение уровня (2 ур.) показано или достигнуто', sawLevelUp || (s?.level ?? 0) >= 2, `level=${s?.level}, xp=${s?.xp}`);
+  check(
+    'Видимая прогрессия (v1.28): окно «Новый уровень» показывает открывшийся раздел и опыт до следующего уровня',
+    levelUpText.includes('Открылось: Ремонт и гости') && levelUpText.includes('До 3 уровня') && levelUpText.includes('опыта'),
+    levelUpText.slice(0, 260),
+  );
   check('Третий клиент — Мия (нетерпеливая)', s?.clientCardOpen === true && s?.petId === 'mia', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
   check('Счётчик обслуженных за день = 2', s?.servedToday === 2);
   const miaRoute = s?.route ?? [];
@@ -3050,10 +3090,49 @@ async function main() {
   await page.keyboard.press('Enter');
   await waitFor((x) => x.stage === x.route[0] && x.stage !== 'intro' && !x.modalOpen, 5000);
   await sleep(300);
+  // v1.28: подсказка «что дальше» после дня — опыт до уровня и ближайшая закрытая система
+  const hintProbe = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const d = st.data;
+    const keep = { day: d.day, xp: d.xp, level: d.level, unlocks: { ...d.unlocks } };
+    d.unlocks = { reno: false, quests: false, games: false, upgrades: false, decor: false };
+    d.day = 1;
+    d.level = 1;
+    d.xp = 30;
+    const hint = window.__GS_DEBUG__.salon.nextUnlockHint();
+    d.day = keep.day;
+    d.level = keep.level;
+    d.xp = keep.xp;
+    d.unlocks = keep.unlocks;
+    st.requestSave();
+    return hint;
+  });
+  check(
+    'Видимая прогрессия (v1.28): подсказка итогов дня — «До 2 уровня: 50 опыта» и ближайшая закрытая система «Ремонт и гости: откроется на 2-й день или на 2 уровне»',
+    hintProbe.includes('До 2 уровня: 50 опыта') && hintProbe.includes('Ремонт и гости: откроется на 2-й день или на 2 уровне'),
+    hintProbe,
+  );
   await page.evaluate(() => window.__GS_DEBUG__.salon.endDay());
   s = await waitFor((x) => x.modal === 'summary', 4000);
   check('Итоги дня открылись', s?.modal === 'summary');
   await sleep(500);
+  const sumText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    const m = window.__GS_DEBUG__.salon.modal;
+    walk(m.root);
+    walk(m.panel);
+    return out.join(' | ');
+  });
+  check(
+    'Видимая прогрессия (v1.28): в итогах дня видно, сколько опыта до следующего уровня',
+    sumText.includes('До ') && sumText.includes('уровня:') && sumText.includes('опыта'),
+    sumText.slice(-170),
+  );
   await shot('14b-day-summary.png');
   // Rewarded-реклама в итогах дня: дополнительный бонус
   await page.evaluate(() => {
@@ -3632,8 +3711,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.27.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.27.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.28.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.28.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

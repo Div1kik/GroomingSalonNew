@@ -11,7 +11,7 @@ import {
   type WorkStageId,
 } from '../data/routine';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, AD_PLACEMENTS, VK_KIT, dayAdBonus, type AdPlacementId } from '../data/economy';
-import { UNLOCK_DEFS, unlockRequirementText, unlockTitle, type UnlockId } from '../data/unlocks';
+import { UNLOCK_DEFS, UNLOCK_IDS, unlockRequirementText, unlockTitle, type UnlockId } from '../data/unlocks';
 import { AGE_RATING, COMPANY_NAME } from '../company';
 import {
   AD_BUNDLE,
@@ -506,6 +506,8 @@ export class SalonScene extends Phaser.Scene {
   private dayPanics = 0;
   private kitBusy = false;
   private pendingLevel: { from: number; to: number } | null = null;
+  /** Разделы, открывшиеся вместе с повышением уровня: их покажет окно «Новый уровень!» (v1.28). */
+  private pendingLevelUnlocks: UnlockId[] = [];
   private lastReward: RewardResult | null = null;
   private workLoop: LoopName | null = null;
   private cabinetLoopOn = false;
@@ -556,6 +558,7 @@ export class SalonScene extends Phaser.Scene {
     this.dayPanics = Math.max(0, this.store.data.dayPanics || 0);
     this.kitBusy = false;
     this.pendingLevel = null;
+    this.pendingLevelUnlocks = [];
     this.lastReward = null;
     this.workLoop = null;
     this.cabinetLoopOn = false;
@@ -1968,6 +1971,11 @@ export class SalonScene extends Phaser.Scene {
     const fresh = this.store.syncUnlocks();
     this.refreshUnlockVisuals();
     if (!fresh.length || !this.scene.isActive()) return;
+    // v1.28: если визит повысил уровень, новые разделы покажет окно «Новый уровень!» — без дубля тостами
+    if (this.pendingLevel) {
+      this.pendingLevelUnlocks.push(...fresh);
+      return;
+    }
     fresh.forEach((id, i) => {
       this.time.delayedCall(1300 + i * 2700, () => {
         if (!this.scene.isActive()) return;
@@ -5132,7 +5140,13 @@ export class SalonScene extends Phaser.Scene {
 
   private openLevelUp(from: number, to: number): void {
     const w = 640;
-    const h = 480;
+    // v1.28: вместе с поздравлением показываем открывшиеся разделы и сколько опыта до следующего уровня
+    const opened = this.pendingLevelUnlocks.slice();
+    this.pendingLevelUnlocks = [];
+    const prog = levelProgress(this.store.data.xp);
+    const atMax = this.store.data.level >= MAX_LEVEL;
+    const nextXp = atMax ? 0 : Math.max(0, prog.need - prog.current);
+    const h = 480 + opened.length * 34 + (atMax ? 0 : 28);
     analytics.track('level_up', { level: to });
     audio.play('levelup');
     this.fx.confetti(640, 180, 34);
@@ -5170,7 +5184,17 @@ export class SalonScene extends Phaser.Scene {
           content.add(t);
           y += Math.max(34, t.height + 10);
         }
-        content.add(addText(this, 0, Math.min(y + 6, h / 2 - 112), i18n('Награда за уровень: +{0} монет', [bonusCoins]), 18, '#4FA987').setOrigin(0.5));
+        for (const id of opened) {
+          const t = addText(this, 0, y, i18n('Открылось: {0}', [unlockTitle(id)]), 20, '#B0791E', { fontStyle: 'bold', align: 'center', wordWrap: { width: w - 110 }, lineSpacing: 2 }).setOrigin(0.5);
+          content.add(t);
+          y += Math.max(34, t.height + 10);
+        }
+        const rewardY = Math.min(y + 6, h / 2 - 140);
+        content.add(addText(this, 0, rewardY, i18n('Награда за уровень: +{0} монет', [bonusCoins]), 18, '#4FA987').setOrigin(0.5));
+        if (!atMax) {
+          const progText = i18n('До {0} уровня: {1} опыта', [this.store.data.level + 1, nextXp]);
+          content.add(addText(this, 0, Math.min(rewardY + 28, h / 2 - 108), progText, 16, '#7E68C8', { fontStyle: 'normal' }).setOrigin(0.5));
+        }
 
         const btn = new UIButton(this, {
           x: 0,
@@ -5199,11 +5223,25 @@ export class SalonScene extends Phaser.Scene {
    * ==================================================================== */
 
   private nextUnlockHint(): string {
-    const lvl = this.store.data.level;
-    for (let l = lvl + 1; l <= MAX_LEVEL; l++) {
-      if (LEVEL_UNLOCKS[l]) return i18n('На {0} уровне: {1}', [l, lc(LEVEL_UNLOCKS[l])]);
+    const d = this.store.data;
+    const parts: string[] = [];
+    if (d.level < MAX_LEVEL) {
+      const p = levelProgress(d.xp);
+      parts.push(i18n('До {0} уровня: {1} опыта', [d.level + 1, Math.max(0, p.need - p.current)]));
     }
-    return '';
+    // ближайшая ещё закрытая система — чтобы после итогов дня было видно, к чему идти дальше
+    const nextId = UNLOCK_IDS.find((id) => !this.store.isUnlocked(id));
+    if (nextId) {
+      parts.push(i18n('{0}: {1}', [unlockTitle(nextId), lc(unlockRequirementText(nextId))]));
+    } else {
+      for (let l = d.level + 1; l <= MAX_LEVEL; l++) {
+        if (LEVEL_UNLOCKS[l]) {
+          parts.push(i18n('На {0} уровне: {1}', [l, lc(LEVEL_UNLOCKS[l])]));
+          break;
+        }
+      }
+    }
+    return parts.join(' · ');
   }
 
   private endDay(): void {
