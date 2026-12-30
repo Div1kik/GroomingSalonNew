@@ -34,6 +34,7 @@ import {
   type DecorBonuses,
   type EmployeeBonuses,
 } from '../data/decor';
+import { UNLOCK_IDS, defaultUnlocks, unlockMet, type UnlockId, type UnlockState } from '../data/unlocks';
 import type { StorageAdapter } from './Storage';
 import { analytics } from './Analytics';
 import { newPlayerId, sanitizeNickname, sanitizePlayerId } from './Leaderboard';
@@ -121,6 +122,12 @@ export interface SaveData {
    * и ник, который игрок ввёл сам (пустой — рекорды на сервер не отправляются).
    */
   profile: { id: string; nick: string };
+  /**
+   * Постепенное открытие систем салона (v1.27): какие разделы уже показаны игроку.
+   * Новый игрок начинает только с визитов; «Ремонт и гости», «Задания», «Игровой уголок»,
+   * «Улучшения» и «Обустройство» открываются по дню ИЛИ уровню (см. data/unlocks.ts).
+   */
+  unlocks: UnlockState;
   tutorialSeen: boolean;
   muted: boolean;
   /** Громкость музыки и эмбиента, 0..1. */
@@ -202,6 +209,7 @@ export function createDefaultSave(muted = false): SaveData {
     interest: INTEREST_DEFAULT,
     minigames: defaultMinigames(),
     profile: { id: newPlayerId(), nick: '' },
+    unlocks: defaultUnlocks(),
     tutorialSeen: false,
     muted,
     musicVolume: 0.7,
@@ -294,6 +302,7 @@ export function sanitizeSave(raw: unknown): SaveData {
       id: sanitizePlayerId((r.profile as SaveData['profile'] | undefined)?.id),
       nick: sanitizeNickname(typeof (r.profile as SaveData['profile'] | undefined)?.nick === 'string' ? String((r.profile as SaveData['profile']).nick) : ''),
     },
+    unlocks: defaultUnlocks(),
     tutorialSeen: Boolean(r.tutorialSeen),
     muted: Boolean(r.muted),
     musicVolume: Math.min(1, Math.max(0, num(r.musicVolume, def.musicVolume))),
@@ -306,6 +315,17 @@ export function sanitizeSave(raw: unknown): SaveData {
     orders: Array.isArray(r.orders) ? r.orders.filter((x): x is string => typeof x === 'string').slice(-50) : [],
     stats: { ...def.stats },
   };
+  // Постепенные разблокировки (v1.27): если в сохранении поля ещё нет — это старый сейв;
+  // игрок, который уже играл (день > 1, есть опыт или визиты), получает всё открытым сразу.
+  {
+    const rawU = r.unlocks as Partial<UnlockState> | undefined;
+    if (rawU && typeof rawU === 'object') {
+      for (const id of UNLOCK_IDS) data.unlocks[id] = Boolean(rawU[id]);
+    } else {
+      const progressed = data.day > 1 || data.servedToday > 0 || data.xp > 0 || data.tutorialSeen;
+      for (const id of UNLOCK_IDS) data.unlocks[id] = progressed;
+    }
+  }
   if (r.upgrades && typeof r.upgrades === 'object') {
     for (const id of Object.keys(data.upgrades) as UpgradeId[]) {
       const def2 = UPGRADE_BY_ID[id];
@@ -506,6 +526,28 @@ export class GameStore {
   /** Лучший счёт в мини-игре — то, что уходит в таблицу лидеров. */
   bestMinigame(game: 'match3' | 'tetris'): number {
     return game === 'match3' ? this.data.minigames.bestMatch3 : this.data.minigames.bestTetris;
+  }
+
+  /* ------------------------- постепенные разблокировки (v1.27) ------------------------- */
+
+  /** Открыта ли система салона: флаг из сохранения или уже выполнено условие «день ИЛИ уровень». */
+  isUnlocked(id: UnlockId): boolean {
+    if (this.data.unlocks[id]) return true;
+    return unlockMet(id, this.data.day, this.data.level);
+  }
+
+  /** Фиксирует в сохранении разблокировки, условие которых выполнено; возвращает только что открытые. */
+  syncUnlocks(): UnlockId[] {
+    const fresh: UnlockId[] = [];
+    for (const id of UNLOCK_IDS) {
+      if (this.data.unlocks[id]) continue;
+      if (unlockMet(id, this.data.day, this.data.level)) {
+        this.data.unlocks[id] = true;
+        fresh.push(id);
+      }
+    }
+    if (fresh.length) this.requestSave();
+    return fresh;
   }
 
   requestSave(): void {

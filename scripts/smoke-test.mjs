@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.26.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.26.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.27.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.27.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -269,6 +269,77 @@ async function main() {
   await sleep(450);
   const aboutClosed = await page.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null);
   check('Окно «Об игре» закрывается по Esc', aboutClosed === null, String(aboutClosed));
+
+  // ================= v1.27: постепенные разблокировки систем и обучение первого визита =================
+  // На свежем сохранении открыт только уход: «Игровой уголок» и «Таблица лидеров» закрыты и подсказывают условие
+  await clickW(506, 566);
+  await sleep(500);
+  const lockedInfo = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+    const st = window.__GS_DEBUG__.store;
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.children);
+    return {
+      modal: sc.modal?.name ?? null,
+      games: window.__GS_DEBUG__.games ?? null,
+      text: out.join(' | '),
+      unlocked: { reno: st.isUnlocked('reno'), quests: st.isUnlocked('quests'), games: st.isUnlocked('games'), upgrades: st.isUnlocked('upgrades'), decor: st.isUnlocked('decor') },
+      alpha: { games: sc.gamesBtn?.alpha ?? 1, leaders: sc.leadersBtn?.alpha ?? 1 },
+    };
+  });
+  check(
+    'Разблокировки (v1.27): на свежем сохранении открыт только уход — «Игровой уголок» приглушён, не открывается и подсказывает «Откроется на 4-й день или на 4 уровне»',
+    lockedInfo.modal === null && lockedInfo.games === null && lockedInfo.text.includes('Откроется на 4-й день или на 4 уровне') && lockedInfo.alpha.games < 0.7 && lockedInfo.alpha.leaders < 0.7 && !lockedInfo.unlocked.games && !lockedInfo.unlocked.reno && !lockedInfo.unlocked.quests && !lockedInfo.unlocked.upgrades && !lockedInfo.unlocked.decor,
+    JSON.stringify({ modal: lockedInfo.modal, unlocked: lockedInfo.unlocked, alpha: lockedInfo.alpha, textTail: lockedInfo.text.slice(-120) }),
+  );
+  const unlockLogic = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const d = st.data;
+    const keep = { day: d.day, xp: d.xp, level: d.level };
+    const fresh = { reno: false, quests: false, games: false, upgrades: false, decor: false };
+    const all = ['reno', 'quests', 'games', 'upgrades', 'decor'];
+    const out = {};
+    d.unlocks = { ...fresh };
+    d.day = 1;
+    d.level = 1;
+    d.xp = 0;
+    out.none = all.filter((id) => st.isUnlocked(id));
+    d.day = 2;
+    out.day2 = st.syncUnlocks();
+    d.day = 3;
+    out.day3 = st.syncUnlocks();
+    d.day = 4;
+    out.day4 = st.syncUnlocks();
+    d.day = 5;
+    out.day5 = st.syncUnlocks();
+    // уровень открывает так же, как день: на 3 уровне в 1-й день открываются «Ремонт» и «Задания»
+    d.unlocks = { ...fresh };
+    d.day = 1;
+    d.level = 3;
+    out.level3 = st.syncUnlocks();
+    // восстанавливаем день/уровень и открываем всё, чтобы дальше проверки шли по привычному сценарию
+    d.day = keep.day;
+    d.level = keep.level;
+    d.xp = keep.xp;
+    d.unlocks = { reno: true, quests: true, games: true, upgrades: true, decor: true };
+    st.requestSave();
+    return out;
+  });
+  check(
+    'Разблокировки (v1.27): «Ремонт» — день 2/ур. 2, «Задания» — день 3/ур. 3, «Игровой уголок» — день 4/ур. 4, «Улучшения» и «Обустройство» — день 5/ур. 5; уровень открывает так же, как день',
+    unlockLogic.none.length === 0 &&
+      JSON.stringify(unlockLogic.day2) === '["reno"]' &&
+      JSON.stringify(unlockLogic.day3) === '["quests"]' &&
+      JSON.stringify(unlockLogic.day4) === '["games"]' &&
+      JSON.stringify(unlockLogic.day5) === '["upgrades","decor"]' &&
+      JSON.stringify(unlockLogic.level3) === '["reno","quests"]',
+    JSON.stringify(unlockLogic),
+  );
 
   // v1.21: «Игровой уголок» доступен прямо из главного меню (те же лапки и рекорды)
   // v1.26: кнопки в нижнем ряду разъехались — «Игровой уголок» слева (506,566), «Таблица лидеров» справа (774,566)
@@ -512,7 +583,7 @@ async function main() {
   await page.keyboard.press('Escape');
   await waitFor((x) => x.modal === null, 3000);
   await sleep(500);
-  await clickW(880, 612); // «Позвать гостя»
+  await clickW(850, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true, 12000);
   check('Появилась карточка заказа (немодальная)', s?.clientCardOpen === true && s?.modalOpen === false, `card=${s?.clientCardOpen}, modal=${s?.modal}`);
   check(
@@ -522,6 +593,30 @@ async function main() {
   );
   await sleep(350);
   await shot('02-intro-luna.png');
+  // v1.27: первый визит — компактная обучающая карточка «Первый гость» вместо полной карточки заказа
+  const tutCard = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.clientCard);
+    return { text: out.join(' | '), tutorialSeen: window.__GS_DEBUG__.store.data.tutorialSeen };
+  });
+  check(
+    'Первый визит (v1.27): компактная обучающая карточка «Первый гость» — без особенностей, пожеланий и совета, с порядком этапов и «Пропустить обучение»',
+    tutCard.tutorialSeen === false &&
+      tutCard.text.includes('Первый гость') &&
+      tutCard.text.includes('Пропустить обучение') &&
+      tutCard.text.includes('Начать уход') &&
+      tutCard.text.includes('Порядок ухода') &&
+      !tutCard.text.includes('Особенности:') &&
+      !tutCard.text.includes('Пожелание') &&
+      !tutCard.text.includes('Совет:'),
+    JSON.stringify({ seen: tutCard.tutorialSeen, text: tutCard.text.slice(0, 200) }),
+  );
   // v1.26: маска загрязнения обрезана по силуэту питомца (оверлей ov_dirt больше не выходит за контур)
   const dirtMask = await page.evaluate(() => {
     const sc = window.__GS_DEBUG__.salon;
@@ -638,6 +733,24 @@ async function main() {
   await page.keyboard.press('Enter');
   s = await waitFor((x) => x.stage !== 'intro' && x.stage !== null && !x.modalOpen && !x.clientCardOpen, 5000);
   check('Уход начался после «Начать уход»', s?.stage === 'ears' && !s?.modalOpen, `stage=${s?.stage}`);
+  // v1.27: подсказка-обучалка первого визита появляется над полосой подсказки для текущего этапа
+  await sleep(350);
+  const tutTip = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.tutTipRoot);
+    return { visible: !!sc.tutTipRoot?.visible, text: out.join(' '), stage: sc.tutTipStage, seen: sc.tutTipSeen ? sc.tutTipSeen.size : 0 };
+  });
+  check(
+    'Первый визит (v1.27): на первом этапе над полосой подсказки появилась обучалка «Зажми и веди ватным диском… — прогресс идёт, только пока двигаешь»',
+    tutTip.visible && tutTip.stage === 'ears' && tutTip.text.includes('ватным диском') && tutTip.text.includes('пока двигаешь'),
+    JSON.stringify(tutTip),
+  );
   check(
     'У Луны индивидуальный маршрут: глазки/ушки → коготки → стрижка → ножницы → мытьё → уход → вытирание → сушка',
     JSON.stringify(s?.route) === JSON.stringify(['ears', 'nails', 'cut', 'scissors', 'wash', 'care', 'towel', 'dry']),
@@ -770,7 +883,7 @@ async function main() {
     let st = await waitFor((x) => x.idle === true || (x.clientCardOpen === true && x.petId === petId), 8000);
     if (st?.idle) {
       await sleep(350);
-      await clickW(880, 612); // кнопка «Позвать гостя» над полосой подсказки
+      await clickW(850, 612); // кнопка «Позвать гостя» над полосой подсказки
     }
     st = await waitFor((x) => x.clientCardOpen === true && x.petId === petId, 15000);
     return st;
@@ -960,7 +1073,7 @@ async function main() {
   check('Таймер простоя идёт, часы двигаются к приходу гостя', (idleB?.idleLeft ?? 99) < (idleA?.idleLeft ?? 0) && (idleB?.clock ?? 0) > (idleA?.clock ?? 0), `left ${idleA?.idleLeft?.toFixed(1)}→${idleB?.idleLeft?.toFixed(1)}, clock ${idleA?.clock?.toFixed(0)}→${idleB?.clock?.toFixed(0)}`);
   await shot('13-idle.png');
   // во время простоя можно обустроить салон: окно ремонта открывается с кнопки, таймер на паузе
-  await clickW(612, 612); // «Обустроить салон»
+  await clickW(560, 612); // «Обустроить салон»
   s = await waitFor((x) => x.modal === 'decor', 4000);
   check('Во время «свободной минутки» открывается окно обустройства салона', s?.modal === 'decor' && s?.idle === true, `modal=${s?.modal}, idle=${s?.idle}`);
   const idlePausedA = (await snap())?.idleLeft ?? 0;
@@ -1937,7 +2050,7 @@ async function main() {
   // ================= 4. Второй клиент: обычный фен =================
   console.log('\n[4] Второй клиент (Барсик) — свой маршрут, ветка с обычным феном');
   await sleep(200);
-  await clickW(880, 612); // «Позвать гостя»
+  await clickW(850, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'barsik', 15000);
   check('Кнопка «Позвать гостя» сразу приводит следующего клиента', s?.clientCardOpen === true && s?.petId === 'barsik' && s?.idle === false, `pet=${s?.petId}, idle=${s?.idle}`);
   check('Второй клиент — Барсик (не любит воду)', s?.clientCardOpen === true && s?.petId === 'barsik', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
@@ -2929,7 +3042,7 @@ async function main() {
   // v1.20: прогресс смены сохраняется между запусками — день продолжается с того же места
   check('После перезагрузки смена продолжается с того же места: свободная минутка и счётчик обслуженных (2) сохранён', s?.idle === true && s?.day === 1 && s?.servedToday === 2 && s?.queueLeft === 2, `day=${s?.day}, idle=${s?.idle}, served=${s?.servedToday}, queue=${s?.queueLeft}`);
   await sleep(500);
-  await clickW(880, 612); // «Позвать гостя»
+  await clickW(850, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true, 12000);
   check('Гость приглашён кнопкой «Позвать гостя» (следующий по очереди — Мия)', s?.clientCardOpen === true && s?.idle === false && s?.petId === 'mia', `card=${s?.clientCardOpen}, idle=${s?.idle}, pet=${s?.petId}`);
   check('Маршрут Мии после перезагрузки тот же (стрижка → глазки → коготки …)', JSON.stringify(s?.route) === JSON.stringify(['cut', 'ears', 'nails', 'wash', 'care', 'towel', 'dry']), JSON.stringify(s?.route));
@@ -2958,7 +3071,7 @@ async function main() {
   s = await waitFor((x) => x.day === 2 && x.idle === true, 15000);
   check('День 2 начинается со свободной минутки', s?.day === 2 && s?.idle === true && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, idle=${s?.idle}`);
   await sleep(500);
-  await clickW(880, 612); // «Позвать гостя»
+  await clickW(850, 612); // «Позвать гостя»
   s = await waitFor((x) => x.day === 2 && x.clientCardOpen === true, 15000);
   check('Начался день 2 с новым клиентом', s?.day === 2 && s?.clientCardOpen === true && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, card=${s?.clientCardOpen}`);
   const day2 = await page.evaluate(() => {
@@ -3519,8 +3632,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.26.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.26.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.27.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.27.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');
@@ -3630,7 +3743,7 @@ async function main() {
   await vpage.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 40000 });
   const vkIdle = await vwait((x) => x.idle === true, 10000);
   await vsleep(500);
-  await vpage.mouse.click(880, 612); // «Позвать гостя» (v1.15: гость приходит по приглашению)
+  await vpage.mouse.click(850, 612); // «Позвать гостя» (v1.15: гость приходит по приглашению)
   const vkIntro = await vwait((x) => x.clientCardOpen === true || x.stage !== null, 15000);
   await vsleep(400);
   void vkIdle;

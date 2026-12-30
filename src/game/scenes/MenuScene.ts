@@ -11,6 +11,7 @@ import { AGE_RATING, COMPANY_NAME, GAME_NAME, LEGAL_SHORT, SUPPORT_URL } from '.
 import { addSoundControls } from '../ui/soundPanel';
 import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, type NativeUpdater, type UpdateInfo } from '../version';
 import { MinigamesUI } from '../ui/minigames';
+import { unlockRequirementText } from '../data/unlocks';
 import type { AdPlacementId } from '../data/economy';
 import { analytics } from '../systems/Analytics';
 import { getLang, i18n, langName, switchLangAndReload } from '../i18n';
@@ -763,7 +764,7 @@ export class MenuScene extends Phaser.Scene {
       color: 'lavender',
       fontSize: 19,
       radius: 26,
-      onClick: () => this.openMinigames('lobby'),
+      onClick: () => this.tryOpenGames('lobby'),
     });
     this.gamesBtn.setDepth(30);
 
@@ -778,7 +779,7 @@ export class MenuScene extends Phaser.Scene {
       color: 'gold',
       fontSize: 19,
       radius: 26,
-      onClick: () => this.openMinigames('leaders'),
+      onClick: () => this.tryOpenGames('leaders'),
     });
     this.leadersBtn.setDepth(30);
 
@@ -924,6 +925,10 @@ export class MenuScene extends Phaser.Scene {
       this.gamesBtn.setPosition(506, 566).setScale(1);
       this.leadersBtn.setPosition(774, 566).setScale(1);
     }
+    // v1.27: «Игровой уголок» и «Таблица лидеров» приглушены, пока мини-игры не открыты
+    const gamesLocked = !this.store.isUnlocked('games');
+    this.gamesBtn.setAlpha(gamesLocked ? 0.5 : 1);
+    this.leadersBtn.setAlpha(gamesLocked ? 0.5 : 1);
     this.playPulse?.stop();
     this.playPulse = this.tweens.add({
       targets: this.playBtn,
@@ -1073,6 +1078,17 @@ export class MenuScene extends Phaser.Scene {
         this.modal.primaryAction = () => this.modal.close();
       },
     });
+  }
+
+  /** Кнопки «Игровой уголок» / «Таблица лидеров» в меню: пока мини-игры не открыты — подсказка. */
+  private tryOpenGames(initial: 'lobby' | 'leaders'): void {
+    if (this.starting || !this.built) return;
+    if (!this.store.isUnlocked('games')) {
+      audio.play('error');
+      showToast(this, unlockRequirementText('games'), { icon: 'icon_lock', y: 96, duration: 2600 });
+      return;
+    }
+    this.openMinigames(initial);
   }
 
   /**

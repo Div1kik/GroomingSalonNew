@@ -102,7 +102,7 @@ const MENU_TEXTURE_KEYS = new Set([
   'icon_ad', 'icon_arrow', 'icon_cabinet', 'icon_check', 'icon_clipper', 'icon_close', 'icon_coin',
   'icon_fullscreen', 'icon_gear', 'icon_gift', 'icon_heart', 'icon_info', 'icon_paw', 'icon_play',
   'icon_sound_off', 'icon_sound_on', 'icon_sparkle', 'icon_staff', 'icon_star', 'icon_trophy', 'icon_warning',
-  'icon_friends', 'icon_share', 'icon_games',
+  'icon_friends', 'icon_share', 'icon_games', 'icon_lock',
 ]);
 
 /**

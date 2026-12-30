@@ -11,6 +11,7 @@ import {
   type WorkStageId,
 } from '../data/routine';
 import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, AD_PLACEMENTS, VK_KIT, dayAdBonus, type AdPlacementId } from '../data/economy';
+import { UNLOCK_DEFS, unlockRequirementText, unlockTitle, type UnlockId } from '../data/unlocks';
 import { AGE_RATING, COMPANY_NAME } from '../company';
 import {
   AD_BUNDLE,
@@ -256,6 +257,34 @@ interface ClientRuntime {
  * Адаптивность: мир 1280×720 + «вылет» фона, камера вписывает безопасную зону,
  * HUD собран в контейнеры с якорями (левый/центр/правый/нижний край видимой области).
  */
+/** Подсказка-обучалка первого визита для этапа ухода (v1.27): одна короткая фраза о механике. */
+function tutTipFor(stage: string): string | null {
+  switch (stage) {
+    case 'ears':
+      return i18n('Зажми и веди ватным диском по мордочке — прогресс идёт, только пока двигаешь');
+    case 'nails':
+      return i18n('Нажимай на подушечки лапок по очереди');
+    case 'cut':
+      return i18n('Веди машинку по шёрстке. Если питомец волнуется — гладь сердечко справа');
+    case 'scissors':
+      return i18n('Води ножницами по шерсти — края подравниваются');
+    case 'comb':
+      return i18n('Води пуходёркой по колтунам, пока они не распутаются');
+    case 'wash':
+      return i18n('Намыль губкой, а потом смывай пену — загрязнения уходят');
+    case 'care':
+      return i18n('Веди флаконом по шёрстке — уход впитывается');
+    case 'towel':
+      return i18n('Промокай полотенцем — влажная шёрстка высыхает');
+    case 'dry':
+      return i18n('Выбери фен (быстро) или тихий шкаф (долго, но спокойно)');
+    case 'finish':
+      return i18n('Выбери украшение — и визит завершён!');
+    default:
+      return null;
+  }
+}
+
 export class SalonScene extends Phaser.Scene {
   private store!: GameStore;
   private hooks!: PlatformHooks;
@@ -378,6 +407,19 @@ export class SalonScene extends Phaser.Scene {
   private gamesBtn: Phaser.GameObjects.Container | null = null;
   private gamesCtl: Phaser.GameObjects.Container | null = null;
   private gamesUI: MinigamesUI | null = null;
+
+  /* --- постепенные разблокировки систем (v1.27) --- */
+  private topQuestsBtn: Phaser.GameObjects.Container | null = null;
+  private topShopBtn: Phaser.GameObjects.Container | null = null;
+  private topRenoBtn: Phaser.GameObjects.Container | null = null;
+  private idlePlayBtn: Phaser.GameObjects.Container | null = null;
+  private idleDecorBtn: Phaser.GameObjects.Container | null = null;
+  private idleCallBtn: Phaser.GameObjects.Container | null = null;
+  /* --- подсказки-обучалки первого визита (v1.27) --- */
+  private tutTipRoot: Phaser.GameObjects.Container | null = null;
+  private tutTipStage: string | null = null;
+  private tutTipTimer: Phaser.Time.TimerEvent | null = null;
+  private tutTipSeen = new Set<string>();
 
   /* --- HUD: карточка клиента --- */
   private clipAvatar!: Phaser.GameObjects.Image;
@@ -550,6 +592,16 @@ export class SalonScene extends Phaser.Scene {
     this.gamesBtn = null;
     this.gamesCtl = null;
     this.gamesUI = null;
+    this.topQuestsBtn = null;
+    this.topShopBtn = null;
+    this.topRenoBtn = null;
+    this.idlePlayBtn = null;
+    this.idleDecorBtn = null;
+    this.idleCallBtn = null;
+    this.tutTipRoot = null;
+    this.tutTipStage = null;
+    this.tutTipTimer = null;
+    this.tutTipSeen = new Set<string>();
     this.decorView = { zoom: 1, cx: 640, cy: 360 };
     this.decorPvRoot = null;
     this.decorPvMarkers = [];
@@ -602,6 +654,7 @@ export class SalonScene extends Phaser.Scene {
     this.buildHintHand();
     this.buildPromptBar();
     this.buildIdlePanel();
+    this.buildTutTip();
     this.buildTopBar();
     this.buildClipboard();
     this.buildCameraControls();
@@ -673,6 +726,7 @@ export class SalonScene extends Phaser.Scene {
     showToast(this, i18n('День {0} · {1} — салон открыт!', [d.day, formatDate(d.day)]), { icon: 'icon_calendar', y: 96 });
     this.flowToken += 1;
     this.pendingIdle = true;
+    this.announceUnlocks();
     void this.refreshBg(this.theme, true);
   }
 
@@ -1176,13 +1230,19 @@ export class SalonScene extends Phaser.Scene {
     this.refreshGamesButton();
   }
 
-  /** Кнопка «Игры» яркая, когда можно играть (свободная минутка), иначе приглушена. */
+  /** Кнопка «Игры» яркая, когда можно играть (свободная минутка), иначе приглушена; закрыта до разблокировки. */
   private refreshGamesButton(): void {
-    this.gamesBtn?.setAlpha(this.idleActive ? 1 : 0.5);
+    const locked = !this.store.isUnlocked('games');
+    this.gamesBtn?.setAlpha(locked ? 0.4 : this.idleActive ? 1 : 0.5);
   }
 
   private onGamesButton(): void {
     if (this.modal.isOpen) return;
+    if (!this.store.isUnlocked('games')) {
+      audio.play('error');
+      showToast(this, unlockRequirementText('games'), { icon: 'icon_lock', y: 144, duration: 2600 });
+      return;
+    }
     if (!this.idleActive) {
       audio.play('error');
       const msg = this.current
@@ -1717,9 +1777,12 @@ export class SalonScene extends Phaser.Scene {
     if (compact) {
       // компактный режим: три крупные иконочные кнопки, звук — в меню паузы
       const pauseB = iconButton(this, -44, 0, 'icon_pause', () => this.openPause(), { size: 54, silent: false });
-      const questsB = iconButton(this, -106, 0, 'icon_quest', () => this.openQuests(), { size: 54 });
-      const shopB = iconButton(this, -168, 0, 'icon_shop', () => this.openShop(), { size: 54 });
-      const renoB = iconButton(this, -230, 0, 'icon_roller', () => this.openRenovation(), { size: 54 });
+      const questsB = iconButton(this, -106, 0, 'icon_quest', () => this.tryOpen('quests', () => this.openQuests()), { size: 54 });
+      const shopB = iconButton(this, -168, 0, 'icon_shop', () => this.tryOpen('upgrades', () => this.openShop()), { size: 54 });
+      const renoB = iconButton(this, -230, 0, 'icon_roller', () => this.tryOpen('reno', () => this.openRenovation()), { size: 54 });
+      this.topQuestsBtn = questsB;
+      this.topShopBtn = shopB;
+      this.topRenoBtn = renoB;
       R.add([pauseB, questsB, shopB, renoB]);
       const qb = this.makeBadge(-106 + 19, -19, 0xe84f7a, '#FFFFFF');
       this.questBadge = qb.c;
@@ -1745,7 +1808,7 @@ export class SalonScene extends Phaser.Scene {
         color: 'cream',
         fontSize: 16,
         radius: 22,
-        onClick: () => this.openQuests(),
+        onClick: () => this.tryOpen('quests', () => this.openQuests()),
       });
       const shopBtn = new UIButton(this, {
         x: -337,
@@ -1757,7 +1820,7 @@ export class SalonScene extends Phaser.Scene {
         color: 'cream',
         fontSize: 16,
         radius: 22,
-        onClick: () => this.openShop(),
+        onClick: () => this.tryOpen('upgrades', () => this.openShop()),
       });
       const renoBtn = new UIButton(this, {
         x: -197,
@@ -1769,10 +1832,13 @@ export class SalonScene extends Phaser.Scene {
         color: 'cream',
         fontSize: 16,
         radius: 22,
-        onClick: () => this.openRenovation(),
+        onClick: () => this.tryOpen('reno', () => this.openRenovation()),
       });
       const sound = iconButton(this, -108, 0, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.toggleSound(), { size: 46 });
       const pause = iconButton(this, -54, 0, 'icon_pause', () => this.openPause(), { size: 46 });
+      this.topQuestsBtn = questsBtn;
+      this.topShopBtn = shopBtn;
+      this.topRenoBtn = renoBtn;
       R.add([questsBtn, shopBtn, renoBtn, sound, pause]);
       this.soundBtn = sound;
       const qb = this.makeBadge(-479 + 62, -18, 0xe84f7a, '#FFFFFF');
@@ -1835,6 +1901,8 @@ export class SalonScene extends Phaser.Scene {
     this.promptRoot.setPosition(hx(640), hy(l.bottom - 8)).setScale(s / z);
     // кнопки «свободной минутки» — над полосой подсказки
     this.idleRoot?.setPosition(hx(640), hy(l.bottom - 8 - 100 * s)).setScale(s / z);
+    // подсказка-обучалка первого визита — над полосой подсказки (вместо кнопок свободной минутки)
+    this.tutTipRoot?.setPosition(hx(640), hy(l.bottom - 8 - 108 * s)).setScale(s / z);
     // кнопки камеры и мини-игр: правая кромка экрана, чуть ниже верхней панели
     this.camCtl?.setPosition(hx(l.right - 28 * s), hy(l.top + 300)).setScale(s / z);
     this.gamesCtl?.setPosition(hx(l.right - 28 * s), hy(l.top + 246)).setScale(s / z);
@@ -1867,7 +1935,50 @@ export class SalonScene extends Phaser.Scene {
     return { ratio: levelProgress(this.store.data.xp).ratio };
   }
 
+  /* ------------------------- постепенные разблокировки (v1.27) ------------------------- */
+
+  /** Открыть раздел, если система уже доступна; иначе — подсказка, когда она откроется. */
+  private tryOpen(id: UnlockId, fn: () => void): void {
+    if (this.store.isUnlocked(id)) {
+      fn();
+      return;
+    }
+    audio.play('error');
+    showToast(this, unlockRequirementText(id), { icon: 'icon_lock', y: 96, duration: 2600 });
+  }
+
+  /**
+   * Приглушает кнопки ещё закрытых систем: они остаются на экране как видимый горизонт
+   * прогресса («вот что откроется дальше»), но не открывают раздел до условия.
+   */
+  private refreshUnlockVisuals(): void {
+    const dim = (c: Phaser.GameObjects.Container | null, id: UnlockId): void => {
+      if (c) c.setAlpha(this.store.isUnlocked(id) ? 1 : 0.45);
+    };
+    dim(this.topQuestsBtn, 'quests');
+    dim(this.topShopBtn, 'upgrades');
+    dim(this.topRenoBtn, 'reno');
+    dim(this.idlePlayBtn, 'games');
+    dim(this.idleDecorBtn, 'decor');
+    this.refreshGamesButton();
+  }
+
+  /** Фиксирует выполненные условия открытия и показывает тост «Открылось: …» за каждую новую систему. */
+  private announceUnlocks(): void {
+    const fresh = this.store.syncUnlocks();
+    this.refreshUnlockVisuals();
+    if (!fresh.length || !this.scene.isActive()) return;
+    fresh.forEach((id, i) => {
+      this.time.delayedCall(1300 + i * 2700, () => {
+        if (!this.scene.isActive()) return;
+        showToast(this, i18n('Открылось: {0}', [unlockTitle(id)]), { icon: UNLOCK_DEFS[id].icon, color: 'gold', y: 96, duration: 2700 });
+        audio.play('stage');
+      });
+    });
+  }
+
   private refreshHudBadges(): void {
+    this.refreshUnlockVisuals();
     const q = this.store.questsClaimable() + this.store.weeklyClaimable() + this.store.goalsClaimable();
     this.questBadge?.setVisible(q > 0);
     this.questBadgeText?.setText(String(q));
@@ -2543,6 +2654,12 @@ export class SalonScene extends Phaser.Scene {
     g.strokeRoundedRect(-w / 2 + 10, -h / 2 + 10, w - 20, h - 20, 24);
     card.add(g);
 
+    // v1.27: первый визит — компактная обучающая карточка без «стены текста»
+    if (!this.store.data.tutorialSeen) {
+      this.renderTutorialCard(card, def, route, w, h, top);
+      return;
+    }
+
     card.add(addText(this, 0, top + 42, i18n('Заказ клиента'), 31, COLORS.pinkDeep).setOrigin(0.5));
     const isNewClient = !this.store.hasMetClient(def.id);
     if (def.exotic) {
@@ -2693,6 +2810,89 @@ export class SalonScene extends Phaser.Scene {
         onClick: () => this.onIntroStart(),
       }),
     );
+  }
+
+  /**
+   * Компактная карточка первого визита (v1.27): только имя, суть и порядок этапов —
+   * без особенностей, пожеланий и советов, чтобы новичок не читал «стену текста» до
+   * первого действия. Подсказки по ходу визита показывает updateTutorialTip().
+   */
+  private renderTutorialCard(card: Phaser.GameObjects.Container, def: PetDef, route: StageId[], w: number, h: number, top: number): void {
+    card.add(addText(this, 0, top + 42, i18n('Первый гость'), 31, COLORS.pinkDeep).setOrigin(0.5));
+    card.add(
+      addText(this, 0, top + 76, i18n('Новый знакомый · +{0} монет за первый визит', [NEW_CLIENT_BONUS]), 15, '#3E9F7C', { fontStyle: 'bold' }).setOrigin(0.5),
+    );
+    card.add(
+      new UIButton(this, {
+        x: w / 2 - 42,
+        y: top + 42,
+        w: 46,
+        h: 46,
+        icon: 'icon_close',
+        color: 'cream',
+        radius: 23,
+        onClick: () => this.closeClientCard(),
+      }),
+    );
+    card.add(this.add.image(-w / 2 + 106, top + 152, avatarKey(def.id)).setDisplaySize(116, 116));
+    card.add(addText(this, -w / 2 + 186, top + 126, def.name, 34, COLORS.brown).setOrigin(0, 0.5));
+    card.add(addText(this, -w / 2 + 186, top + 162, def.breed, 18, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
+    card.add(addText(this, -w / 2 + 186, top + 190, i18n('Сейчас ты — мастер груминга'), 15, '#9C8AE0', { fontStyle: 'normal' }).setOrigin(0, 0.5));
+
+    // короткое пояснение, что будет происходить
+    const g = this.add.graphics();
+    drawPanel(g, -w / 2 + 40, top + 222, w - 80, 94, {
+      radius: 18,
+      fill: 0xfff8e6,
+      border: 0xf0c060,
+      shadow: false,
+      highlight: false,
+      strokeWidth: 2.5,
+    });
+    card.add(g);
+    card.add(
+      addText(this, 0, top + 269, i18n('Проведи {0} через все этапы ухода — я буду подсказывать, что делать. Нажми «Начать уход».', [def.name]), 16, '#8A5E2E', {
+        align: 'center',
+        wordWrap: { width: w - 140 },
+        lineSpacing: 2,
+      }).setOrigin(0.5),
+    );
+
+    card.add(
+      addText(this, 0, top + 338, i18n('Порядок ухода: {0}', [routineText(route)]), 13.5, '#7E68C8', {
+        fontStyle: 'normal',
+        align: 'center',
+        wordWrap: { width: w - 80 },
+        lineSpacing: 0,
+      }).setOrigin(0.5),
+    );
+
+    card.add(
+      new UIButton(this, {
+        x: 0,
+        y: h / 2 - 74,
+        w: 340,
+        h: 62,
+        icon: 'icon_paw',
+        label: i18n('Начать уход'),
+        color: 'pink',
+        fontSize: 24,
+        onClick: () => this.onIntroStart(),
+      }),
+    );
+
+    // «Пропустить обучение» — для тех, кто уже знает игру: после клика показывается полная карточка
+    const skip = addText(this, 0, h / 2 - 22, i18n('Пропустить обучение'), 14.5, '#9C8AE0', { fontStyle: 'bold' }).setOrigin(0.5);
+    skip.setInteractive({ useHandCursor: true });
+    skip.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+      audio.play('click');
+      this.store.data.tutorialSeen = true;
+      this.store.requestSave();
+      this.hideTutTip();
+      this.renderClientCard(def, route);
+    });
+    card.add(skip);
   }
 
   /** Открыть окно заказа (повторно) — доступно на этапе intro. */
@@ -3582,6 +3782,7 @@ export class SalonScene extends Phaser.Scene {
   }
 
   private updateHints(c: ClientRuntime, time: number): void {
+    this.updateTutorialTip(c);
     const z = this.camZ;
     if (c.stage === 'intro') {
       // окно заказа закрыто — подсказываем нажать на карточку клиента слева (или на язычок, если она свёрнута)
@@ -3760,6 +3961,7 @@ export class SalonScene extends Phaser.Scene {
     this.pet.setOverlays({ dirt: 0, wet: 0, foam: 0 }, false);
     this.pet.setAccessory(null);
     this.updateTray(null);
+    this.hideTutTip();
     this.refreshClipboardEmpty();
     this.setPrompt(i18n('Салон открыт — ждём следующего гостя…'), 0, 'icon_paw', 0x7fd3a8);
   }
@@ -3768,44 +3970,46 @@ export class SalonScene extends Phaser.Scene {
 
   private buildIdlePanel(): void {
     this.idleRoot = this.add.container(640, 600).setDepth(1005).setVisible(false);
+    // v1.27: главный призыв «свободной минутки» — крупная кнопка «Позвать гостя»;
+    // «Поиграть» и «Обустроить салон» — вторичные, меньше, и приглушены, пока не открыты
     const btnPlay = new UIButton(this, {
-      x: -266,
+      x: -300,
       y: 0,
-      w: 196,
-      h: 52,
+      w: 190,
+      h: 46,
       icon: 'icon_games',
       label: i18n('Поиграть'),
       color: 'lavender',
-      fontSize: 19,
-      radius: 26,
+      fontSize: 17,
+      radius: 23,
       onClick: () => {
-        if (this.idleActive && !this.modal.isOpen) this.openMinigames();
+        if (this.idleActive && !this.modal.isOpen) this.tryOpen('games', () => this.openMinigames());
       },
     });
     const btnReno = new UIButton(this, {
-      x: -28,
+      x: -80,
       y: 0,
-      w: 252,
-      h: 52,
+      w: 230,
+      h: 46,
       icon: 'icon_roller',
       label: i18n('Обустроить салон'),
       color: 'cream',
-      fontSize: 19,
-      radius: 26,
+      fontSize: 17,
+      radius: 23,
       onClick: () => {
-        if (this.idleActive && !this.modal.isOpen) this.openDecorModal();
+        if (this.idleActive && !this.modal.isOpen) this.tryOpen('decor', () => this.openDecorModal());
       },
     });
     const btnCall = new UIButton(this, {
-      x: 240,
+      x: 210,
       y: 0,
-      w: 252,
-      h: 52,
+      w: 300,
+      h: 62,
       icon: 'icon_arrow',
       label: i18n('Позвать гостя'),
       color: 'pink',
-      fontSize: 19,
-      radius: 26,
+      fontSize: 22,
+      radius: 31,
       onClick: () => {
         if (this.idleActive) {
           audio.play('open');
@@ -3813,7 +4017,82 @@ export class SalonScene extends Phaser.Scene {
         }
       },
     });
+    this.idlePlayBtn = btnPlay;
+    this.idleDecorBtn = btnReno;
+    this.idleCallBtn = btnCall;
     this.idleRoot.add([btnPlay, btnReno, btnCall]);
+  }
+
+  /* ------------------------- подсказки первого визита (v1.27) ------------------------- */
+
+  /** Слой подсказки-обучалки: короткий текст о механике этапа над полосой подсказки. */
+  private buildTutTip(): void {
+    this.tutTipRoot = this.add.container(0, 0).setDepth(1005).setVisible(false);
+  }
+
+  /**
+   * Показывает подсказку о механике этапа в первом визите (один раз на этап, пока игрок
+   * не завершил обучение). Подсказка тает сама или при смене этапа; пока открыто модальное
+   * окно (выбор средства/сушки) — ждёт, чтобы её не закрыло затемнение.
+   */
+  private updateTutorialTip(c: ClientRuntime): void {
+    const root = this.tutTipRoot;
+    if (!root) return;
+    const stage = c.stage;
+    if (this.tutTipStage && this.tutTipStage !== stage && root.visible) this.hideTutTip();
+    const text = !this.store.data.tutorialSeen ? tutTipFor(stage) : null;
+    if (!text || this.tutTipSeen.has(stage)) return;
+    if (this.modal.isOpen) return;
+    this.tutTipSeen.add(stage);
+    this.showTutTip(text, stage);
+  }
+
+  private showTutTip(text: string, stage: string): void {
+    const root = this.tutTipRoot;
+    if (!root) return;
+    this.hideTutTip(true);
+    this.tutTipStage = stage;
+    const t = addText(this, 0, 0, text, 15.5, COLORS.brown, {
+      fontStyle: 'bold',
+      align: 'center',
+      wordWrap: { width: 540 },
+      lineSpacing: 2,
+    }).setOrigin(0.5);
+    const iconSize = 24;
+    const padX = 18;
+    const w = Math.max(240, Math.min(660, t.width + iconSize + padX * 2 + 12));
+    const h = Math.max(48, t.height + 20);
+    const g = this.add.graphics();
+    drawPanel(g, -w / 2, -h / 2, w, h, {
+      radius: 18,
+      fill: 0xfffdf8,
+      fillAlpha: 0.97,
+      border: 0xf2b8cc,
+      strokeWidth: 2.5,
+      shadow: true,
+      shadowAlpha: 0.18,
+      highlight: false,
+    });
+    const ic = this.add.image(-w / 2 + padX + iconSize / 2, 0, 'icon_sparkle').setDisplaySize(iconSize, iconSize);
+    t.setPosition(iconSize / 2 + 4, 0);
+    root.add([g, ic, t]);
+    root.setVisible(true).setAlpha(0);
+    this.tweens.killTweensOf(root);
+    this.tweens.add({ targets: root, alpha: 1, duration: 180 });
+    this.tutTipTimer?.remove();
+    this.tutTipTimer = this.time.delayedCall(5400, () => this.hideTutTip());
+  }
+
+  private hideTutTip(keepStage = false): void {
+    this.tutTipTimer?.remove();
+    this.tutTipTimer = null;
+    const root = this.tutTipRoot;
+    if (root) {
+      this.tweens.killTweensOf(root);
+      root.setVisible(false);
+      root.removeAll(true);
+    }
+    if (!keepStage) this.tutTipStage = null;
   }
 
   /** Игрок нажал «Следующий клиент»: начинается свободная минутка перед приходом гостя. */
@@ -4580,6 +4859,8 @@ export class SalonScene extends Phaser.Scene {
     r.interest = s.addInterest(r.interestGain);
     const xpInfo = s.addXp(r.xp);
     if (!d.tutorialSeen && d.servedToday >= 1) d.tutorialSeen = true;
+    // v1.27: визит мог поднять уровень/начать новый день — фиксируем и анонсируем новые разделы
+    this.time.delayedCall(60, () => this.announceUnlocks());
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
     const freshTrophies = s.ensureCollection();
     if (freshTrophies.length) this.pendingTrophyToasts.push(...freshTrophies);
@@ -5095,6 +5376,7 @@ export class SalonScene extends Phaser.Scene {
     this.setStageStates(-1);
     const d = this.store.data;
     showToast(this, i18n('День {0} · {1} — салон открыт!', [d.day, formatDate(d.day)]), { icon: 'icon_calendar', y: 96 });
+    this.announceUnlocks();
     const evDay = this.dayEvent();
     if (evDay.id !== 'none') {
       this.time.delayedCall(950, () => {
