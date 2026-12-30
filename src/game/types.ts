@@ -149,6 +149,8 @@ export interface RewardResult {
   /** Интерес клиентов: сколько прибавилось за визит и итоговое значение. */
   interestGain?: number;
   interest?: number;
+  /** Первый визит дня (v1.29): доплата ×2 к оплате за визит (сколько монет добавлено сверху). */
+  firstVisitBonus?: number;
 }
 
 export interface QuestState {

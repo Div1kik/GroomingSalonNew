@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.28.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.28.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.29.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.29.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -1055,6 +1055,29 @@ async function main() {
     'Свобода выбора учтена в награде: в отчёте бальзам и бантик, бантик даёт +20% опыта',
     reward?.careId === 'care_balm' && reward?.styleId === 'bow_pink' && Math.abs((reward?.bonusXpPct ?? 0) - 0.2) < 1e-6 && (reward?.repExtra ?? 0) === 0,
     JSON.stringify({ care: reward?.careId, style: reward?.styleId, xpPct: reward?.bonusXpPct, rep: reward?.repExtra }),
+  );
+  // v1.29: первый визит дня ×2 и «следующая цель» на экране награды
+  const resText = await page.evaluate(() => {
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    const m = window.__GS_DEBUG__.salon.modal;
+    walk(m.root);
+    walk(m.panel);
+    return out.join(' | ');
+  });
+  check(
+    'Цикл (v1.29): первый визит дня оплачен ×2 — на экране награды есть «первый визит дня ×2»',
+    (reward?.firstVisitBonus ?? 0) > 0 && reward?.coins === 2 * (reward?.firstVisitBonus ?? 0) && resText.includes('первый визит дня ×2'),
+    JSON.stringify({ bonus: reward?.firstVisitBonus, coins: reward?.coins, tail: resText.slice(-170) }),
+  );
+  check(
+    'Цикл (v1.29): «следующая цель» на экране награды — «До 2 уровня: … опыта» и «Следующий гость: Барсик»',
+    /До 2 уровня: \d+ опыта/.test(resText) && resText.includes('Следующий гость: Барсик'),
+    resText.slice(-220),
   );
   const careStats = await page.evaluate(() => ({ ...window.__GS_DEBUG__.store.data.stats }));
   check('Статистика ухода учтена (глазки, коготки, ножницы, средство)', careStats.earsCleaned === 1 && careStats.nailsClipped === 1 && careStats.scissorsUsed === 1 && careStats.careApplied === 1 && careStats.careSteps === 4, JSON.stringify({ ears: careStats.earsCleaned, nails: careStats.nailsClipped, sc: careStats.scissorsUsed, care: careStats.careApplied, steps: careStats.careSteps }));
@@ -2132,6 +2155,7 @@ async function main() {
     s = await waitFor((x) => x.modal === 'result', 8000);
   }
   check('Барсик обслужен феном, показана награда', s?.modal === 'result' && s?.lastReward?.dryMethod === 'dryer', `stars=${s?.lastReward?.stars}, panics=${s?.lastReward?.panics}`);
+  check('Цикл (v1.29): повторный визит дня без множителя ×2 (бонус первого визита — 0)', s?.lastReward?.firstVisitBonus === 0, `firstVisitBonus=${s?.lastReward?.firstVisitBonus}`);
   check('Визит без украшения: средство — стандартный уход, бонусов от выбора нет', s?.lastReward?.careId === 'care_base' && s?.lastReward?.styleId === undefined && (s?.lastReward?.bonusXpPct ?? 0) === 0, JSON.stringify({ care: s?.lastReward?.careId, style: s?.lastReward?.styleId, xp: s?.lastReward?.bonusXpPct }));
   const meet2 = await page.evaluate(() => ({ met: [...window.__GS_DEBUG__.store.data.metClients], first: window.__GS_DEBUG__.salon.getSnapshot().lastReward?.firstMeet }));
   check('Новый знакомый Барсик добавлен в книгу знакомств', meet2.met.includes('barsik') && meet2.met.length === 2 && meet2.first === true, JSON.stringify(meet2));
@@ -3711,8 +3735,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.28.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.28.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.29.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.29.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

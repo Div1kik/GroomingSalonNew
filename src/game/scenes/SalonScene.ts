@@ -4781,10 +4781,15 @@ export class SalonScene extends Phaser.Scene {
     const vipCoinMult = vipBonus ? 1.3 : 1;
     const wishCoins = (event.wishCoins ?? 0) * wishesDone;
     const gross = Math.round((coins + coins * tipRate) * nightMult * exoticCoinMult * vipCoinMult);
-    const total = Math.max(1, gross + wishCoins);
-    const tip = Math.round(total - Math.round(coins * nightMult));
-    // опыт намеренно неспешный: уровни приходят медленнее, чтобы было время обустраивать салон
-    const xpBase = total * 0.45 + stars * 7 + c.def.triggers.length * 2;
+    const baseTotal = Math.max(1, gross + wishCoins);
+    // v1.29: первый визит каждого дня оплачивается вдвое — ежедневный повод заходить и лёгкий старт дня
+    const firstVisitToday = this.store.data.servedToday === 0;
+    const firstVisitBonus = firstVisitToday ? baseTotal : 0;
+    const total = baseTotal + firstVisitBonus;
+    const tip = Math.round(baseTotal - Math.round(coins * nightMult));
+    // опыт намеренно неспешный: уровни приходят медленнее, чтобы было время обустраивать салон;
+    // бонус первого визита дня (×2 монеты) на опыт не влияет — иначе первый же гость давал бы 2-й уровень
+    const xpBase = baseTotal * 0.45 + stars * 7 + c.def.triggers.length * 2;
     const xp = Math.round(
       xpBase * (exoticBonus ? (c.def.xpMult ?? 1.8) : 1) * (vipBonus ? 1.2 : 1) * (1 + bonusXpPct + wishXpPct),
     );
@@ -4821,6 +4826,7 @@ export class SalonScene extends Phaser.Scene {
       wishCoins,
       interestGain: 0,
       interest: this.store.data.interest,
+      firstVisitBonus,
     };
   }
 
@@ -4913,7 +4919,8 @@ export class SalonScene extends Phaser.Scene {
 
   private openResult(c: ClientRuntime, r: RewardResult): void {
     const w = 760;
-    const h = 680;
+    // v1.29: +24 px под строку «следующая цель» (опыт до уровня и следующий гость)
+    const h = 704;
     const b = this.store.bonuses;
     void b;
     this.modal.open({
@@ -4976,8 +4983,8 @@ export class SalonScene extends Phaser.Scene {
         const statsLine = i18n('Спокойствие: {0}% · Время: {1} с · Паник: {2}', [r.avgCalm, r.elapsed, r.panics]);
         content.add(addText(this, -w / 2 + 204, -h / 2 + 314, statsLine, 15, '#8A6A58', { fontStyle: 'normal' }).setOrigin(0, 0.5));
 
-        // отзыв
-        const reviewY = -h / 2 + 344;
+        // отзыв (v1.29: блок на 8 px выше, чтобы под строками «цели» и кнопкой рекламы был воздух)
+        const reviewY = -h / 2 + 336;
         const box = this.add.graphics();
         drawPanel(box, -w / 2 + 46, reviewY, w - 92, 80, {
           radius: 22,
@@ -4997,7 +5004,7 @@ export class SalonScene extends Phaser.Scene {
         content.add(rev);
 
         // награды
-        const rewY = reviewY + 120;
+        const rewY = reviewY + 112;
         const coinIcon = this.add.image(-176, rewY, 'icon_coin').setDisplaySize(44, 44);
         content.add(coinIcon);
         const coinTxt = addText(this, -144, rewY, '+0', 38, '#B0791E').setOrigin(0, 0.5);
@@ -5038,6 +5045,7 @@ export class SalonScene extends Phaser.Scene {
           );
         }
         if (r.vipBonus) bonusBits.push(i18n('VIP: +30% монет, +20% опыта'));
+        if ((r.firstVisitBonus ?? 0) > 0) bonusBits.push(i18n('первый визит дня ×2 (+{0})', [r.firstVisitBonus]));
         const evR = DAY_EVENTS[(r.eventId as DayEventId | undefined) ?? 'none'];
         if (evR && evR.id !== 'none') bonusBits.push(i18n('событие «{0}»', [evR.name]));
         if (r.wishCoins && r.wishCoins > 0) bonusBits.push(i18n('+{0} монет за пожелания', [r.wishCoins]));
@@ -5054,12 +5062,33 @@ export class SalonScene extends Phaser.Scene {
           bonusBottom = rewY + 30 + bitsT.height;
         }
 
-        // кнопка «Далее» и кнопка рекламы: реклама ставится сразу ПОД подписями о бонусах
+        // v1.29: «следующая цель» — сколько опыта до уровня и кто следующий гость дня
+        let goalBottom = bonusBottom;
+        const sd = this.store.data;
+        if (sd.level < MAX_LEVEL) {
+          const p = levelProgress(sd.xp);
+          const gt = addText(this, 0, goalBottom + 10, i18n('До {0} уровня: {1} опыта', [sd.level + 1, Math.max(0, p.need - p.current)]), 15.5, '#7E68C8', {
+            fontStyle: 'normal',
+          }).setOrigin(0.5, 0);
+          content.add(gt);
+          goalBottom += 10 + gt.height;
+        }
+        const nextSlot = this.slotIndex < this.schedule.length ? this.schedule[this.slotIndex] : null;
+        const nd = nextSlot ? getPetDef(nextSlot.petId) : undefined;
+        if (nd) {
+          const nt = addText(this, 0, goalBottom + 5, i18n('Следующий гость: {0} · {1}', [nd.name, nd.breed]), 15.5, '#8A6A58', {
+            fontStyle: 'normal',
+          }).setOrigin(0.5, 0);
+          content.add(nt);
+          goalBottom += 5 + nt.height;
+        }
+
+        // кнопка «Далее» и кнопка рекламы: реклама ставится сразу ПОД подписями о бонусах/цели
         // (по их фактической высоте) и никогда не перекрывает текст и кнопку «Далее»
         const nextY = h / 2 - 42;
         const nextTop = nextY - 31 - 6;
         const adH = 42;
-        const adY = Math.min(nextTop - 8 - adH / 2, bonusBottom + 12 + adH / 2);
+        const adY = Math.min(nextTop - 8 - adH / 2, goalBottom + 16 + adH / 2);
 
         // Rewarded-реклама: ×2 монеты за визит (один раз на клиента)
         if (!c.adDoubled) {
