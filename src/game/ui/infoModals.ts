@@ -124,13 +124,18 @@ export function addModalHeader(
   const t = addText(scene, 0, -h / 2 + 42, title, 34, COLORS.pinkDeep);
   t.setOrigin(0.5);
   content.add(t);
+  let lineY = -h / 2 + 70;
   if (subtitle) {
-    const s = addText(scene, 0, -h / 2 + 74, subtitle, 16, COLORS.brownSoft, { fontStyle: 'normal' });
+    // v1.26: подпись позиционируется от фактической высоты заголовка, а не фиксированным шагом:
+    // при шрифте 34 px шаг 32 px ставил подпись вплотную к нижней части букв (дескрипторы «р/у/д»
+    // визуально наезжали на строку под заголовком)
+    const s = addText(scene, 0, 0, subtitle, 16, COLORS.brownSoft, { fontStyle: 'normal' });
     s.setOrigin(0.5);
+    s.setPosition(0, t.y + t.height / 2 + 6 + s.height / 2);
     content.add(s);
+    lineY = s.y + s.height / 2 + 8;
   }
   const line = scene.add.graphics();
-  const lineY = -h / 2 + (subtitle ? 94 : 70);
   line.lineStyle(2.5, 0xf3d8c9, 1);
   line.lineBetween(-w / 2 + 44, lineY, w / 2 - 44, lineY);
   content.add(line);

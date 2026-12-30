@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { analytics } from '../systems/Analytics';
-import { addSvgTexture, avatarKey, decorTexturesReady, ensureDecorTextures, ensurePetTextures, ensureWearTextures, EQ_SIZE, evictPetTextures, salonBackgroundView } from '../art';
+import { addSvgTexture, avatarKey, decorTexturesReady, ensureDecorTextures, ensurePetTextures, ensureWearTextures, EQ_SIZE, evictPetTextures, salonBackgroundView, shelfItemDefs, shelfItemSpots, shelfLayout, SHELF_ITEM_ART, SHELF_ITEM_KEYS, type BgView, type ShelfItemId, type ShelfItemSpot } from '../art';
 import { ALL_PET_ORDER, getPetDef, TRIGGERS } from '../data/pets';
 import {
   STAGE_INFO,
@@ -271,6 +271,11 @@ export class SalonScene extends Phaser.Scene {
   private bgKey = '';
   private bgToken = 0;
   private loadedPetId: PetId | null = null;
+  /* --- «живой» декор полок (v1.26): флакон-гель, пудра, свеча --- */
+  private shelfDecorRoot: Phaser.GameObjects.Container | null = null;
+  private shelfDecorSig = '';
+  /** Горит ли свеча на полках (состояние сцены; переключается кликом). */
+  private shelfCandleLit = true;
 
   /* --- камера салона: панорама, масштаб, обзор за расширением --- */
   /** Центр обзора камеры в мировых единицах (базовый зал — 640, 360). */
@@ -656,6 +661,7 @@ export class SalonScene extends Phaser.Scene {
       }
       this.gamesUI?.dispose();
       this.gamesUI = null;
+      this.destroyShelfDecor();
       if (window.__GS_DEBUG__?.salon === this) window.__GS_DEBUG__.salon = null;
     });
 
@@ -701,6 +707,8 @@ export class SalonScene extends Phaser.Scene {
       style: this.store.data.style,
       view: w,
       px,
+      // интерактивные предметы полок (гель-флакон, пудра, свеча) рисует сцена поверх фона
+      bakeShelfItems: false,
     });
     const key = def.key;
     const finishLook = (): void => {
@@ -722,6 +730,8 @@ export class SalonScene extends Phaser.Scene {
       const oldImg = this.bgImg;
       this.bgKey = key;
       finishLook();
+      // декор полок привязан к той же раскладке shelfLayout(view), что и фон
+      this.syncShelfDecor(w);
 
       // отменяем незавершённый кроссфейд (если он был)
       const cancelFade = (): void => {
@@ -780,6 +790,157 @@ export class SalonScene extends Phaser.Scene {
   private refreshDecor(): void {
     // «Уютный интерьер» встроен в фон — просто перерисовываем его
     void this.refreshBg(this.theme, false);
+  }
+
+  /* ======================================================================
+   *  «ЖИВОЙ» ДЕКОР ПОЛОК (v1.26): гель-флакон, пудра, свеча
+   * ==================================================================== */
+
+  /** Уничтожает слой интерактивного декора полок (при смене раскладки/закрытии сцены). */
+  private destroyShelfDecor(): void {
+    const root = this.shelfDecorRoot;
+    this.shelfDecorRoot = null;
+    this.shelfDecorSig = '';
+    if (!root) return;
+    root.list.forEach((o) => this.tweens.killTweensOf(o));
+    root.destroy(true);
+  }
+
+  /**
+   * Синхронизирует предметы на полках с текущей раскладкой (та же shelfLayout, что рисует фон).
+   * При расширении зала / смене экрана набор полок меняется — слой пересобирается; если раскладка
+   * прежняя (смена темы, дня, декора) — ничего не трогаем. Предметы живут в мировых координатах
+   * полки, поэтому при расширении территории не «уплывают» и не зависят от перерисовки фона.
+   */
+  private syncShelfDecor(view: BgView): void {
+    const shelves = shelfLayout(view);
+    const sig = shelves.map((s) => `${s.zone}:${Math.round(s.x)}:${s.kind}`).join('|');
+    if (sig === this.shelfDecorSig && this.shelfDecorRoot) return;
+    this.destroyShelfDecor();
+    this.shelfDecorSig = sig;
+    const root = this.add.container(0, 0).setDepth(5);
+    this.shelfDecorRoot = root;
+    const missing = shelfItemDefs().filter((d) => !this.textures.exists(d.key));
+    const populate = (): void => {
+      if (!this.scene.isActive() || this.shelfDecorRoot !== root) return;
+      for (const sh of shelves) {
+        for (const spot of shelfItemSpots(sh)) this.addShelfItem(root, spot);
+      }
+    };
+    if (missing.length === 0) populate();
+    else void Promise.all(missing.map((d) => addSvgTexture(this, d.key, d.svg))).then(populate);
+  }
+
+  private addShelfItem(root: Phaser.GameObjects.Container, spot: ShelfItemSpot): void {
+    const key =
+      spot.id === 'pump'
+        ? SHELF_ITEM_KEYS.pump
+        : spot.id === 'powder'
+          ? SHELF_ITEM_KEYS.powder
+          : this.shelfCandleLit
+            ? SHELF_ITEM_KEYS.candleLit
+            : SHELF_ITEM_KEYS.candleOut;
+    if (!this.textures.exists(key)) return;
+    const art = SHELF_ITEM_ART[spot.id];
+    const img = this.add.image(spot.x, spot.y, key).setOrigin(art.ax / art.w, art.ay / art.h);
+    img.setInteractive({ useHandCursor: true });
+    img.setData('shelfItem', spot.id);
+    img.setData('baseY', spot.y);
+    img.on('pointerdown', (_p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+      this.onShelfItemTap(spot.id, img, spot);
+    });
+    root.add(img);
+    if (spot.id === 'candle' && this.shelfCandleLit) this.startCandleFlicker(img);
+  }
+
+  /** Клик по предмету полки: свеча горит/потухла, флакон подпрыгивает, пудра осыпается. */
+  private onShelfItemTap(id: ShelfItemId, img: Phaser.GameObjects.Image, spot: ShelfItemSpot): void {
+    if (this.modal.isOpen) return;
+    audio.play('click');
+    if (id === 'candle') {
+      this.shelfCandleLit = !this.shelfCandleLit;
+      this.tweens.killTweensOf(img);
+      img.setTexture(this.shelfCandleLit ? SHELF_ITEM_KEYS.candleLit : SHELF_ITEM_KEYS.candleOut);
+      img.setOrigin(SHELF_ITEM_ART.candle.ax / SHELF_ITEM_ART.candle.w, SHELF_ITEM_ART.candle.ay / SHELF_ITEM_ART.candle.h);
+      img.setAlpha(1).setScale(1.12);
+      this.tweens.add({ targets: img, scale: 1, duration: 200, ease: 'Back.easeOut' });
+      if (this.shelfCandleLit) this.startCandleFlicker(img);
+      return;
+    }
+    if (id === 'pump') {
+      // лёгкий прыжок-отскок флакона с гелем
+      this.tweens.killTweensOf(img);
+      img.setY(spot.y).setScale(1);
+      this.tweens.add({ targets: img, y: spot.y - 9, scale: 1.05, duration: 120, yoyo: true, ease: 'Quad.easeOut' });
+      return;
+    }
+    // пудра: баночка «приседает», из неё осыпаются лёгкие частицы
+    this.tweens.killTweensOf(img);
+    img.setScale(1);
+    this.tweens.add({ targets: img, scaleX: 1.06, scaleY: 0.92, duration: 90, yoyo: true, ease: 'Sine.easeInOut' });
+    this.spawnPowderDust(spot);
+  }
+
+  /** Дрожание пламени свечи (лёгкая пульсация прозрачности). */
+  private startCandleFlicker(img: Phaser.GameObjects.Image): void {
+    this.tweens.add({
+      targets: img,
+      alpha: { from: 1, to: 0.86 },
+      duration: 420 + Math.random() * 320,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+      delay: Math.random() * 200,
+    });
+  }
+
+  /** Осыпание пудры: несколько частиц падают от баночки и тают (удаляются сами). */
+  private spawnPowderDust(spot: ShelfItemSpot): void {
+    const root = this.shelfDecorRoot;
+    if (!root || !this.textures.exists(SHELF_ITEM_KEYS.puff)) return;
+    for (let i = 0; i < 9; i++) {
+      const p = this.add
+        .image(spot.x + Phaser.Math.Between(-14, 14), spot.y - 50 + Phaser.Math.Between(-4, 6), SHELF_ITEM_KEYS.puff)
+        .setDisplaySize(Phaser.Math.Between(6, 11), Phaser.Math.Between(6, 11))
+        .setAlpha(0);
+      root.add(p);
+      this.tweens.add({
+        targets: p,
+        x: p.x + Phaser.Math.Between(-16, 22),
+        y: p.y + Phaser.Math.Between(20, 44),
+        alpha: { from: 0.95, to: 0 },
+        scale: p.scale * 0.5,
+        delay: i * 28 + Phaser.Math.Between(0, 60),
+        duration: 420 + Phaser.Math.Between(0, 260),
+        ease: 'Cubic.easeIn',
+        onComplete: () => {
+          if (p.active) p.destroy();
+        },
+      });
+    }
+  }
+
+  /** Отладочная сводка «живого» декора полок (smoke-тест). */
+  debugShelf(): {
+    items: Array<{ id: string; x: number; y: number; dy: number; tex: string }>;
+    particles: number;
+    candleLit: boolean;
+    sig: string;
+  } {
+    const items: Array<{ id: string; x: number; y: number; dy: number; tex: string }> = [];
+    let particles = 0;
+    this.shelfDecorRoot?.list.forEach((o) => {
+      const img = o as Phaser.GameObjects.Image;
+      const id = img.getData?.('shelfItem');
+      if (id) {
+        const baseY = (img.getData('baseY') as number | undefined) ?? img.y;
+        items.push({ id, x: Math.round(img.x), y: Math.round(img.y), dy: Math.round((img.y - baseY) * 10) / 10, tex: img.texture.key });
+      } else {
+        particles += 1;
+      }
+    });
+    return { items, particles, candleLit: this.shelfCandleLit, sig: this.shelfDecorSig };
   }
 
   private onLayoutChanged(): void {
@@ -3107,8 +3268,10 @@ export class SalonScene extends Phaser.Scene {
       case 'wash':
         c.dirt = 0;
         c.wet = 1;
-        // питомец помыт — маску загрязнения снимаем сразу, без плавного затухания (v1.15)
+        // питомец помыт — маску загрязнения снимаем сразу, без плавного затухания (v1.15);
+        // v1.26: clearDirt() обнуляет и целевое состояние, и возможные твины маски
         this.pet.setOverlays({ dirt: 0, foam: 0 }, false);
+        this.pet.clearDirt();
         break;
       case 'care':
         c.care = 0;

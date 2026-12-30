@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { petKey, petBlinkKey, PET_DESIGN_SIZE } from '../art';
+import { petKey, petBlinkKey, petDirtKey, PET_DESIGN_SIZE } from '../art';
 import type { PetId, Expression, FurState } from '../types';
 
 export const PET_SCALE = 0.62;
@@ -62,6 +62,7 @@ export class PetActor {
     this.accImg = scene.add.image(0, 0, '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS).setVisible(false);
     this.inner.add([this.sprite, this.wetImg, this.dirtImg, this.foamImg, this.accImg]);
     this.root.setScale(PET_SCALE);
+    this.refreshDirtTexture();
 
     // лёгкое «дыхание» питомца
     this.idleTween = scene.tweens.add({
@@ -110,6 +111,7 @@ export class PetActor {
     this.blinkTimer = 1.6 + Math.random() * 2.4;
     this.stopShiver();
     this.setSpriteTexture(petKey(petId, this.fur, this.expr));
+    this.refreshDirtTexture();
     this.overlayTarget = { dirt: 1, wet: 0, foam: 0 };
     this.dirtImg.setAlpha(1);
     this.wetImg.setAlpha(0);
@@ -136,6 +138,8 @@ export class PetActor {
     if (this.fur === fur) return;
     this.fur = fur;
     this.refreshTexture();
+    // маска пыли обрезана по силуэту конкретной шерсти (v1.26) — меняем вместе с шерстью
+    this.refreshDirtTexture();
     if (pop) this.squash();
   }
 
@@ -213,6 +217,29 @@ export class PetActor {
     if (o.foam !== undefined) apply(this.foamImg, 'foam', o.foam);
   }
 
+  /**
+   * Гарантированный сброс маски загрязнения (v1.26): по завершении умывания обнуляем
+   * целевое состояние, прозрачность и возможные твины — на питомце не остаётся остатков пыли.
+   */
+  clearDirt(): void {
+    this.overlayTarget.dirt = 0;
+    this.scene.tweens.killTweensOf(this.dirtImg);
+    this.dirtImg.setAlpha(0);
+  }
+
+  /** Текущая текстура маски загрязнения (для отладки/тестов). */
+  get dirtTextureKey(): string {
+    return this.dirtImg.texture.key;
+  }
+
+  /** Маска пыли под текущего питомца и шерсть: обрезанная по силуэту, с запасным общим оверлеем. */
+  private refreshDirtTexture(): void {
+    const key = petDirtKey(this.petId, this.fur);
+    const use = this.scene.textures.exists(key) ? key : 'ov_dirt';
+    if (this.dirtImg.texture.key !== use) this.dirtImg.setTexture(use);
+    this.dirtImg.setDisplaySize(PET_DESIGN_SIZE, PET_DESIGN_SIZE);
+  }
+
   private refreshTexture(): void {
     if (this.blinkT > 0 && this.happyFlash <= 0 && this.expr === 'normal') {
       const bKey = petBlinkKey(this.petId, this.fur);
@@ -234,6 +261,7 @@ export class PetActor {
   /** Переприменить текущую текстуру (например, когда фоновая генерация кадров завершилась). */
   refresh(): void {
     this.refreshTexture();
+    this.refreshDirtTexture();
   }
 
   private squash(scale = 0.94): void {

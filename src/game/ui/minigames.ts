@@ -82,9 +82,20 @@ import { i18n } from '../i18n';
 // v1.15: окно «Игрового уголка» почти во весь экран (1280×720) — поля и интерфейс крупнее
 const MW = 1250;
 const MH = 704;
-/** Размер текстуры мордочки (96×96, загружена в 2× — 192 px). */
-const FACE_TEX = 192;
 const GOLD_TEXT = '#B0791E';
+
+/**
+ * Размер текстуры мордочки в пикселях (v1.26). Текстуры `mg_face_*` растрируются с запасом
+ * `iconFactor()` — 96 px на 1280×720, 144/192 на HiDPI, поэтому масштаб спрайта нельзя
+ * привязывать к константе 192: раньше на обычных экранах мордочки рисовались вдвое меньше
+ * клетки и в скруглённом квадрате оставался пустой белый фон.
+ */
+function faceTexSize(scene: Phaser.Scene, kind = 0): number {
+  const key = mgFaceKey(kind);
+  if (!scene.textures.exists(key)) return 96;
+  const src = scene.textures.get(key).getSourceImage() as { width?: number };
+  return src?.width && src.width > 0 ? src.width : 96;
+}
 
 /* ============================ Общие помощники ============================ */
 
@@ -204,9 +215,10 @@ export class MinigamesUI {
     readonly opts: MinigamesOpts = {},
   ) {}
 
-  open(): void {
+  /** Открыть «Игровой уголок»: с лобби (по умолчанию) или сразу с таблицы лидеров (v1.26). */
+  open(initial: 'lobby' | 'leaders' = 'lobby'): void {
     this.disposed = false;
-    this.screen = 'lobby';
+    this.screen = initial;
     this.active = null;
     this.lastInterstitialAt = 0;
     this.puzzleSeq = Math.floor(Math.random() * PZ_PETS.length);
@@ -218,7 +230,8 @@ export class MinigamesUI {
       onClose: () => this.dispose(),
       build: (content) => {
         this.content = content;
-        this.render();
+        if (initial === 'leaders') this.openLeaders('match3');
+        else this.render();
       },
     });
     this.uiTick = this.scene.time.addEvent({ delay: 500, loop: true, callback: () => this.refreshEnergyUi() });
@@ -1306,6 +1319,9 @@ abstract class BaseGame {
 
 // v1.15: поле «Трёх в ряд» крупнее (было 56 px) — плитки удобно нажимать пальцем
 const M3_CELL = 68;
+/** Зазор между плитками сетки «Трёх в ряд» (v1.26: был 6 px — сетка читается плотнее). */
+const M3_GAP = 2;
+const M3_TILE = M3_CELL - M3_GAP;
 const M3_BX = -288;
 const M3_BY = 42;
 const M3_BOARD = M3_COLS * M3_CELL;
@@ -1339,10 +1355,11 @@ export class Match3Game extends BaseGame {
   private textReward!: Phaser.GameObjects.Text;
   private goalBar!: Phaser.GameObjects.Graphics;
   private wobble: Phaser.Time.TimerEvent;
-  private readonly bs = (M3_CELL - 6) / FACE_TEX;
+  private readonly bs: number;
 
   constructor(ui: MinigamesUI, content: Phaser.GameObjects.Container) {
     super(ui, content);
+    this.bs = M3_TILE / faceTexSize(this.scene);
     this.boardRoot = this.scene.add.container(M3_BX, M3_BY);
     this.root.add(this.boardRoot);
     this.buildBoardBg();
@@ -1370,10 +1387,10 @@ export class Match3Game extends BaseGame {
     });
     for (let r = 0; r < M3_ROWS; r++) {
       for (let c = 0; c < M3_COLS; c++) {
-        const x = M3_BX - half + c * M3_CELL + 3;
-        const y = M3_BY - half + r * M3_CELL + 3;
+        const x = M3_BX - half + c * M3_CELL + M3_GAP / 2;
+        const y = M3_BY - half + r * M3_CELL + M3_GAP / 2;
         g.fillStyle(0xffffff, (r + c) % 2 === 0 ? 0.55 : 0.3);
-        g.fillRoundedRect(x, y, M3_CELL - 6, M3_CELL - 6, 14);
+        g.fillRoundedRect(x, y, M3_TILE, M3_TILE, 15);
       }
     }
     this.root.add(g);
@@ -1910,6 +1927,9 @@ export class Match3Game extends BaseGame {
  * ========================================================================= */
 
 const BP_CELL = 62;
+/** Зазор между клетками поля «Блоков» и размер цветной плитки в клетке (v1.26). */
+const BP_GAP = 3;
+const BP_FACE = BP_CELL - BP_GAP;
 const BP_BOARD = BP_N * BP_CELL; // 558
 const BP_BX = -333;
 const BP_BY = 35;
@@ -1962,12 +1982,13 @@ export class BlockGame extends BaseGame {
   private textLines!: Phaser.GameObjects.Text;
   private textRecord!: Phaser.GameObjects.Text;
   private textReward!: Phaser.GameObjects.Text;
-  private readonly bs = (BP_CELL - 5) / FACE_TEX;
+  private readonly bs: number;
   private moveHandler: (p: Phaser.Input.Pointer) => void;
   private upHandler: (p: Phaser.Input.Pointer) => void;
 
   constructor(ui: MinigamesUI, content: Phaser.GameObjects.Container) {
     super(ui, content);
+    this.bs = BP_FACE / faceTexSize(this.scene);
     this.buildBoardBg();
     this.buildPanel();
     this.moveHandler = (p) => this.onDragMove(p);
@@ -2048,10 +2069,10 @@ export class BlockGame extends BaseGame {
     });
     for (let r = 0; r < BP_N; r++) {
       for (let c = 0; c < BP_N; c++) {
-        const x = left + c * BP_CELL + 3;
-        const y = top + r * BP_CELL + 3;
+        const x = left + c * BP_CELL + BP_GAP / 2;
+        const y = top + r * BP_CELL + BP_GAP / 2;
         g.fillStyle(0xffffff, (r + c) % 2 === 0 ? 0.6 : 0.34);
-        g.fillRoundedRect(x, y, BP_CELL - 6, BP_CELL - 6, 11);
+        g.fillRoundedRect(x, y, BP_FACE, BP_FACE, 12);
       }
     }
     // девять квадратов 3×3 — чуть более плотные рамки
@@ -2195,7 +2216,7 @@ export class BlockGame extends BaseGame {
       for (const [c, r] of shape.cells) {
         const img = this.scene.add
           .image((c - (shape.w - 1) / 2) * cell, (r - (shape.h - 1) / 2) * cell, mgFaceKey(piece.kind))
-          .setScale(((BP_CELL - 5) * slot.scale) / FACE_TEX);
+          .setScale(this.bs * slot.scale);
         cont.add(img);
       }
       const w = shape.w * cell;
@@ -2241,10 +2262,10 @@ export class BlockGame extends BaseGame {
     for (const [c, r] of shape.cells) {
       shadow.fillStyle(0x3a2636, 0.16);
       shadow.fillRoundedRect(
-        (c - (shape.w - 1) / 2) * BP_CELL - (BP_CELL - 5) / 2,
-        (r - (shape.h - 1) / 2) * BP_CELL - (BP_CELL - 5) / 2 + 5,
-        BP_CELL - 5,
-        BP_CELL - 5,
+        (c - (shape.w - 1) / 2) * BP_CELL - BP_FACE / 2,
+        (r - (shape.h - 1) / 2) * BP_CELL - BP_FACE / 2 + 5,
+        BP_FACE,
+        BP_FACE,
         BP_CELL * 0.17,
       );
     }
@@ -2290,7 +2311,7 @@ export class BlockGame extends BaseGame {
         const x = this.boardLeft() + (col + c) * BP_CELL;
         const y = this.boardTop() + (row + r) * BP_CELL;
         g.fillStyle(0xffffff, 0.5);
-        g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
+        g.fillRoundedRect(x + BP_GAP / 2, y + BP_GAP / 2, BP_FACE, BP_FACE, 12);
       }
       const sim = [...this.board];
       bpPlace(sim, shape, col, row, d.piece.kind);
@@ -2309,8 +2330,8 @@ export class BlockGame extends BaseGame {
         for (const i of cells) {
           const x = this.boardLeft() + (i % BP_N) * BP_CELL;
           const y = this.boardTop() + Math.floor(i / BP_N) * BP_CELL;
-          g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
-          g.strokeRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
+          g.fillRoundedRect(x + BP_GAP / 2, y + BP_GAP / 2, BP_FACE, BP_FACE, 12);
+          g.strokeRoundedRect(x + BP_GAP / 2, y + BP_GAP / 2, BP_FACE, BP_FACE, 12);
         }
       }
     }
@@ -2452,8 +2473,8 @@ export class BlockGame extends BaseGame {
         for (const [c, r] of shape.cells) {
           const x = this.boardLeft() + (spot.col + c) * BP_CELL;
           const y = this.boardTop() + (spot.row + r) * BP_CELL;
-          g.fillRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
-          g.strokeRoundedRect(x + 3, y + 3, BP_CELL - 6, BP_CELL - 6, 11);
+          g.fillRoundedRect(x + BP_GAP / 2, y + BP_GAP / 2, BP_FACE, BP_FACE, 12);
+          g.strokeRoundedRect(x + BP_GAP / 2, y + BP_GAP / 2, BP_FACE, BP_FACE, 12);
         }
       };
       draw();

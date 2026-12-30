@@ -350,13 +350,266 @@ function plant(x: number, y: number, s: number, p: Palette, flip = 1): string {
   </g>`;
 }
 
+/* =========================================================================
+ *  Полки на стене (v1.26): доска + предметы. Раскладка предметов задана долями
+ *  ширины полки, поэтому декор всегда стоит внутри доски и не выходит за её
+ *  края; полки основного зала и боковых крыльев считаются одним источником
+ *  правды — shelfLayout() (его же использует сцена для «живого» декора).
+ * ========================================================================= */
+
+export type ShelfZone = 'main' | 'left' | 'right';
+export type ShelfKind = 0 | 1;
+export type ShelfItemId = 'pump' | 'powder' | 'candle';
+
+export interface ShelfPlacement {
+  x: number;
+  y: number;
+  w: number;
+  kind: ShelfKind;
+  zone: ShelfZone;
+}
+
+export interface ShelfItemSpot {
+  id: ShelfItemId;
+  /** Мировые координаты центра основания предмета на доске полки. */
+  x: number;
+  y: number;
+}
+
+export const SHELF_Y = 262;
+export const SHELF_W = 226;
+const SHELF_REF_W = 226;
+
+/**
+ * Центры основания предметов в долях ширины полки (числитель — смещение в px
+ * при эталонной ширине 226). Все предметы умещаются в [0, w] с зазорами.
+ */
+const SHELF_ITEM_FRAC = {
+  // левая полка: пумповый флакон, спрей, банка с ватой (пудра), кактус, полотенца
+  pump: 19 / SHELF_REF_W,
+  spray: 60 / SHELF_REF_W,
+  powder: 104 / SHELF_REF_W,
+  cactus: 154 / SHELF_REF_W,
+  towels: 202 / SHELF_REF_W,
+  // правая полка: ампельное растение, два флакона, фоторамка, свеча
+  plant: 36 / SHELF_REF_W,
+  bottleA: 87 / SHELF_REF_W,
+  bottleB: 124 / SHELF_REF_W,
+  frame: 169 / SHELF_REF_W,
+  candle: 208 / SHELF_REF_W,
+} as const;
+
+const CANDLE_GLOW = rad('cndGlow', [
+  [0, '#FFE08A', 0.62],
+  [0.55, '#FFE08A', 0.26],
+  [1, '#FFE08A', 0],
+]);
+
+/* ---------------- предметы полок в локальных координатах ----------------
+ * Начало координат (0, 0) — центр основания предмета (точка касания доски),
+ * Y направлен вверх (отрицательные значения). Так один и тот же рисунок
+ * используется и в растре фона, и в отдельной текстуре для кликов. */
+
+function shelfPumpMarkup(): string {
+  return `
+    <rect x="-13" y="-52" width="26" height="52" rx="9" fill="#D9C9F5" stroke="#9F8AD6" stroke-width="2.5"/>
+    <rect x="-7" y="-64" width="14" height="14" rx="4" fill="#FFF6FF" stroke="#9F8AD6" stroke-width="2.5"/>
+    <path d="M1 -64 V-72 H17 V-66 H9" fill="none" stroke="#9F8AD6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="-10" y="-44" width="20" height="22" rx="5" fill="#FFF8FD"/>
+    ${heart(0, -33, 14, '#F58BAE')}
+    <path d="M-7 -46 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.5" stroke-linecap="round"/>`;
+}
+
+function shelfSprayMarkup(): string {
+  return `
+    <rect x="-15" y="-58" width="30" height="58" rx="11" fill="#A9E4D0" stroke="#5BBB9D" stroke-width="2.5"/>
+    <rect x="-8" y="-72" width="16" height="16" rx="5" fill="#FFF8F0" stroke="#5BBB9D" stroke-width="2.5"/>
+    <path d="M-8 -66 H-19 V-58" fill="none" stroke="#5BBB9D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="0" cy="-32" r="9" fill="#FFFFFF" opacity="0.85"/>
+    ${paw(0, -31, 14, '#5BBB9D')}
+    <path d="M-10 -52 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.45" stroke-linecap="round"/>`;
+}
+
+function shelfPowderMarkup(): string {
+  return `
+    <rect x="-23" y="-44" width="46" height="44" rx="11" fill="#D6EFFF" stroke="#7FB8E0" stroke-width="2.5" opacity="0.95"/>
+    <g fill="#FFFFFF" stroke="#C6DDF0" stroke-width="1.5"><circle cx="-10" cy="-22" r="9"/><circle cx="6" cy="-26" r="10"/><circle cx="-1" cy="-13" r="8"/><circle cx="13" cy="-14" r="7"/></g>
+    <rect x="-26" y="-54" width="52" height="12" rx="6" fill="#F7A9C0" stroke="#D9738F" stroke-width="2.5"/>`;
+}
+
+function shelfCactusMarkup(): string {
+  return `
+    <path d="M-16 -20 H16 L12 0 H-12 Z" fill="#F7A9A0" stroke="#C97C74" stroke-width="2.5"/>
+    <rect x="-19" y="-25" width="38" height="8" rx="4" fill="#F7A9A0" stroke="#C97C74" stroke-width="2.5"/>
+    <path d="M0 -25 C-14 -25 -13 -44 -6 -46 C-5 -36 -2 -34 0 -34 C2 -34 5 -36 6 -46 C13 -44 14 -25 0 -25 Z" fill="#8FD3A0" stroke="#5BAA78" stroke-width="2.5"/>
+    <path d="M-10 -32 C-17 -34 -17 -40 -14 -43" fill="none" stroke="#8FD3A0" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="0" cy="-48" r="4.5" fill="#FF9EBC"/>`;
+}
+
+function shelfTowelsMarkup(): string {
+  return `
+    <rect x="-20" y="-14" width="40" height="14" rx="7" fill="#FFD3DF" stroke="#E88AA6" stroke-width="2.2"/>
+    <rect x="-18" y="-27" width="36" height="14" rx="7" fill="#C9F5E4" stroke="#58B99A" stroke-width="2.2"/>
+    <rect x="-16" y="-40" width="32" height="14" rx="7" fill="#FFE7A8" stroke="#E0A93E" stroke-width="2.2"/>
+    <path d="M-10 -33 h22 M-12 -20 h26 M-12 -7 h24" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>`;
+}
+
+function shelfPlantMarkup(p: Palette): string {
+  return `
+    <path d="M-18 -34 C-18 -52 18 -52 18 -34 C18 -22 -18 -22 -18 -34 Z" fill="#F6C7A8" stroke="#D19B78" stroke-width="2.5"/>
+    <rect x="-21" y="-40" width="42" height="8" rx="4" fill="#F6C7A8" stroke="#D19B78" stroke-width="2.5"/>
+    <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
+      <ellipse cx="-8" cy="-54" rx="11" ry="8" transform="rotate(-24 -8 -54)"/>
+      <ellipse cx="8" cy="-56" rx="11" ry="8" transform="rotate(22 8 -56)"/>
+      <ellipse cx="0" cy="-64" rx="10" ry="8"/>
+      <ellipse cx="-24" cy="-42" rx="10" ry="7" transform="rotate(-30 -24 -42)"/>
+      <ellipse cx="24" cy="-42" rx="10" ry="7" transform="rotate(30 24 -42)"/>
+    </g>
+    <g fill="${p.leafB}" stroke="${p.leafB}" stroke-width="1.5">
+      <path d="M-14 -28 C-30 -12 -30 14 -20 36" fill="none" stroke-width="3"/>
+      <ellipse cx="-26" cy="-8" rx="7" ry="5" transform="rotate(-30 -26 -8)"/><ellipse cx="-27" cy="8" rx="7" ry="5" transform="rotate(28 -27 8)"/>
+      <ellipse cx="-22" cy="24" rx="7" ry="5" transform="rotate(-26 -22 24)"/><ellipse cx="-20" cy="38" rx="6" ry="4.5"/>
+      <path d="M14 -28 C26 -10 28 16 18 44" fill="none" stroke-width="3"/>
+      <ellipse cx="24" cy="-6" rx="7" ry="5" transform="rotate(30 24 -6)"/><ellipse cx="26" cy="12" rx="7" ry="5" transform="rotate(-26 26 12)"/>
+      <ellipse cx="21" cy="28" rx="7" ry="5" transform="rotate(26 21 28)"/><ellipse cx="18" cy="46" rx="6" ry="4.5"/>
+    </g>`;
+}
+
+function shelfBottleAMarkup(): string {
+  return `
+    <rect x="-13" y="-46" width="26" height="46" rx="10" fill="#FFD3DF" stroke="#E07FA0" stroke-width="2.5"/>
+    <rect x="-7" y="-58" width="14" height="14" rx="4" fill="#FFF6F0" stroke="#E07FA0" stroke-width="2.5"/>
+    ${heart(0, -24, 15, '#FFFFFF', 'opacity="0.85"')}
+    <path d="M-8 -40 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.5" stroke-linecap="round"/>`;
+}
+
+function shelfBottleBMarkup(): string {
+  return `
+    <rect x="-15" y="-38" width="30" height="38" rx="9" fill="#FFF3C4" stroke="#E0B04E" stroke-width="2.5"/>
+    <rect x="-11" y="-46" width="22" height="10" rx="4" fill="#E0B04E"/>
+    ${paw(0, -19, 17, '#E0B04E')}
+    <path d="M-9 -32 V-8" stroke="#FFFFFF" stroke-width="3" opacity="0.6" stroke-linecap="round"/>`;
+}
+
+function shelfFrameMarkup(p: Palette): string {
+  return `
+    <rect x="-23" y="-58" width="46" height="58" rx="8" fill="#FFF8F1" stroke="${p.woodDark}" stroke-width="4"/>
+    <rect x="-16" y="-51" width="32" height="36" rx="5" fill="#FFE3EC"/>
+    ${paw(0, -32, 22, '#F58BAE')}
+    <path d="M-23 0 l10 -10 l10 10 Z" fill="${p.woodDark}"/>
+    <path d="M23 0 l-10 -10 l-10 10 Z" fill="${p.woodDark}"/>`;
+}
+
+function shelfCandleMarkup(lit: boolean, glowId = 'cndGlow'): string {
+  return `
+    <rect x="-12" y="-34" width="24" height="34" rx="8" fill="#D9C9F5" stroke="#9F8AD6" stroke-width="2.5"/>
+    <ellipse cx="0" cy="-34" rx="9" ry="3.5" fill="#FFF6FF" stroke="#9F8AD6" stroke-width="2"/>
+    ${
+      lit
+        ? `<circle cx="0" cy="-47" r="16" fill="url(#${glowId})"/><path d="M0 -42 C-5 -47 -2 -52 0 -56 C2 -52 5 -47 0 -42 Z" fill="#FFC24A" stroke="#F09A1E" stroke-width="1.5"/>`
+        : `<path d="M0 -34 V-41" fill="none" stroke="#6B4A55" stroke-width="2.6" stroke-linecap="round"/>`
+    }`;
+}
+
+/* ---------------- отдельные текстуры предметов для кликов (v1.26) ---------------- */
+
+/** Ключи текстур предметов полок и частиц пудры. */
+export const SHELF_ITEM_KEYS = {
+  pump: 'sh_item_pump',
+  powder: 'sh_item_powder',
+  candleLit: 'sh_item_candle_lit',
+  candleOut: 'sh_item_candle_out',
+  puff: 'sh_puff',
+} as const;
+
+/** Геометрия текстур предметов: размер и точка привязки (origin = ax/w, ay/h). */
+export const SHELF_ITEM_ART: Record<'pump' | 'powder' | 'candle', { w: number; h: number; ax: number; ay: number }> = {
+  pump: { w: 44, h: 86, ax: 22, ay: 80 },
+  powder: { w: 64, h: 68, ax: 32, ay: 62 },
+  candle: { w: 40, h: 74, ax: 20, ay: 68 },
+};
+
+function shelfItemDef(key: string, art: { w: number; h: number; ax: number; ay: number }, markup: string, defs = ''): SvgDef {
+  return { key, w: art.w, h: art.h, svg: svgDoc(art.w, art.h, `<g transform="translate(${art.ax} ${art.ay})">${markup}</g>`, defs) };
+}
+
+/** Текстуры интерактивного декора полок (загружаются вместе с ядром текстур салона). */
+export function shelfItemDefs(): SvgDef[] {
+  return [
+    shelfItemDef(SHELF_ITEM_KEYS.pump, SHELF_ITEM_ART.pump, shelfPumpMarkup()),
+    shelfItemDef(SHELF_ITEM_KEYS.powder, SHELF_ITEM_ART.powder, shelfPowderMarkup()),
+    shelfItemDef(SHELF_ITEM_KEYS.candleLit, SHELF_ITEM_ART.candle, shelfCandleMarkup(true), CANDLE_GLOW),
+    shelfItemDef(SHELF_ITEM_KEYS.candleOut, SHELF_ITEM_ART.candle, shelfCandleMarkup(false)),
+    {
+      key: SHELF_ITEM_KEYS.puff,
+      w: 24,
+      h: 24,
+      svg: svgDoc(
+        24,
+        24,
+        '<circle cx="12" cy="12" r="12" fill="url(#puffG)"/>',
+        rad('puffG', [
+          [0, '#FFFFFF', 0.95],
+          [0.55, '#FFF1F6', 0.6],
+          [1, '#FFFFFF', 0],
+        ]),
+      ),
+    },
+  ];
+}
+
+/* ---------------- раскладка полок и «живых» предметов ---------------- */
+
+/**
+ * Полки в видимой области: две основные + полки боковых крыльев (расширение зала).
+ * Крылья идут модулями по 522 единицы: окно (228) → простенок (294) с полкой по центру,
+ * поэтому полка всегда стоит между окнами и не перекрывает их (раньше полка крыла
+ * рисовалась поверх окна, т. к. шаг крыльев 330 не совпадал с шагом окон 316).
+ * Функция — единый источник правды: по ней же рисуется фон и размещается интерактивный декор.
+ */
+export function shelfLayout(v: BgView): ShelfPlacement[] {
+  const out: ShelfPlacement[] = [
+    { x: 330, y: SHELF_Y, w: SHELF_W, kind: 0, zone: 'main' },
+    { x: 724, y: SHELF_Y, w: SHELF_W, kind: 1, zone: 'main' },
+  ];
+  // правое крыло: окна на 1310 + 522k, полка в простенке после окна
+  for (let k = 0, wx = 1310; wx + 262 < v.right + 60; k++, wx += 522) {
+    const x = wx + 262;
+    if (x + SHELF_W > v.left - 60) out.push({ x, y: SHELF_Y, w: SHELF_W, kind: k % 2 === 0 ? 1 : 0, zone: 'right' });
+  }
+  // левое крыло: окна на -292 - 522k, полка в простенке перед окном
+  for (let k = 0, wx = -292; wx - 260 + SHELF_W > v.left - 60; k++, wx -= 522) {
+    const x = wx - 260;
+    if (x < v.right + 60) out.push({ x, y: SHELF_Y, w: SHELF_W, kind: k % 2 === 0 ? 0 : 1, zone: 'left' });
+  }
+  return out;
+}
+
+/** Интерактивные предметы на конкретной полке (мировые координаты основания). */
+export function shelfItemSpots(sh: ShelfPlacement): ShelfItemSpot[] {
+  if (sh.kind === 0) {
+    return [
+      { id: 'pump', x: sh.x + SHELF_ITEM_FRAC.pump * sh.w, y: sh.y },
+      { id: 'powder', x: sh.x + SHELF_ITEM_FRAC.powder * sh.w, y: sh.y },
+    ];
+  }
+  return [{ id: 'candle', x: sh.x + SHELF_ITEM_FRAC.candle * sh.w, y: sh.y }];
+}
+
+/**
+ * Доска полки с предметами. `bakeItems = false` — интерактивные предметы
+ * (пумповый флакон, банка-пудра, свеча) в фон не запекаются: их рисует сцена
+ * отдельными спрайтами, чтобы они реагировали на нажатия.
+ */
 function shelf(
   x: number,
   y: number,
   w: number,
   p: Palette,
-  kind: 0 | 1,
+  kind: ShelfKind,
+  bakeItems = true,
 ): string {
+  const f = (n: number): number => x + (n / SHELF_REF_W) * w;
   const board = `<g>
     <rect x="${x}" y="${y + 12}" width="${w}" height="12" rx="6" fill="#5A3A4A" opacity="0.16" filter="url(#soft)"/>
     <rect x="${x}" y="${y}" width="${w}" height="14" rx="7" fill="url(#woodGrad)" stroke="${p.woodDark}" stroke-width="2"/>
@@ -364,103 +617,26 @@ function shelf(
     <path d="M${x + 22} ${y + 14} l0 18 l16 -18 Z" fill="${p.woodDark}"/>
     <path d="M${x + w - 22} ${y + 14} l0 18 l-16 -18 Z" fill="${p.woodDark}"/>
   </g>`;
+  const at = (cx: number, markup: string): string => `<g transform="translate(${cx} ${y})">${markup}</g>`;
 
   if (kind === 0) {
-    // левая полка: флакончики, баночка с ватой, кактус, полотенца
     return `${board}
     <g>
-      <!-- пумповый флакон -->
-      <g transform="translate(${x + 21} ${y})">
-        <rect x="0" y="-52" width="28" height="52" rx="9" fill="#D9C9F5" stroke="#9F8AD6" stroke-width="2.5"/>
-        <rect x="6" y="-64" width="16" height="14" rx="4" fill="#FFF6FF" stroke="#9F8AD6" stroke-width="2.5"/>
-        <path d="M14 -64 V-72 H30 V-66 H22" fill="none" stroke="#9F8AD6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="3" y="-44" width="22" height="22" rx="5" fill="#FFF8FD"/>
-        ${heart(14, -33, 14, '#F58BAE')}
-        <path d="M6 -46 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
-      </g>
-      <!-- спрей -->
-      <g transform="translate(${x + 60} ${y})">
-        <rect x="0" y="-58" width="30" height="58" rx="11" fill="#A9E4D0" stroke="#5BBB9D" stroke-width="2.5"/>
-        <rect x="7" y="-72" width="16" height="16" rx="5" fill="#FFF8F0" stroke="#5BBB9D" stroke-width="2.5"/>
-        <path d="M7 -66 H-4 V-58" fill="none" stroke="#5BBB9D" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="15" cy="-32" r="9" fill="#FFFFFF" opacity="0.85"/>
-        ${paw(15, -31, 14, '#5BBB9D')}
-        <path d="M5 -52 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.45" stroke-linecap="round"/>
-      </g>
-      <!-- банка с ватой -->
-      <g transform="translate(${x + 100} ${y})">
-        <rect x="0" y="-44" width="46" height="44" rx="11" fill="#D6EFFF" stroke="#7FB8E0" stroke-width="2.5" opacity="0.95"/>
-        <g fill="#FFFFFF" stroke="#C6DDF0" stroke-width="1.5"><circle cx="13" cy="-22" r="9"/><circle cx="29" cy="-26" r="10"/><circle cx="22" cy="-13" r="8"/><circle cx="36" cy="-14" r="7"/></g>
-        <rect x="-3" y="-54" width="52" height="12" rx="6" fill="#F7A9C0" stroke="#D9738F" stroke-width="2.5"/>
-      </g>
-      <!-- кактус -->
-      <g transform="translate(${x + 172} ${y})">
-        <path d="M-16 -20 H16 L12 0 H-12 Z" fill="#F7A9A0" stroke="#C97C74" stroke-width="2.5"/>
-        <rect x="-19" y="-25" width="38" height="8" rx="4" fill="#F7A9A0" stroke="#C97C74" stroke-width="2.5"/>
-        <path d="M0 -25 C-14 -25 -13 -44 -6 -46 C-5 -36 -2 -34 0 -34 C2 -34 5 -36 6 -46 C13 -44 14 -25 0 -25 Z" fill="#8FD3A0" stroke="#5BAA78" stroke-width="2.5"/>
-        <path d="M-10 -32 C-18 -34 -18 -42 -14 -44" fill="none" stroke="#8FD3A0" stroke-width="7" stroke-linecap="round"/>
-        <circle cx="0" cy="-48" r="4.5" fill="#FF9EBC"/>
-      </g>
-      <!-- стопка полотенец -->
-      <g transform="translate(${x + 204} ${y})">
-        <rect x="0" y="-14" width="44" height="14" rx="7" fill="#FFD3DF" stroke="#E88AA6" stroke-width="2.2"/>
-        <rect x="2" y="-27" width="40" height="14" rx="7" fill="#C9F5E4" stroke="#58B99A" stroke-width="2.2"/>
-        <rect x="4" y="-40" width="36" height="14" rx="7" fill="#FFE7A8" stroke="#E0A93E" stroke-width="2.2"/>
-        <path d="M10 -33 h22 M8 -20 h26 M8 -7 h24" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.8"/>
-      </g>
+      ${bakeItems ? at(f(19), shelfPumpMarkup()) : ''}
+      ${at(f(60), shelfSprayMarkup())}
+      ${bakeItems ? at(f(104), shelfPowderMarkup()) : ''}
+      ${at(f(154), shelfCactusMarkup())}
+      ${at(f(202), shelfTowelsMarkup())}
     </g>`;
   }
   // правая полка: ампельное растение, флаконы, фоторамка, свеча
   return `${board}
     <g>
-      <!-- ампельное растение -->
-      <g transform="translate(${x + 34} ${y})">
-        <path d="M-18 -34 C-18 -52 18 -52 18 -34 C18 -22 -18 -22 -18 -34 Z" fill="#F6C7A8" stroke="#D19B78" stroke-width="2.5"/>
-        <rect x="-21" y="-40" width="42" height="8" rx="4" fill="#F6C7A8" stroke="#D19B78" stroke-width="2.5"/>
-        <g fill="${p.leafA}" stroke="${p.leafB}" stroke-width="2">
-          <ellipse cx="-8" cy="-54" rx="11" ry="8" transform="rotate(-24 -8 -54)"/>
-          <ellipse cx="8" cy="-56" rx="11" ry="8" transform="rotate(22 8 -56)"/>
-          <ellipse cx="0" cy="-64" rx="10" ry="8"/>
-          <ellipse cx="-24" cy="-42" rx="10" ry="7" transform="rotate(-30 -24 -42)"/>
-          <ellipse cx="24" cy="-42" rx="10" ry="7" transform="rotate(30 24 -42)"/>
-        </g>
-        <g fill="${p.leafB}" stroke="${p.leafB}" stroke-width="1.5">
-          <path d="M-14 -28 C-30 -12 -30 14 -20 36" fill="none" stroke-width="3"/>
-          <ellipse cx="-26" cy="-8" rx="7" ry="5" transform="rotate(-30 -26 -8)"/><ellipse cx="-27" cy="8" rx="7" ry="5" transform="rotate(28 -27 8)"/>
-          <ellipse cx="-22" cy="24" rx="7" ry="5" transform="rotate(-26 -22 24)"/><ellipse cx="-20" cy="38" rx="6" ry="4.5"/>
-          <path d="M14 -28 C26 -10 28 16 18 44" fill="none" stroke-width="3"/>
-          <ellipse cx="24" cy="-6" rx="7" ry="5" transform="rotate(30 24 -6)"/><ellipse cx="26" cy="12" rx="7" ry="5" transform="rotate(-26 26 12)"/>
-          <ellipse cx="21" cy="28" rx="7" ry="5" transform="rotate(26 21 28)"/><ellipse cx="18" cy="46" rx="6" ry="4.5"/>
-        </g>
-      </g>
-      <!-- флаконы -->
-      <g transform="translate(${x + 72} ${y})">
-        <rect x="0" y="-46" width="26" height="46" rx="10" fill="#FFD3DF" stroke="#E07FA0" stroke-width="2.5"/>
-        <rect x="6" y="-58" width="14" height="14" rx="4" fill="#FFF6F0" stroke="#E07FA0" stroke-width="2.5"/>
-        ${heart(13, -24, 15, '#FFFFFF', 'opacity="0.85"')}
-        <path d="M5 -40 V-10" stroke="#FFFFFF" stroke-width="3" opacity="0.5" stroke-linecap="round"/>
-      </g>
-      <g transform="translate(${x + 104} ${y})">
-        <rect x="0" y="-38" width="30" height="38" rx="9" fill="#FFF3C4" stroke="#E0B04E" stroke-width="2.5"/>
-        <rect x="4" y="-46" width="22" height="10" rx="4" fill="#E0B04E"/>
-        ${paw(15, -19, 17, '#E0B04E')}
-        <path d="M6 -32 V-8" stroke="#FFFFFF" stroke-width="3" opacity="0.6" stroke-linecap="round"/>
-      </g>
-      <!-- фоторамка -->
-      <g transform="translate(${x + 152} ${y})">
-        <rect x="0" y="-58" width="46" height="58" rx="8" fill="#FFF8F1" stroke="${p.woodDark}" stroke-width="4"/>
-        <rect x="7" y="-51" width="32" height="36" rx="5" fill="#FFE3EC"/>
-        ${paw(23, -32, 22, '#F58BAE')}
-        <path d="M0 0 l10 -10 l10 10 Z" fill="${p.woodDark}"/>
-        <path d="M46 0 l-10 -10 l-10 10 Z" fill="${p.woodDark}"/>
-      </g>
-      <!-- свеча -->
-      <g transform="translate(${x + 210} ${y})">
-        <rect x="0" y="-34" width="24" height="34" rx="8" fill="#D9C9F5" stroke="#9F8AD6" stroke-width="2.5"/>
-        <ellipse cx="12" cy="-34" rx="9" ry="3.5" fill="#FFF6FF" stroke="#9F8AD6" stroke-width="2"/>
-        <path d="M12 -42 C7 -47 10 -52 12 -56 C14 -52 17 -47 12 -42 Z" fill="#FFC24A" stroke="#F09A1E" stroke-width="1.5"/>
-        <circle cx="12" cy="-47" r="10" fill="#FFE08A" opacity="0.35" filter="url(#soft)"/>
-      </g>
+      ${at(f(36), shelfPlantMarkup(p))}
+      ${at(f(87), shelfBottleAMarkup())}
+      ${at(f(124), shelfBottleBMarkup())}
+      ${at(f(169), shelfFrameMarkup(p))}
+      ${bakeItems ? at(f(208), shelfCandleMarkup(true)) : ''}
     </g>`;
 }
 
@@ -884,6 +1060,12 @@ export interface SalonBgOptions {
   view: BgView;
   /** Пикселей растра на одну мировую единицу (≈ zoom камеры). */
   px: number;
+  /**
+   * Запекать ли интерактивные предметы полок (флакон-гель, пудра, свеча) в фон (v1.26).
+   * По умолчанию true (превью, салон гостя). Живой салон передаёт false: эти предметы
+   * рисует сцена отдельными спрайтами, чтобы они реагировали на нажатия.
+   */
+  bakeShelfItems?: boolean;
 }
 
 /**
@@ -904,22 +1086,26 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
   const H = v.bottom - v.top;
   const outW = Math.max(640, Math.round(W * o.px));
   const outH = Math.max(360, Math.round(H * o.px));
+  const bakeShelfItems = o.bakeShelfItems !== false;
   // в ключ входит и сама область обзора: камера салона умеет расширяться вместе с залом
-  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}${rLounge}_${style}_${Math.round(v.left)}_${Math.round(v.top)}_${Math.round(v.right)}_${Math.round(v.bottom)}_${outW}x${outH}`;
+  const key = `bgv_${o.theme}_${o.decor}_${rWalls}${rFloor}${rWin}${rLight}${rLounge}_${style}_${Math.round(v.left)}_${Math.round(v.top)}_${Math.round(v.right)}_${Math.round(v.bottom)}_${outW}x${outH}${bakeShelfItems ? '' : '_live'}`;
 
-  // ---- окна: два основных + дополнительные в боковом вылете ----
+  // ---- окна: два основных + дополнительные в крыльях ----
+  // Крылья идут модулями по 522 единицы (окно 228 + простенок 294): в простенке помещается
+  // полка 226 (см. shelfLayout), поэтому шаг окон совпадает с шагом полок и они не перекрываются.
   const wins: Array<{ id: string; x: number; variant: 0 | 1 }> = [
     { id: 'A', x: 56, variant: 0 },
     { id: 'B', x: 996, variant: 1 },
   ];
+  const SHELF_MODULE = 522;
   let li = 1;
-  for (let x = -292; x + 228 > v.left - 10; x -= 316) {
+  for (let x = -292; x + 228 > v.left - 10; x -= SHELF_MODULE) {
     const variant: 0 | 1 = li % 2 === 0 ? 0 : 1;
     wins.push({ id: `L${li}`, x, variant });
     li++;
   }
   let ri = 1;
-  for (let x = 1310; x < v.right + 10; x += 316) {
+  for (let x = 1310; x < v.right + 10; x += SHELF_MODULE) {
     const variant: 0 | 1 = ri % 2 === 0 ? 1 : 0;
     wins.push({ id: `R${ri}`, x, variant });
     ri++;
@@ -938,25 +1124,27 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     if (rWin >= 2) winExtras += windowValance(w.x, 228, 96, p);
   }
 
-  // ---- боковой вылет: дополнительные полки / растения / лампы ----
-  let bleed = '';
-  let bi = 0;
-  for (let sx = -330; sx > v.left - 80; sx -= 330) {
-    bleed += lamp(sx, p, bi % 2 === 0 ? 'lampPink' : 'lampMint', bi % 2 === 0 ? '#E58AA8' : '#5BB79B', Math.min(v.top, 0));
-    if (bi % 2 === 0) bleed += shelf(sx - 113, 262, 226, p, 0);
-    else bleed += plant(sx, 632, 1.02, p);
-    bi++;
+  // ---- полки: основной зал + крылья (единая раскладка shelfLayout) ----
+  const shelves = shelfLayout(v);
+  // лампы и растения подвешиваются к полкам крыльев (в основном зале свои лампы 420/860)
+  let wingDecor = '';
+  for (const sh of shelves) {
+    if (sh.zone === 'main') continue;
+    const cx = sh.x + sh.w / 2;
+    const kind0 = sh.kind === 0;
+    wingDecor += lamp(
+      cx + (kind0 ? -23 : 23),
+      p,
+      kind0 ? 'lampMint' : 'lampPink',
+      kind0 ? '#5BB79B' : '#E58AA8',
+      Math.min(v.top, 0),
+    );
+    wingDecor += plant(cx, 632, 1.02, p, kind0 ? 1 : -1);
   }
-  const leftBleedEnd = bi;
-  for (let sx = 1310; sx < v.right + 80; sx += 330) {
-    const k = bi - leftBleedEnd;
-    bleed += lamp(sx, p, k % 2 === 0 ? 'lampMint' : 'lampPink', k % 2 === 0 ? '#5BB79B' : '#E58AA8', Math.min(v.top, 0));
-    if (k % 2 === 0) bleed += shelf(sx - 113, 262, 226, p, 1);
-    else bleed += plant(sx, 632, 1.02, p, -1);
-    bi++;
-  }
+  const shelvesSvg = shelves.map((sh) => shelf(sh.x, sh.y, sh.w, p, sh.kind, bakeShelfItems)).join('');
 
   const defs = `
+    ${CANDLE_GLOW}
     ${lin('wall', [
       [0, p.wallTop],
       [1, p.wallBot],
@@ -1117,9 +1305,8 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     <!-- эмблема салона: розетка-медальон -->
     <g filter="url(#sh)">${salonEmblem(640, 146, p)}</g>
 
-    <!-- полки -->
-    ${shelf(330, 262, 226, p, 0)}
-    ${shelf(724, 262, 226, p, 1)}
+    <!-- полки: основной зал и крылья (единая раскладка shelfLayout) -->
+    ${shelvesSvg}
 
     <!-- декор за «Уютный интерьер» -->
     ${o.decor >= 1 ? decorFairy() : ''}
@@ -1173,8 +1360,8 @@ export function salonBackgroundView(o: SalonBgOptions): SvgDef {
     <!-- «Renovation 2.0»: уголок отдыха (корзинка, кошачий комплекс) -->
     ${loungeDecor(rLounge, p)}
 
-    <!-- элементы бокового вылета (полки, лампы, растения) -->
-    ${bleed}
+    <!-- крылья: лампы и растения у полок -->
+    ${wingDecor}
 
     <!-- виньетка на всю видимую область -->
     <rect x="${v.left}" y="${v.top}" width="${W}" height="${H}" fill="url(#vig)"/>

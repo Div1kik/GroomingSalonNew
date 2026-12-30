@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.25.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.25.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.26.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.26.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -271,7 +271,8 @@ async function main() {
   check('Окно «Об игре» закрывается по Esc', aboutClosed === null, String(aboutClosed));
 
   // v1.21: «Игровой уголок» доступен прямо из главного меню (те же лапки и рекорды)
-  await clickW(640, 566);
+  // v1.26: кнопки в нижнем ряду разъехались — «Игровой уголок» слева (506,566), «Таблица лидеров» справа (774,566)
+  await clickW(506, 566);
   await sleep(800);
   const menuGames = await page.evaluate(() => {
     const g = window.__GS_DEBUG__.games;
@@ -299,6 +300,50 @@ async function main() {
     scenes: window.__GS_DEBUG__.game.scene.getScenes(true).map((s) => s.sys.settings.key),
   }));
   check('«Игровой уголок» закрывается по Esc и возвращает в меню', menuAfterGames.modal === null && menuAfterGames.games === null && menuAfterGames.scenes.includes('Menu'), JSON.stringify(menuAfterGames));
+
+  // v1.26: «Таблица лидеров» — отдельная кнопка на главном экране (открывает экран таблицы сразу, с вкладками)
+  await page.evaluate(() => {
+    window.__realFetchMenu = window.fetch;
+    window.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes('supabase.co')) {
+        if (u.includes('/rest/v1/gs_leaderboard')) return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+        return new Response(null, { status: 204 });
+      }
+      return window.__realFetchMenu(url, opts);
+    };
+  });
+  await clickW(774, 566);
+  await sleep(900);
+  const menuLeaders = await page.evaluate(() => {
+    const g = window.__GS_DEBUG__.games;
+    const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.modal.panel);
+    return { modal: sc.modal.name ?? null, screen: g?.screen ?? null, game: g?.leadersGame ?? null, text: out.join(' | ') };
+  });
+  check(
+    '«Таблица лидеров» в главном меню (v1.26): отдельная кнопка сразу открывает таблицу — вкладки «Три в ряд» и «Блоки», ник и рекорд на месте',
+    menuLeaders.modal === 'games' && menuLeaders.screen === 'leaders' && menuLeaders.game === 'match3' && menuLeaders.text.includes('Таблица лидеров') && menuLeaders.text.includes('Три в ряд') && menuLeaders.text.includes('Блоки') && menuLeaders.text.includes('Задать ник') && menuLeaders.text.includes('Ваш рекорд'),
+    JSON.stringify({ modal: menuLeaders.modal, screen: menuLeaders.screen, game: menuLeaders.game, tail: menuLeaders.text.slice(-140) }),
+  );
+  await shot('01c-menu-leaders.png');
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  const menuAfterLeaders = await page.evaluate(() => ({
+    modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+    games: window.__GS_DEBUG__.games,
+    scenes: window.__GS_DEBUG__.game.scene.getScenes(true).map((s) => s.sys.settings.key),
+  }));
+  check('Таблица лидеров из меню закрывается по Esc и возвращает в меню', menuAfterLeaders.modal === null && menuAfterLeaders.games === null && menuAfterLeaders.scenes.includes('Menu'), JSON.stringify(menuAfterLeaders));
+  await page.evaluate(() => {
+    if (window.__realFetchMenu) window.fetch = window.__realFetchMenu;
+  });
 
   // ================= 1b. Звук: окно настроек, ползунки, mute =================
   console.log('\n[1b] Звук: сэмпловый банк, адаптивная музыка, громкость');
@@ -376,6 +421,71 @@ async function main() {
     texLazy.eq && texLazy.ov && texLazy.games && !texLazy.decor && !texLazy.dicon && !texLazy.wear,
     JSON.stringify(texLazy),
   );
+  // v1.26: «живой» декор полок — гель-флакон, пудра, свеча (отдельные спрайты поверх фона)
+  await sleep(300);
+  const shelf0 = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const d = sc.debugShelf();
+    return {
+      ...d,
+      tex: ['sh_item_pump', 'sh_item_powder', 'sh_item_candle_lit', 'sh_item_candle_out'].every((k) => sc.textures.exists(k)),
+    };
+  });
+  check(
+    'Декор полок (v1.26): на полках — флакон-гель, пудра и горящая свеча (свои текстуры, не запечены в фон)',
+    shelf0.items.some((i) => i.id === 'pump') &&
+      shelf0.items.some((i) => i.id === 'powder') &&
+      shelf0.items.filter((i) => i.id === 'candle').length === 1 &&
+      shelf0.items.every((i) => i.id !== 'candle' || i.tex === 'sh_item_candle_lit') &&
+      shelf0.candleLit === true &&
+      shelf0.tex,
+    JSON.stringify({ items: shelf0.items, tex: shelf0.tex }),
+  );
+  // свеча: клик тушит и снова зажигает (по очереди для каждой свечи)
+  const candlePos = shelf0.items.find((i) => i.id === 'candle');
+  await clickWorld(candlePos.x, candlePos.y - 26);
+  await sleep(260);
+  const shelf1 = await page.evaluate(() => window.__GS_DEBUG__.salon.debugShelf());
+  await clickWorld(candlePos.x, candlePos.y - 26);
+  await sleep(260);
+  const shelf2 = await page.evaluate(() => window.__GS_DEBUG__.salon.debugShelf());
+  check(
+    'Свеча на полке (v1.26): клик тушит (текстура потушенной), повторный клик — снова горит',
+    shelf1.candleLit === false &&
+      shelf2.candleLit === true &&
+      shelf1.items.filter((i) => i.id === 'candle').every((i) => i.tex === 'sh_item_candle_out') &&
+      shelf2.items.filter((i) => i.id === 'candle').every((i) => i.tex === 'sh_item_candle_lit'),
+    JSON.stringify({ l0: shelf0.candleLit, l1: shelf1.candleLit, l2: shelf2.candleLit }),
+  );
+  // гель-флакон: подпрыгивает и возвращается на место; пудра: осыпаются частицы и сами исчезают
+  const spotPump = shelf0.items.find((i) => i.id === 'pump');
+  const spotPowder = shelf0.items.find((i) => i.id === 'powder');
+  await clickWorld(spotPump.x, spotPump.y - 30);
+  // в headless кадр может подвисать — ловим минимальное смещение за время прыжка
+  let pumpMid = 0;
+  for (let t = 0; t < 14; t++) {
+    await sleep(35);
+    const dy = await page.evaluate(() => window.__GS_DEBUG__.salon.debugShelf().items.find((i) => i.id === 'pump')?.dy ?? 0);
+    pumpMid = Math.min(pumpMid, dy);
+    if (pumpMid < -2) break;
+  }
+  await sleep(450);
+  const pumpEnd = await page.evaluate(() => window.__GS_DEBUG__.salon.debugShelf().items.find((i) => i.id === 'pump')?.dy ?? 0);
+  await clickWorld(spotPowder.x, spotPowder.y - 30);
+  await sleep(180);
+  const powderMid = await page.evaluate(() => window.__GS_DEBUG__.salon.debugShelf().particles);
+  await sleep(1300);
+  const powderEnd = await page.evaluate(() => window.__GS_DEBUG__.salon.debugShelf().particles);
+  check(
+    'Гель-флакон подпрыгивает при клике и возвращается на полку',
+    pumpMid < -2 && pumpEnd === 0,
+    JSON.stringify({ pumpMid, pumpEnd }),
+  );
+  check(
+    'Пудра осыпает частицы при клике, частицы тают и удаляются (нет утечки объектов)',
+    powderMid > 0 && powderEnd === 0,
+    JSON.stringify({ powderMid, powderEnd }),
+  );
   // v1.16: карточку «Ждём клиента» можно свернуть стрелочкой и вернуть обратно, хотя гостя ещё нет
   const clipIdle0 = await page.evaluate(() => {
     const sc = window.__GS_DEBUG__.salon;
@@ -412,6 +522,29 @@ async function main() {
   );
   await sleep(350);
   await shot('02-intro-luna.png');
+  // v1.26: маска загрязнения обрезана по силуэту питомца (оверлей ov_dirt больше не выходит за контур)
+  const dirtMask = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const key = sc.pet.dirtTextureKey;
+    const out = { key, clipped: sc.textures.exists('ov_dirt_luna_shaggy'), alpha: sc.pet.dirtImg.alpha, corner: -1, opaque: 0 };
+    if (out.clipped) {
+      try {
+        const src = sc.textures.get('ov_dirt_luna_shaggy').getSourceImage();
+        const c2 = src.getContext('2d');
+        const d = c2.getImageData(0, 0, src.width, src.height).data;
+        out.corner = d[3];
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 8) out.opaque++;
+      } catch (err) {
+        out.err = String(err);
+      }
+    }
+    return out;
+  });
+  check(
+    'Маска загрязнения (v1.26): у Луны — обрезанная по силуэту текстура ov_dirt_luna_shaggy (в углу прозрачно, пыль есть только на шерсти)',
+    dirtMask.key === 'ov_dirt_luna_shaggy' && dirtMask.clipped && dirtMask.alpha === 1 && dirtMask.corner === 0 && dirtMask.opaque > 500,
+    JSON.stringify(dirtMask),
+  );
 
   // пока окно заказа открыто, язычок карточки клиента скрыт (окно его перекрывает)
   const tabHidden = await page.evaluate(() => window.__GS_DEBUG__.salon.clipTab.visible);
@@ -685,6 +818,16 @@ async function main() {
   // --- мытьё → выбор уходового средства (свобода выбора из «Лавки мелочей»)
   s = await workUntil((x) => x.stage === 'care', 50000);
   check('Мытьё → окно выбора уходового средства «Чем ухаживаем?»', s?.stage === 'care' && s?.modal === 'careChoice', `stage=${s?.stage}, modal=${s?.modal}, dirt=${s?.dirt?.toFixed(2)}`);
+  // v1.26: после умывания маска загрязнения сброшена гарантированно — альфа 0, цель 0, текстура под текущую шерсть
+  const dirtCleared = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { alpha: sc.pet.dirtImg.alpha, target: sc.pet.overlayTarget.dirt, key: sc.pet.dirtTextureKey, trimmed: sc.textures.exists('ov_dirt_luna_trimmed') };
+  });
+  check(
+    'После умывания маска загрязнения сброшена полностью (альфа 0, цель 0, текстура под стриженую шерсть)',
+    dirtCleared.alpha === 0 && dirtCleared.target === 0 && dirtCleared.key === 'ov_dirt_luna_trimmed' && dirtCleared.trimmed,
+    JSON.stringify(dirtCleared),
+  );
   await sleep(450);
   await shot('08-care-choice.png');
   const careText = await page.evaluate(() => {
@@ -2558,6 +2701,32 @@ async function main() {
     Math.abs((camT2?.camZoom ?? 0) - 0.82) < 0.03 && camT2?.camMinZoom === 0.82 && Math.abs((camT2?.camX ?? 0) - 640) < 2,
     JSON.stringify({ z: camT2?.camZoom, min: camT2?.camMinZoom, x: camT2?.camX, y: camT2?.camY }),
   );
+  // v1.26: крылья зала — полки появляются в новых простенках и не перекрывают окна
+  let wingShelves = { sig: '', pump: 0, powder: 0, candle: 0, xs: [], overlaps: [] };
+  for (let t = 0; t < 30; t++) {
+    wingShelves = await page.evaluate(() => {
+      const d = window.__GS_DEBUG__.salon.debugShelf();
+      const count = (id) => d.items.filter((i) => i.id === id).length;
+      // мировые X полок: свеча стоит на x+208 (правая полка), флакон-гель — на x+19 (левая)
+      const xs = [
+        ...new Set([
+          ...d.items.filter((i) => i.id === 'candle').map((i) => i.x - 208),
+          ...d.items.filter((i) => i.id === 'pump').map((i) => i.x - 19),
+        ]),
+      ].sort((a, b) => a - b);
+      // окна основного зала и крыльев (x..x+228): полка шириной 226 не должна с ними пересекаться
+      const windows = [[56, 284], [996, 1224], [-292, -64], [-814, -586], [-1336, -1108], [1310, 1538], [1832, 2060]];
+      const overlaps = xs.filter((x) => windows.some(([a, b]) => x < b && x + 226 > a));
+      return { sig: d.sig, pump: count('pump'), powder: count('powder'), candle: count('candle'), xs, overlaps };
+    });
+    if (wingShelves.sig.includes('right:') && wingShelves.sig.includes('left:-1074')) break;
+    await sleep(150);
+  }
+  check(
+    'Расширение зала (v1.26): полки появились в крыльях (всего 5: 2 флакона-геля, 2 пудры, 3 свечи) и ни одна не перекрывает окна',
+    wingShelves.pump === 2 && wingShelves.powder === 2 && wingShelves.candle === 3 && wingShelves.xs.length === 5 && wingShelves.overlaps.length === 0,
+    JSON.stringify(wingShelves),
+  );
   await page.keyboard.press('Escape');
   await sleep(500);
   expectedCoins = (await renoState()).coins;
@@ -3350,8 +3519,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.25.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.25.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.26.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.26.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

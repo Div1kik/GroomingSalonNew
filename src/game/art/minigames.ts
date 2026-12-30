@@ -125,12 +125,14 @@ function face(key: string, c1: string, c2: string, border: string, art: string):
   ])}${rad('gl', [
     [0, '#FFFFFF', 0.8],
     [1, '#FFFFFF', 0],
-  ])}${SH}`;
+  ])}${dropShadow('fsh', 1.6, 1.6, '#8a4b4b', 0.24)}`;
+  // v1.26: цветная плитка почти во всю текстуру 96×96 (поля 2.5 px вместо 4–5), чтобы на сетке
+  // мордочка заполняла скруглённую клетку без пустого «белого» ободка
   const body = `
-    <g filter="url(#sh)">
-      <rect x="5" y="4" width="86" height="86" rx="26" fill="url(#bg)" stroke="${border}" stroke-width="3"/>
-      <rect x="13" y="8" width="70" height="24" rx="12" fill="#FFFFFF" opacity="0.38"/>
-      <circle cx="28" cy="22" r="30" fill="url(#gl)" opacity="0.6"/>
+    <g filter="url(#fsh)">
+      <rect x="2.5" y="2.5" width="91" height="91" rx="27" fill="url(#bg)" stroke="${border}" stroke-width="3.2"/>
+      <rect x="11" y="7" width="74" height="25" rx="12.5" fill="#FFFFFF" opacity="0.38"/>
+      <circle cx="28" cy="21" r="30" fill="url(#gl)" opacity="0.6"/>
       ${art}
     </g>`;
   return { key, w: 96, h: 96, svg: svgDoc(96, 96, body, defs) };

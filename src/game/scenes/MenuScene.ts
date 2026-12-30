@@ -54,6 +54,8 @@ export class MenuScene extends Phaser.Scene {
   private playBtn!: UIButton;
   private howBtn!: UIButton;
   private resetBtn!: UIButton;
+  private gamesBtn!: UIButton;
+  private leadersBtn!: UIButton;
   private aboutBtn!: Phaser.GameObjects.Container;
   private vkRow: Phaser.GameObjects.Container | null = null;
   /** Запрашивали ли уже показ баннера площадки в этом заходе в меню. */
@@ -751,19 +753,34 @@ export class MenuScene extends Phaser.Scene {
     this.resetBtn.setDepth(30);
 
     // v1.21: «Игровой уголок» доступен сразу из главного меню (те же лапки, рекорды и реклама)
-    const gamesBtn = new UIButton(this, {
-      x: 640,
+    this.gamesBtn = new UIButton(this, {
+      x: 506,
       y: 566,
-      w: 330,
+      w: 250,
       h: 52,
       icon: 'icon_games',
       label: i18n('Игровой уголок'),
       color: 'lavender',
-      fontSize: 22,
+      fontSize: 19,
       radius: 26,
-      onClick: () => this.openMinigames(),
+      onClick: () => this.openMinigames('lobby'),
     });
-    gamesBtn.setDepth(30);
+    this.gamesBtn.setDepth(30);
+
+    // v1.26: таблица лидеров мини-игр — отдельная кнопка на главном экране (вкладки «Три в ряд» / «Блоки»)
+    this.leadersBtn = new UIButton(this, {
+      x: 774,
+      y: 566,
+      w: 280,
+      h: 52,
+      icon: 'icon_trophy',
+      label: i18n('Таблица лидеров'),
+      color: 'gold',
+      fontSize: 19,
+      radius: 26,
+      onClick: () => this.openMinigames('leaders'),
+    });
+    this.leadersBtn.setDepth(30);
 
     this.soundBtn = iconButton(this, 1236, 44, this.store.data.muted ? 'icon_sound_off' : 'icon_sound_on', () => this.openSoundModal(), { size: 54 });
     this.soundBtn.setDepth(40);
@@ -898,10 +915,14 @@ export class MenuScene extends Phaser.Scene {
       this.playBtn.setPosition(640, 384).setScale(1.22);
       this.howBtn.setPosition(462, 498).setScale(1.18);
       this.resetBtn.setPosition(818, 498).setScale(1.18);
+      this.gamesBtn.setPosition(462, 566).setScale(1.08);
+      this.leadersBtn.setPosition(818, 566).setScale(1.08);
     } else {
       this.playBtn.setPosition(640, 392).setScale(1);
       this.howBtn.setPosition(506, 486).setScale(1);
       this.resetBtn.setPosition(774, 486).setScale(1);
+      this.gamesBtn.setPosition(506, 566).setScale(1);
+      this.leadersBtn.setPosition(774, 566).setScale(1);
     }
     this.playPulse?.stop();
     this.playPulse = this.tweens.add({
@@ -1054,8 +1075,11 @@ export class MenuScene extends Phaser.Scene {
     });
   }
 
-  /** «Игровой уголок» из главного меню (v1.21): лапки, рекорды и реклама — как в салоне. */
-  private openMinigames(): void {
+  /**
+   * «Игровой уголок» из главного меню (v1.21): лапки, рекорды и реклама — как в салоне.
+   * v1.26: `initial` = 'leaders' — сразу открыть таблицу лидеров мини-игр (кнопка «Таблица лидеров»).
+   */
+  private openMinigames(initial: 'lobby' | 'leaders' = 'lobby'): void {
     if (this.starting || !this.built || this.modal.isOpen) return;
     analytics.track('minigames_open', { menu: 1 });
     audio.unlock();
@@ -1072,7 +1096,7 @@ export class MenuScene extends Phaser.Scene {
         showInterstitial: () => this.hooks.showInterstitial(),
       });
       this.gamesUI = ui;
-      ui.open();
+      ui.open(initial);
     });
   }
 

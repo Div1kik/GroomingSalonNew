@@ -30,9 +30,22 @@ import {
 import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from './pets';
 import { ITEM_ICONS, WEAR_TEXTURES } from './items';
 import { decorSprite, decorIcon } from './decor';
+import { shelfItemDefs } from './salon';
 import { DECOR_ITEMS } from '../data/decor';
 
-export { salonBackgroundView, type BgView, type SalonBgOptions } from './salon';
+export {
+  salonBackgroundView,
+  shelfLayout,
+  shelfItemSpots,
+  shelfItemDefs,
+  SHELF_ITEM_KEYS,
+  SHELF_ITEM_ART,
+  type BgView,
+  type SalonBgOptions,
+  type ShelfPlacement,
+  type ShelfItemSpot,
+  type ShelfItemId,
+} from './salon';
 export { addSvgTexture } from './svg';
 
 export const PET_IDS: PetId[] = ['luna', 'barsik', 'mia', 'archi'];
@@ -42,6 +55,8 @@ export const FUR_STATES: FurState[] = ['shaggy', 'trimmed'];
 export const petKey = (id: PetId, fur: FurState, expr: Expression): string => `pet_${id}_${fur}_${expr}`;
 /** Кадр моргания (закрытые глаза, спокойная мордочка). */
 export const petBlinkKey = (id: PetId, fur: FurState): string => `pet_${id}_${fur}_blink`;
+/** Маска пыли, обрезанная по силуэту питомца в данной шерсти (v1.26). */
+export const petDirtKey = (id: PetId, fur: FurState): string => `ov_dirt_${id}_${fur}`;
 export const avatarKey = (id: PetId): string => `avatar_${id}`;
 
 /** Дизайновый размер питомца (мировые единицы), к которому нормализуются текстуры. */
@@ -162,6 +177,8 @@ export function buildSalonCoreDefs(): SvgDef[] {
   }
   // мини-игры (v1.13): мордочки зверят для плиток и фигурок
   for (const d of MG_FACES) defs.push(hires(d, f));
+  // интерактивный декор полок (v1.26): флакон-гель, пудра, свеча (горит/потушена), облачко пыльцы
+  for (const d of shelfItemDefs()) defs.push(hires(d, f));
   return defs;
 }
 
@@ -268,6 +285,7 @@ export function petKeysFor(id: PetId): string[] {
   for (const fur of FUR_STATES) {
     for (const expr of EXPRESSIONS) keys.push(petKey(id, fur, expr));
     keys.push(petBlinkKey(id, fur));
+    keys.push(petDirtKey(id, fur));
   }
   return keys;
 }
@@ -302,6 +320,37 @@ export async function ensurePetTextures(scene: Phaser.Scene, id: PetId, onlyFur?
     if (!scene.textures.exists(job.key)) await addSvgTexture(scene, job.key, job.svg);
     await yieldToMain();
   }
+  // маска пыли, обрезанная по силуэту (v1.26) — после того как готовы и питомец, и наложение
+  for (const fur of furs) composePetDirtTexture(scene, id, fur);
+}
+
+/**
+ * Маска загрязнения, обрезанная по силуэту питомца (v1.26).
+ *
+ * Раньше оверлей `ov_dirt` (520×520) рисовался поверх спрайта целиком, без привязки к контуру:
+ * пыль и пряди попадали за пределы силуэта, а после стрижки (шерсть становится уже) и умывания
+ * оставался «грязный ореол» вокруг питомца. Теперь пыль компонуется в canvas-текстуру через
+ * alpha-канал питомца (`source-in`) — маска всегда совпадает с текущей шерстью и не выходит за контур.
+ */
+export function composePetDirtTexture(scene: Phaser.Scene, id: PetId, fur: FurState): void {
+  const key = petDirtKey(id, fur);
+  const pKey = petKey(id, fur, 'normal');
+  if (scene.textures.exists(key) || !scene.textures.exists(pKey) || !scene.textures.exists('ov_dirt')) return;
+  const pet = scene.textures.get(pKey).getSourceImage() as unknown as HTMLImageElement | HTMLCanvasElement;
+  const dirt = scene.textures.get('ov_dirt').getSourceImage() as unknown as HTMLImageElement | HTMLCanvasElement;
+  const w = pet?.width ?? 0;
+  const h = pet?.height ?? 0;
+  if (!w || !h) return;
+  const ct = scene.textures.createCanvas(key, w, h);
+  if (!ct) return;
+  const ctx = ct.getContext();
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(pet, 0, 0, w, h);
+  // оставляем пыль только там, где у питомца непрозрачные пиксели
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.drawImage(dirt, 0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+  ct.refresh();
 }
 
 /** Одна текстура питомца (быстрый старт меню: нужен только happy-кадр). */
