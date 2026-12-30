@@ -3971,7 +3971,33 @@ export class SalonScene extends Phaser.Scene {
     this.updateTray(null);
     this.hideTutTip();
     this.refreshClipboardEmpty();
+    this.dismissPet();
     this.setPrompt(i18n('Салон открыт — ждём следующего гостя…'), 0, 'icon_paw', 0x7fd3a8);
+  }
+
+  /**
+   * v1.30: обслуженный питомец уходит из зала — счастливо убегает к двери и тает.
+   * Раньше он оставался стоять на сцене во время «свободной минутки» и поверх итогов дня.
+   */
+  private dismissPet(): void {
+    const root = this.pet.root;
+    if (!root.visible) return;
+    this.tweens.killTweensOf(root);
+    root.setAlpha(1);
+    this.tweens.add({ targets: root, x: 150, duration: 420, ease: 'Sine.easeIn' });
+    this.tweens.add({
+      targets: root,
+      alpha: 0,
+      duration: 220,
+      delay: 200,
+      ease: 'Sine.easeIn',
+      onComplete: () => {
+        // если за это время уже начался следующий гость — его не трогаем
+        if (this.current) return;
+        root.setVisible(false);
+        root.setAlpha(1);
+      },
+    });
   }
 
   /* ------------------------- «Свободная минутка» ------------------------- */
@@ -4008,16 +4034,17 @@ export class SalonScene extends Phaser.Scene {
         if (this.idleActive && !this.modal.isOpen) this.tryOpen('decor', () => this.openDecorModal());
       },
     });
+    // v1.30: кнопка «Позвать гостя» по размеру ближе к соседним (была заметно крупнее и спорила с ними)
     const btnCall = new UIButton(this, {
-      x: 210,
+      x: 185,
       y: 0,
-      w: 300,
-      h: 62,
+      w: 250,
+      h: 54,
       icon: 'icon_arrow',
       label: i18n('Позвать гостя'),
       color: 'pink',
-      fontSize: 22,
-      radius: 31,
+      fontSize: 20,
+      radius: 27,
       onClick: () => {
         if (this.idleActive) {
           audio.play('open');
@@ -4215,6 +4242,9 @@ export class SalonScene extends Phaser.Scene {
     this.hideStations();
     this.hidePawTargets();
     this.toolBox.setVisible(false);
+    // v1.30: могли остаться твины ухода предыдущего питомца — новый гость всегда приходит у двери видимым
+    this.tweens.killTweensOf(this.pet.root);
+    this.pet.root.setAlpha(1);
     this.pet.setPet(def.id);
     this.pet.root.setPosition(150, FLOOR_FEET_Y);
     this.pet.setOverlays({ dirt: 1, wet: 0, foam: 0 }, false);
@@ -7794,6 +7824,7 @@ export class SalonScene extends Phaser.Scene {
       stepProgress: c ? this.stepProgress(c) : 0,
       idle: this.idleActive,
       idleLeft: this.idleActive ? this.idleLeft : 0,
+      petVisible: this.pet.root.visible,
       nailsDone: c ? c.nailsDone : 0,
       paws,
       exotic: c ? !!c.def.exotic : false,

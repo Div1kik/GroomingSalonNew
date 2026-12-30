@@ -105,6 +105,8 @@ export const EN_MINIGAMES: Record<string, string> = {
   'Ник видят другие игроки в таблице (до 20 символов)': 'Other players see this nickname on the leaderboard (up to 20 characters)',
   'Ник не подошёл — попробуйте другой': 'That nickname is not allowed — try another',
   'Введите ник': 'Enter a nickname',
+  'Этот ник уже занят другим игроком — выберите другой': 'This nickname is already taken by another player — choose another',
+  'Смена ника переименует вашу запись в таблице — рекорд останется ваш': 'Changing the nickname renames your leaderboard entry — your score stays yours',
   'Ник сохранён — рекорд отправлен в таблицу': 'Nickname saved — your best score has been sent',
   'Сохранить': 'Save',
   '{0} (вы)': '{0} (you)',

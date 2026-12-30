@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.29.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.29.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.30.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.30.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -603,7 +603,7 @@ async function main() {
   await page.keyboard.press('Escape');
   await waitFor((x) => x.modal === null, 3000);
   await sleep(500);
-  await clickW(850, 612); // «Позвать гостя»
+  await clickW(825, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true, 12000);
   check('Появилась карточка заказа (немодальная)', s?.clientCardOpen === true && s?.modalOpen === false, `card=${s?.clientCardOpen}, modal=${s?.modal}`);
   check(
@@ -903,7 +903,7 @@ async function main() {
     let st = await waitFor((x) => x.idle === true || (x.clientCardOpen === true && x.petId === petId), 8000);
     if (st?.idle) {
       await sleep(350);
-      await clickW(850, 612); // кнопка «Позвать гостя» над полосой подсказки
+      await clickW(825, 612); // кнопка «Позвать гостя» над полосой подсказки
     }
     st = await waitFor((x) => x.clientCardOpen === true && x.petId === petId, 15000);
     return st;
@@ -1111,9 +1111,24 @@ async function main() {
   s = await waitFor((x) => x.idle === true, 6000);
   check('После клиента началась «свободная минутка» (окно на кастомизацию)', s?.idle === true && s?.stage === null && s?.modalOpen === false, `idle=${s?.idle}, stage=${s?.stage}`);
   const idleA = s;
-  await sleep(700);
-  const idleB = await snap();
+  // v1.30: обслуженный питомец убегает к двери и скрывается — на сцене его больше нет
+  const idleB = await waitFor((x) => x.petVisible === false, 3000, 100);
+  check('v1.30: питомец после визита уходит из зала (в «свободную минутку» его нет на сцене)', idleB?.petVisible === false, `petVisible=${idleB?.petVisible}`);
   check('Таймер простоя идёт, часы двигаются к приходу гостя', (idleB?.idleLeft ?? 99) < (idleA?.idleLeft ?? 0) && (idleB?.clock ?? 0) > (idleA?.clock ?? 0), `left ${idleA?.idleLeft?.toFixed(1)}→${idleB?.idleLeft?.toFixed(1)}, clock ${idleA?.clock?.toFixed(0)}→${idleB?.clock?.toFixed(0)}`);
+  // v1.30: кнопка «Позвать гостя» стала компактнее и по высоте близка к соседним
+  const idleBtns = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return {
+      play: [sc.idlePlayBtn.bw, sc.idlePlayBtn.bh],
+      reno: [sc.idleDecorBtn.bw, sc.idleDecorBtn.bh],
+      call: [sc.idleCallBtn.bw, sc.idleCallBtn.bh],
+    };
+  });
+  check(
+    'v1.30: кнопка «Позвать гостя» компактная (250×54) и по высоте не спорит с «Поиграть»/«Обустроить салон»',
+    idleBtns.call[0] === 250 && idleBtns.call[1] === 54 && idleBtns.play[1] === 46 && idleBtns.reno[1] === 46,
+    JSON.stringify(idleBtns),
+  );
   await shot('13-idle.png');
   // во время простоя можно обустроить салон: окно ремонта открывается с кнопки, таймер на паузе
   await clickW(560, 612); // «Обустроить салон»
@@ -2012,6 +2027,19 @@ async function main() {
     !!nickBtn && nickDlg.input === true && nickBad.nick === '' && nickBad.input === true && gText.includes('Ник не подошёл'),
     JSON.stringify({ nickDlg, nickBad }),
   );
+  // v1.30: в диалоге есть пояснение, что смена ника переименует запись; чужой ник из таблицы занять нельзя
+  check('v1.30: в диалоге ника есть пояснение «Смена ника переименует вашу запись в таблице — рекорд останется ваш»', gText.includes('Смена ника переименует вашу запись в таблице'), gText.slice(0, 200));
+  await page.fill('#gs-nick-input', 'мята-котик'); // ник другого игрока из таблицы (регистр не важен)
+  const nickSaveDup = await findTextPos('Сохранить');
+  if (nickSaveDup) await clickW(nickSaveDup.x, nickSaveDup.y);
+  await sleep(500);
+  gText = await gameText();
+  const nickDup = await page.evaluate(() => ({ nick: window.__GS_DEBUG__.store.data.profile.nick, input: !!document.getElementById('gs-nick-input') }));
+  check(
+    'v1.30: ник другого игрока из таблицы («Мята-котик») не сохраняется — «Этот ник уже занят другим игроком», диалог открыт',
+    nickDup.nick === '' && nickDup.input === true && gText.includes('Этот ник уже занят другим игроком'),
+    JSON.stringify({ nickDup, tail: gText.slice(-160) }),
+  );
   // нормальный ник → сохраняется, рекорды обеих игр уходят в RPC, в таблице появляются ник и место
   await page.fill('#gs-nick-input', 'Мастер Лапок');
   const nickSave2 = await findTextPos('Сохранить');
@@ -2093,7 +2121,7 @@ async function main() {
   // ================= 4. Второй клиент: обычный фен =================
   console.log('\n[4] Второй клиент (Барсик) — свой маршрут, ветка с обычным феном');
   await sleep(200);
-  await clickW(850, 612); // «Позвать гостя»
+  await clickW(825, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true && x.petId === 'barsik', 15000);
   check('Кнопка «Позвать гостя» сразу приводит следующего клиента', s?.clientCardOpen === true && s?.petId === 'barsik' && s?.idle === false, `pet=${s?.petId}, idle=${s?.idle}`);
   check('Второй клиент — Барсик (не любит воду)', s?.clientCardOpen === true && s?.petId === 'barsik', `pet=${s?.petId}, card=${s?.clientCardOpen}`);
@@ -3106,7 +3134,7 @@ async function main() {
   // v1.20: прогресс смены сохраняется между запусками — день продолжается с того же места
   check('После перезагрузки смена продолжается с того же места: свободная минутка и счётчик обслуженных (2) сохранён', s?.idle === true && s?.day === 1 && s?.servedToday === 2 && s?.queueLeft === 2, `day=${s?.day}, idle=${s?.idle}, served=${s?.servedToday}, queue=${s?.queueLeft}`);
   await sleep(500);
-  await clickW(850, 612); // «Позвать гостя»
+  await clickW(825, 612); // «Позвать гостя»
   s = await waitFor((x) => x.clientCardOpen === true, 12000);
   check('Гость приглашён кнопкой «Позвать гостя» (следующий по очереди — Мия)', s?.clientCardOpen === true && s?.idle === false && s?.petId === 'mia', `card=${s?.clientCardOpen}, idle=${s?.idle}, pet=${s?.petId}`);
   check('Маршрут Мии после перезагрузки тот же (стрижка → глазки → коготки …)', JSON.stringify(s?.route) === JSON.stringify(['cut', 'ears', 'nails', 'wash', 'care', 'towel', 'dry']), JSON.stringify(s?.route));
@@ -3174,7 +3202,7 @@ async function main() {
   s = await waitFor((x) => x.day === 2 && x.idle === true, 15000);
   check('День 2 начинается со свободной минутки', s?.day === 2 && s?.idle === true && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, idle=${s?.idle}`);
   await sleep(500);
-  await clickW(850, 612); // «Позвать гостя»
+  await clickW(825, 612); // «Позвать гостя»
   s = await waitFor((x) => x.day === 2 && x.clientCardOpen === true, 15000);
   check('Начался день 2 с новым клиентом', s?.day === 2 && s?.clientCardOpen === true && (s?.clock ?? 0) >= 600 && (s?.clock ?? 0) < 660, `day=${s?.day}, clock=${Math.round(s?.clock ?? 0)}, card=${s?.clientCardOpen}`);
   const day2 = await page.evaluate(() => {
@@ -3735,8 +3763,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.29.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.29.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.30.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.30.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');
@@ -3846,7 +3874,7 @@ async function main() {
   await vpage.waitForFunction(() => !!window.__GS_DEBUG__.salon, null, { timeout: 40000 });
   const vkIdle = await vwait((x) => x.idle === true, 10000);
   await vsleep(500);
-  await vpage.mouse.click(850, 612); // «Позвать гостя» (v1.15: гость приходит по приглашению)
+  await vpage.mouse.click(825, 612); // «Позвать гостя» (v1.15: гость приходит по приглашению)
   const vkIntro = await vwait((x) => x.clientCardOpen === true || x.stage !== null, 15000);
   await vsleep(400);
   void vkIdle;

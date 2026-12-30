@@ -213,6 +213,8 @@ export interface Snapshot {
   /** Зона «простоя» между клиентами (свободное время на обустройство). */
   idle: boolean;
   idleLeft: number;
+  /** Виден ли питомец на сцене (v1.30: обслуженный гость уходит из зала). */
+  petVisible: boolean;
   /** Коготки: сколько подстрижено из 4 и координаты целей. */
   nailsDone: number;
   paws: PawSnapshot[];

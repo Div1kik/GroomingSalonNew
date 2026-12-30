@@ -60,6 +60,7 @@ import {
   type GameId,
 } from '../data/minigames';
 import {
+  LEADERBOARD_GAMES,
   LEADERBOARD_TOP_SHOWN,
   NICK_MAX,
   cacheScores,
@@ -768,6 +769,21 @@ export class MinigamesUI {
     );
   }
 
+  /**
+   * v1.30: занят ли ник другим игроком. Проверяем уже загруженные (и закэшированные) таблицы
+   * обеих игр: чужой ник можно было бы взять, чтобы выдать себя за другого в рейтинге.
+   */
+  private isNickTakenByOther(nick: string): boolean {
+    const key = nick.trim().toLowerCase();
+    const myId = this.store.data.profile.id;
+    for (const g of LEADERBOARD_GAMES) {
+      const rows = this.leadersRows[g] ?? readCachedScores(g);
+      if (!rows) continue;
+      if (rows.some((r) => r.playerId !== myId && r.name.trim().toLowerCase() === key)) return true;
+    }
+    return false;
+  }
+
   /** Диалог ввода ника (v1.25): родное поле ввода (DOM) + «Сохранить»/«Отмена». */
   private openNickDialog(): void {
     if (this.disposed || !this.content || this.nickOverlay) return;
@@ -786,6 +802,14 @@ export class MinigamesUI {
     ov.add(g);
     ov.add(addText(sc, 0, -ph / 2 + 38, i18n('Ваш ник'), 26, COLORS.brown).setOrigin(0.5));
     ov.add(addText(sc, 0, -ph / 2 + 78, i18n('Ник видят другие игроки в таблице (до 20 символов)'), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0.5));
+    // v1.30: ник — только подпись записи; смена ника переименует её, рекорд остаётся за игроком
+    ov.add(
+      addText(sc, 0, -46, i18n('Смена ника переименует вашу запись в таблице — рекорд останется ваш'), 13.5, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        align: 'center',
+        wordWrap: { width: 500 },
+      }).setOrigin(0.5),
+    );
     this.nickErrorText = addText(sc, 0, 50, '', 15, '#D95F86', { fontStyle: 'normal' }).setOrigin(0.5);
     ov.add(this.nickErrorText);
 
@@ -825,6 +849,16 @@ export class MinigamesUI {
       const chk = validateNickname(input.value);
       if (!chk.ok) {
         if (this.nickErrorText) this.nickErrorText.setText(chk.reason === 'blocked' ? i18n('Ник не подошёл — попробуйте другой') : i18n('Введите ник'));
+        try {
+          input.focus();
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+      // v1.30: ник не должен совпадать с ником другого игрока в таблице (защита от подмены)
+      if (this.isNickTakenByOther(chk.value)) {
+        if (this.nickErrorText) this.nickErrorText.setText(i18n('Этот ник уже занят другим игроком — выберите другой'));
         try {
           input.focus();
         } catch {
