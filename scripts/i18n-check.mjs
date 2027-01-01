@@ -47,7 +47,7 @@ function readDict(file) {
 }
 
 const EN = new Map();
-for (const f of ['en-core.ts', 'en-data.ts', 'en-salon.ts', 'en-minigames.ts']) {
+for (const f of ['en-core.ts', 'en-data.ts', 'en-salon.ts', 'en-minigames.ts', 'en-hub.ts']) {
   for (const [k, v] of readDict(path.join(LOCALES, f))) EN.set(k, v);
 }
 

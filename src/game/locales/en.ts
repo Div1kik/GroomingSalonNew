@@ -9,10 +9,12 @@ import { EN_CORE } from './en-core';
 import { EN_DATA } from './en-data';
 import { EN_SALON } from './en-salon';
 import { EN_MINIGAMES } from './en-minigames';
+import { EN_HUB } from './en-hub';
 
 export const EN: Record<string, string> = {
   ...EN_CORE,
   ...EN_DATA,
   ...EN_SALON,
   ...EN_MINIGAMES,
+  ...EN_HUB,
 };

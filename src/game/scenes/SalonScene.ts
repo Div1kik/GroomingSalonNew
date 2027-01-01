@@ -28,6 +28,7 @@ import {
 } from '../data/items';
 import { GOALS, questTitle, weekOfDay } from '../data/quests';
 import { MAX_RENO, STYLES, TROPHIES, TROPHY_BY_ID, ZONES, type StyleId, type ZoneId } from '../data/renovation';
+import { ACHIEVEMENT_BY_ID, tierName } from '../data/achievements';
 import { GUESTS_PER_DAY, buildLeaderboard, guestsForDay, type GuestDef } from '../data/social';
 import {
   DECOR_BY_ID,
@@ -49,7 +50,7 @@ import {
   type DecorSlotDef,
 } from '../data/decor';
 import { OPEN_MINUTE, formatClock, formatDate, reputationTier, reputationTip, themeForClock, type Slot } from '../data/schedule';
-import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, levelProgress } from '../data/upgrades';
+import { LEVEL_UNLOCKS, MAX_LEVEL, UPGRADES, legendProgress, levelProgress } from '../data/upgrades';
 import { interestTier } from '../data/interest';
 import { DAY_EVENTS, eventDefForDay, eventForDay, type DayEventId } from '../data/events';
 import {
@@ -378,6 +379,8 @@ export class SalonScene extends Phaser.Scene {
   private renoFresh: string[] = [];
   private renoMsg = '';
   private pendingTrophyToasts: string[] = [];
+  /** v1.31: открытые ступени достижений (бронза/серебро/золото) — показываются тостами. */
+  private pendingAchToasts: Array<{ id: string; tier: number; reward: number }> = [];
 
   // «Обустройство салона»: расставленная мебель и окно обстановки
   private decorImgs: Phaser.GameObjects.Image[] = [];
@@ -686,6 +689,9 @@ export class SalonScene extends Phaser.Scene {
     void this.hooks.hideBanner();
 
     if (window.__GS_DEBUG__) window.__GS_DEBUG__.salon = this;
+    // v1.31: досчитываем достижения и показываем утешительный бонус за прошлую неделю, если он есть
+    this.collectAchievements();
+    this.time.delayedCall(1500, () => this.flushWeekConsolation(0));
 
     this.events.once('shutdown', () => {
       audio.stopAllLoops();
@@ -4880,6 +4886,7 @@ export class SalonScene extends Phaser.Scene {
       d.stats.exoticServed += 1;
       if (r.exoticBonus && r.stars === 3) d.stats.exoticPerfect += 1;
     }
+    if (r.vip) d.stats.vipServed = (d.stats.vipServed ?? 0) + 1;
     // книга знакомств: первый визит нового клиента — запись в альбом и бонус монетами
     if (r.firstMeet && r.clientId) {
       s.meetClient(r.clientId, breed);
@@ -4908,6 +4915,8 @@ export class SalonScene extends Phaser.Scene {
     // коллекция: новые трофеи за достижения (награда монетами начисляется сразу)
     const freshTrophies = s.ensureCollection();
     if (freshTrophies.length) this.pendingTrophyToasts.push(...freshTrophies);
+    // v1.31: достижения со ступенями (бронза/серебро/золото) — награды начисляются сразу
+    this.collectAchievements();
     // продуктовые счётчики (v1.22): локальная аналитика воронки
     analytics.track('visit_done', {
       stars: r.stars,
@@ -5102,6 +5111,14 @@ export class SalonScene extends Phaser.Scene {
           }).setOrigin(0.5, 0);
           content.add(gt);
           goalBottom += 10 + gt.height;
+        } else {
+          // v1.31: потолок уровней — опыт копит ранги легенды (бесконечный хвост)
+          const lp = legendProgress(sd.legendXp ?? 0);
+          const gt = addText(this, 0, goalBottom + 10, i18n('Ранг легенды {0} · до следующего ранга: {1} опыта', [lp.rank, lp.need - lp.current]), 15.5, '#B0791E', {
+            fontStyle: 'normal',
+          }).setOrigin(0.5, 0);
+          content.add(gt);
+          goalBottom += 10 + gt.height;
         }
         const nextSlot = this.slotIndex < this.schedule.length ? this.schedule[this.slotIndex] : null;
         const nd = nextSlot ? getPetDef(nextSlot.petId) : undefined;
@@ -5287,6 +5304,10 @@ export class SalonScene extends Phaser.Scene {
     if (d.level < MAX_LEVEL) {
       const p = levelProgress(d.xp);
       parts.push(i18n('До {0} уровня: {1} опыта', [d.level + 1, Math.max(0, p.need - p.current)]));
+    } else {
+      // v1.31: после потолка — прогресс ранга легенды вместо «до уровня»
+      const lp = legendProgress(d.legendXp ?? 0);
+      parts.push(i18n('Ранг легенды {0} · до следующего ранга: {1} опыта', [lp.rank, lp.need - lp.current]));
     }
     // ближайшая ещё закрытая система — чтобы после итогов дня было видно, к чему идти дальше
     const nextId = UNLOCK_IDS.find((id) => !this.store.isUnlocked(id));
@@ -5332,6 +5353,7 @@ export class SalonScene extends Phaser.Scene {
     void this.hooks.submitLeaderboardScore(d.stats.bestDayCoins, { day: d.day, level: d.level });
     const freshEnd = this.store.ensureCollection();
     if (freshEnd.length) this.pendingTrophyToasts.push(...freshEnd);
+    this.collectAchievements();
     void this.store.saveNow();
     this.refreshTopBar();
     this.refreshHudBadges();
@@ -5474,6 +5496,9 @@ export class SalonScene extends Phaser.Scene {
     const d = this.store.data;
     showToast(this, i18n('День {0} · {1} — салон открыт!', [d.day, formatDate(d.day)]), { icon: 'icon_calendar', y: 96 });
     this.announceUnlocks();
+    this.collectAchievements();
+    this.flushTrophyToasts();
+    this.flushWeekConsolation(1300);
     const evDay = this.dayEvent();
     if (evDay.id !== 'none') {
       this.time.delayedCall(950, () => {
@@ -5498,9 +5523,9 @@ export class SalonScene extends Phaser.Scene {
    * ==================================================================== */
 
   private flushTrophyToasts(): void {
-    if (this.pendingTrophyToasts.length === 0) return;
-    const list = this.pendingTrophyToasts.splice(0);
-    list.forEach((id, i) => {
+    const trophies = this.pendingTrophyToasts.splice(0).filter((id) => !!TROPHY_BY_ID[id]);
+    const achs = this.pendingAchToasts.splice(0);
+    trophies.forEach((id, i) => {
       const t = TROPHY_BY_ID[id];
       if (!t) return;
       this.time.delayedCall(i * 1100, () => {
@@ -5508,6 +5533,36 @@ export class SalonScene extends Phaser.Scene {
         showToast(this, i18n('Новый трофей: «{0}» — +{1} монет!', [t.name, t.reward]), { icon: 'icon_trophy', color: 'gold', y: this.toastY(), duration: 2600 });
         audio.play('quest');
       });
+    });
+    achs.forEach((a, i) => {
+      const def = ACHIEVEMENT_BY_ID[a.id];
+      if (!def) return;
+      this.time.delayedCall((trophies.length + i) * 1100, () => {
+        if (!this.scene.isActive()) return;
+        showToast(this, i18n('Достижение «{0}» — {1}! +{2} монет', [def.title, tierName(a.tier), a.reward]), { icon: 'icon_trophy', color: 'gold', y: this.toastY(), duration: 2600 });
+        audio.play('quest');
+      });
+    });
+  }
+
+  /** v1.31: проверка ступеней достижений — новые награды копятся для тостов. */
+  private collectAchievements(): void {
+    const fresh = this.store.ensureAchievements();
+    if (fresh.length) this.pendingAchToasts.push(...fresh);
+  }
+
+  /** v1.31: утешительный бонус за неполную неделю — показываем один раз. */
+  private flushWeekConsolation(delay = 0): void {
+    const c = this.store.takeWeekConsolation();
+    if (!c) return;
+    const text =
+      c.item && c.count > 0
+        ? i18n('Утешительный бонус за неделю {0}: +{1} монет и {2} бальзама', [c.week, c.coins, c.count])
+        : i18n('Утешительный бонус за неделю {0}: +{1} монет', [c.week, c.coins]);
+    this.time.delayedCall(delay, () => {
+      if (!this.scene.isActive()) return;
+      showToast(this, text, { icon: 'icon_gift', color: 'gold', y: 144, duration: 3200 });
+      audio.play('coin');
     });
   }
 
@@ -5519,6 +5574,7 @@ export class SalonScene extends Phaser.Scene {
     this.renoMsg = '';
     this.renoFresh = this.store.ensureCollection();
     if (this.renoFresh.length) audio.play('quest');
+    this.collectAchievements();
     const w = 1100;
     const h = 680;
     this.renoTabBtns = [];
@@ -7643,6 +7699,59 @@ export class SalonScene extends Phaser.Scene {
             update();
           });
 
+          // ----- v1.31: дополнительная (необязательная) цель мини-игр — не блокирует награды дня -----
+          {
+            const exY = 206;
+            const exH = 92;
+            addCard(body, this, leftX, exY, colW, exH, { fill: 0xfff8ea, fillAlpha: 0.94, border: 0xf0c060 });
+            body.add(addText(this, leftX + 18, exY + 16, i18n('Дополнительно · мини-игры'), 16, '#B0791E').setOrigin(0, 0.5));
+            const exTxt = addText(this, leftX + 18, exY + 40, '', 13.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+            body.add(exTxt);
+            const exBar = this.add.graphics();
+            body.add(exBar);
+            const exBtn = new UIButton(this, {
+              x: leftX + colW - 80,
+              y: exY + 64,
+              w: 136,
+              h: 40,
+              label: i18n('Получить'),
+              color: 'gold',
+              fontSize: 16,
+              radius: 20,
+              onClick: () => {
+                const reward = this.store.claimMgExtra('day');
+                if (reward) {
+                  audio.play('quest');
+                  showToast(this, i18n('Экстра-награда за мини-игры: +{0} монет!', [reward]), { icon: 'icon_games', y: this.toastY() });
+                  this.fx.coins(640, 420, 8);
+                  refreshModal();
+                }
+              },
+            });
+            body.add(exBtn);
+            const exUpdate = (): void => {
+              const info = this.store.mgExtraInfo();
+              const status = info.dayClaimed ? i18n(' · получено') : '';
+              exTxt.setText(
+                i18n('Сыграйте результативных партий: {0} / {1} · награда {2} монет{3}', [info.dayPlays, info.dayTarget, info.dayReward, status]),
+              );
+              const bw = colW - 190;
+              exBar.clear();
+              exBar.fillStyle(0xf3dcd2, 1);
+              exBar.fillRoundedRect(leftX + 18, exY + 58, bw, 12, 6);
+              const ratio = Phaser.Math.Clamp(info.dayPlays / Math.max(1, info.dayTarget), 0, 1);
+              if (ratio > 0) {
+                exBar.fillStyle(info.dayClaimed ? 0xa7e0cb : 0xffc24a, 1);
+                exBar.fillRoundedRect(leftX + 18, exY + 58, Math.max(12, bw * ratio), 12, 6);
+              }
+              exBtn.setVisible(!info.dayClaimed);
+              exBtn.setEnabled(info.dayClaimable);
+              exBtn.setLabel(info.dayClaimable ? i18n('Получить +{0}', [info.dayReward]) : i18n('Получить'));
+            };
+            this.questRefreshFns.push(exUpdate);
+            exUpdate();
+          }
+
           // ----- Цели салона -----
           body.add(addText(this, rightX, -h / 2 + 106, i18n('Цели салона'), 22, COLORS.brown).setOrigin(0, 0.5));
           GOALS.forEach((goal, idx) => {
@@ -7700,9 +7809,18 @@ export class SalonScene extends Phaser.Scene {
     const wk = weekOfDay(this.store.data.day);
     const firstDay = (wk - 1) * 7 + 1;
     body.add(addText(this, leftX, -h / 2 + 106, i18n('Недельные заказы · неделя {0}', [wk]), 22, COLORS.brown).setOrigin(0, 0.5));
-    body.add(
-      addText(this, leftX + colW, -h / 2 + 106, i18n('дни {0}–{1} · обновляются каждую неделю', [firstDay, firstDay + 6]), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5),
-    );
+    const cons = this.store.data.weekConsolation;
+    if (cons) {
+      const ctext =
+        cons.item && cons.count > 0
+          ? i18n('за неделю {0} — утешительный бонус: +{1} монет и {2} бальзама', [cons.week, cons.coins, cons.count])
+          : i18n('за неделю {0} — утешительный бонус: +{1} монет', [cons.week, cons.coins]);
+      body.add(addText(this, leftX + colW, -h / 2 + 106, ctext, 15, '#B0791E', { fontStyle: 'bold' }).setOrigin(1, 0.5));
+    } else {
+      body.add(
+        addText(this, leftX + colW, -h / 2 + 106, i18n('дни {0}–{1} · обновляются каждую неделю', [firstDay, firstDay + 6]), 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5),
+      );
+    }
     this.store.ensureWeekGoals();
     const goals = this.store.data.weekGoals.goals;
     goals.forEach((q0, idx) => {
@@ -7758,7 +7876,8 @@ export class SalonScene extends Phaser.Scene {
     });
     // Альбом пород (v1.21): какие породы уже встречались
     const ay = -h / 2 + 126 + goals.length * 118 + 4;
-    const ah = Math.max(92, h / 2 - ay - 16);
+    // v1.31: альбом компактнее — под ним необязательная недельная экстра-цель мини-игр (в пределах окна)
+    const ah = 92;
     addCard(body, this, leftX, ay, colW, ah, { fill: 0xfff8ea, fillAlpha: 0.92, radius: 18 });
     const breeds = this.store.data.metBreeds ?? [];
     body.add(addText(this, leftX + 22, ay + 14, i18n('Альбом пород: {0}', [breeds.length]), 20, COLORS.brown).setOrigin(0, 0));
@@ -7770,6 +7889,59 @@ export class SalonScene extends Phaser.Scene {
       }).setOrigin(0, 0),
     );
     body.add(addText(this, leftX + colW - 22, ay + 18, i18n('за новые породы — трофеи в «Ремонт → Коллекция»'), 14, '#B0791E', { fontStyle: 'normal' }).setOrigin(1, 0));
+
+    // ----- v1.31: дополнительная (необязательная) недельная цель мини-игр -----
+    {
+      const ey = ay + ah + 4;
+      const eh = Math.min(58, Math.max(46, h / 2 - 36 - ey));
+      addCard(body, this, leftX, ey, colW, eh, { fill: 0xfff8ea, fillAlpha: 0.94, border: 0xf0c060, radius: 16 });
+      body.add(addText(this, leftX + 20, ey + 14, i18n('Дополнительно · мини-игры за неделю'), 15, '#B0791E').setOrigin(0, 0.5));
+      const wyTxt = addText(this, leftX + 20, ey + 33, '', 12.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
+      body.add(wyTxt);
+      const wyBar = this.add.graphics();
+      body.add(wyBar);
+      const wyBtn = new UIButton(this, {
+        x: leftX + colW - 86,
+        y: ey + eh / 2,
+        w: 146,
+        h: 36,
+        label: i18n('Получить'),
+        color: 'gold',
+        fontSize: 14.5,
+        radius: 18,
+        onClick: () => {
+          const reward = this.store.claimMgExtra('week');
+          if (reward) {
+            audio.play('quest');
+            showToast(this, i18n('Экстра-награда за мини-игры: +{0} монет!', [reward]), { icon: 'icon_games', y: this.toastY() });
+            this.fx.coins(640, 420, 10);
+            refreshModal();
+          }
+        },
+      });
+      body.add(wyBtn);
+      const wyUpdate = (): void => {
+        const info = this.store.mgExtraInfo();
+        const status = info.weekClaimed ? i18n(' · получено') : '';
+        wyTxt.setText(
+          i18n('Результативных партий за неделю: {0} / {1} · награда {2} монет{3}', [info.weekPlays, info.weekTarget, info.weekReward, status]),
+        );
+        const bw = colW - 210;
+        wyBar.clear();
+        wyBar.fillStyle(0xf3dcd2, 1);
+        wyBar.fillRoundedRect(leftX + 20, ey + eh - 13, bw, 10, 5);
+        const ratio = Phaser.Math.Clamp(info.weekPlays / Math.max(1, info.weekTarget), 0, 1);
+        if (ratio > 0) {
+          wyBar.fillStyle(info.weekClaimed ? 0xa7e0cb : 0xffc24a, 1);
+          wyBar.fillRoundedRect(leftX + 20, ey + eh - 13, Math.max(12, bw * ratio), 10, 5);
+        }
+        wyBtn.setVisible(!info.weekClaimed);
+        wyBtn.setEnabled(info.weekClaimable);
+        wyBtn.setLabel(info.weekClaimable ? i18n('Получить +{0}', [info.weekReward]) : i18n('Получить'));
+      };
+      this.questRefreshFns.push(wyUpdate);
+      wyUpdate();
+    }
   }
 
   /* ======================================================================

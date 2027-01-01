@@ -21,6 +21,7 @@ import type { PetDef } from './game/types';
 import { audio } from './game/systems/AudioEngine';
 import { viewport, snapLayoutOnCanvas, type Layout } from './game/systems/Viewport';
 import type { MinigamesUI } from './game/ui/minigames';
+import type { HubUI } from './game/ui/hub';
 import { analytics, mountStatsOverlay } from './game/systems/Analytics';
 
 export interface GSDebug {
@@ -30,6 +31,8 @@ export interface GSDebug {
   salon: SalonScene | null;
   /** Открытое окно мини-игр (v1.13) — для автотестов и консоли разработчика. */
   games: MinigamesUI | null;
+  /** Открытый хаб «Рейтинги и достижения» (v1.31). */
+  hub: HubUI | null;
   errors: string[];
   viewport: typeof viewport;
   audio: typeof audio;
@@ -64,7 +67,7 @@ async function start(): Promise<void> {
   // сброс дневной статистики при каждом запуске/перезагрузке страницы
   store.prepareDay();
 
-  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, games: null, errors: [], viewport, audio, petDef: getPetDef, generatePet: generatePetDef, analytics };
+  const debug: GSDebug = { game: null as unknown as Phaser.Game, store, platform, salon: null, games: null, hub: null, errors: [], viewport, audio, petDef: getPetDef, generatePet: generatePetDef, analytics };
   window.__GS_DEBUG__ = debug;
   window.addEventListener('error', (e) => {
     debug.errors.push(String(e.message));

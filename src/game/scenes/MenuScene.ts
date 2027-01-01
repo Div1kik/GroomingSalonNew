@@ -11,6 +11,7 @@ import { AGE_RATING, COMPANY_NAME, GAME_NAME, LEGAL_SHORT, SUPPORT_URL } from '.
 import { addSoundControls } from '../ui/soundPanel';
 import { APK_DOWNLOAD_URL, APP_VERSION, APP_VERSION_CODE, UPDATE_MANIFEST_URL, type NativeUpdater, type UpdateInfo } from '../version';
 import { MinigamesUI } from '../ui/minigames';
+import { HubUI, type HubTab } from '../ui/hub';
 import { unlockRequirementText } from '../data/unlocks';
 import type { AdPlacementId } from '../data/economy';
 import { analytics } from '../systems/Analytics';
@@ -37,6 +38,8 @@ export class MenuScene extends Phaser.Scene {
   private updateBtn: UIButton | null = null;
   /** «Игровой уголок» из главного меню (v1.21). */
   private gamesUI: MinigamesUI | null = null;
+  /** Хаб «Рейтинги и достижения» (v1.31). */
+  private hubUI: HubUI | null = null;
 
   private bgImg: Phaser.GameObjects.Image | null = null;
   private bgKey = '';
@@ -86,6 +89,7 @@ export class MenuScene extends Phaser.Scene {
     this.updateShown = false;
     this.updateBtn = null;
     this.gamesUI = null;
+    this.hubUI = null;
     this.modal = new ModalHost(this);
     // меню не панорамирует: «экранная подложка» в исходных координатах
     resetOverlay();
@@ -100,6 +104,8 @@ export class MenuScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.gamesUI?.dispose();
       this.gamesUI = null;
+      this.hubUI?.dispose();
+      this.hubUI = null;
       if (this.bgKey && this.textures.exists(this.bgKey)) this.textures.remove(this.bgKey);
       void this.hooks?.hideBanner();
     });
@@ -113,7 +119,7 @@ export class MenuScene extends Phaser.Scene {
           this.onPrimary();
         }
       } else if (ev.key === 'Escape' && this.modal.isOpen) {
-        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update' || this.modal.name === 'about' || this.modal.name === 'games') this.modal.close();
+        if (this.modal.name === 'confirm' || this.modal.name === 'sound' || this.modal.name === 'howto' || this.modal.name === 'update' || this.modal.name === 'about' || this.modal.name === 'games' || this.modal.name === 'hub') this.modal.close();
       }
     });
 
@@ -768,18 +774,18 @@ export class MenuScene extends Phaser.Scene {
     });
     this.gamesBtn.setDepth(30);
 
-    // v1.26: таблица лидеров мини-игр — отдельная кнопка на главном экране (вкладки «Три в ряд» / «Блоки»)
+    // v1.31: хаб «Рейтинги и достижения» — лидеры мини-игр и салона, достижения, гости, развитие сети
     this.leadersBtn = new UIButton(this, {
       x: 774,
       y: 566,
       w: 280,
       h: 52,
       icon: 'icon_trophy',
-      label: i18n('Таблица лидеров'),
+      label: i18n('Рейтинги и достижения'),
       color: 'gold',
-      fontSize: 19,
+      fontSize: 18,
       radius: 26,
-      onClick: () => this.tryOpenGames('leaders'),
+      onClick: () => this.openHub('ratings'),
     });
     this.leadersBtn.setDepth(30);
 
@@ -925,10 +931,11 @@ export class MenuScene extends Phaser.Scene {
       this.gamesBtn.setPosition(506, 566).setScale(1);
       this.leadersBtn.setPosition(774, 566).setScale(1);
     }
-    // v1.27: «Игровой уголок» и «Таблица лидеров» приглушены, пока мини-игры не открыты
+    // v1.27: «Игровой уголок» приглушён, пока мини-игры не открыты;
+    // v1.31: хаб «Рейтинги и достижения» доступен сразу — достижения и гости видны с первого дня
     const gamesLocked = !this.store.isUnlocked('games');
     this.gamesBtn.setAlpha(gamesLocked ? 0.5 : 1);
-    this.leadersBtn.setAlpha(gamesLocked ? 0.5 : 1);
+    this.leadersBtn.setAlpha(1);
     this.playPulse?.stop();
     this.playPulse = this.tweens.add({
       targets: this.playBtn,
@@ -1078,6 +1085,23 @@ export class MenuScene extends Phaser.Scene {
         this.modal.primaryAction = () => this.modal.close();
       },
     });
+  }
+
+  /** Хаб «Рейтинги и достижения» (v1.31) из главного меню. */
+  private openHub(initial: HubTab = 'ratings'): void {
+    if (this.starting || !this.built || this.modal.isOpen) return;
+    analytics.track('hub_open', { [initial]: 1 });
+    audio.unlock();
+    audio.startAmbient();
+    audio.play('click');
+    const ui = new HubUI(this, this.modal, this.store, {
+      onCoins: () => this.refreshStatsCard(),
+      onClosed: () => {
+        if (this.hubUI === ui) this.hubUI = null;
+      },
+    });
+    this.hubUI = ui;
+    ui.open(initial);
   }
 
   /** Кнопки «Игровой уголок» / «Таблица лидеров» в меню: пока мини-игры не открыты — подсказка. */

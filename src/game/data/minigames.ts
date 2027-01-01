@@ -97,6 +97,37 @@ export const MG_HINTS_PER_RUN = 3;
 /** Сколько подсказок даёт один рекламный ролик (одна тратится сразу на показ подсказки). */
 export const MG_HINT_AD_GRANT = 2;
 
+/* =========================================================================
+ *  Прогрессивный бонус за партию и экстра-цели дня/недели (v1.31)
+ *  Бонус уровня — надбавка к оплате за результативную партию: растёт с уровнем
+ *  салона (со 2-го) и с рангом легенды. На 1 уровне и без ранга бонуса нет —
+ *  награда за партию остаётся прежней (12/12/10 монет).
+ * ========================================================================= */
+
+/** Прогрессивный бонус к награде за партию: доля от базовой награды (0.05 за уровень выше 1 + 0.03 за ранг легенды). */
+export function mgLevelBonus(base: number, level: number, legendRank = 1): number {
+  const pct = Math.max(0, level - 1) * 0.05 + Math.max(0, legendRank - 1) * 0.03;
+  if (pct <= 0) return 0;
+  return Math.round(base * Math.min(1, pct));
+}
+
+/** Сколько результативных партий нужно для экстра-цели дня. */
+export function mgExtraDayTarget(level: number): number {
+  return level >= 4 ? 3 : 2;
+}
+
+/** Сколько результативных партий нужно для экстра-цели недели. */
+export function mgExtraWeekTarget(level: number): number {
+  return level >= 4 ? 9 : 6;
+}
+
+/** Награда экстра-цели (монеты): прогрессирует с уровнем салона и рангом легенды. */
+export function mgExtraReward(kind: 'day' | 'week', level: number, legendRank = 1): number {
+  const base = kind === 'day' ? 25 + 5 * level : 100 + 20 * level;
+  const legend = Math.max(0, legendRank - 1) * (kind === 'day' ? 5 : 20);
+  return base + legend;
+}
+
 /** Сохранение мини-игр (внутри SaveData). */
 export interface MinigamesSave {
   /** День, к которому относится счётчик paidWins. */

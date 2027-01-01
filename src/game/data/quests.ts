@@ -119,6 +119,35 @@ export function generateWeeklyGoals(week: number, level: number): QuestState[] {
   });
 }
 
+/**
+ * v1.31: гуманный утешительный бонус за неполную неделю.
+ * Вызывается при смене игровой недели: выполненные, но не забранные заказы
+ * засчитываются полностью, а за недоделанные начисляется 20% награды пропорционально
+ * прогрессу (утешительный приз) — прогресс не сгорает впустую.
+ */
+export function weeklyConsolation(goals: QuestState[]): { coins: number; items: Record<string, number> } {
+  let coins = 0;
+  const items: Record<string, number> = {};
+  let partial = 0;
+  for (const q of goals) {
+    if (q.claimed) continue;
+    const ratio = Math.max(0, Math.min(1, q.progress / Math.max(1, q.target)));
+    if (ratio <= 0) continue;
+    if (ratio >= 1) {
+      coins += q.reward;
+    } else {
+      const part = Math.floor(q.reward * 0.2 * ratio);
+      coins += part;
+      if (part > 0) partial += 1;
+    }
+  }
+  // + небольшой запас средств ухода, если неделя шла, но до конца не дотянули
+  if (partial > 0 || coins > 0) {
+    items.care_balm = Math.min(3, Math.max(1, Math.ceil(partial / 2)));
+  }
+  return { coins, items };
+}
+
 export interface GoalDef {
   id: string;
   title: string;

@@ -293,6 +293,14 @@ export function petKeysFor(id: PetId): string[] {
 /** Уступает очередь браузеру, чтобы между тяжёлыми растеризациями успели пройти кадр и ввод. */
 const yieldToMain = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Лениво создаёт только аватар питомца (для каталога гостей и списков — без полного набора поз). */
+export async function ensureAvatar(scene: Phaser.Scene, id: PetId): Promise<void> {
+  const key = avatarKey(id);
+  if (scene.textures.exists(key)) return;
+  const pf = petFactor();
+  await addSvgTexture(scene, key, hires({ key, svg: avatarSVG(id, 'happy'), w: 240, h: 240 }, pf >= 1.25 ? 1.25 : 1).svg);
+}
+
 /**
  * Лениво генерирует текстуры питомца: для одного состояния шерсти (5 шт.) или для обоих (10 шт.).
  * Текстуры создаются по одной с уступом кадру — без «залипания» на несколько кадров подряд.

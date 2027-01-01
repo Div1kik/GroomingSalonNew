@@ -10,6 +10,31 @@ export const XP_THRESHOLDS = [0, 80, 200, 400, 700, 1100, 1600, 2300, 3200];
 
 export const MAX_LEVEL = XP_THRESHOLDS.length;
 
+/**
+ * «Бесконечный хвост» (v1.31): после потолка уровней (9) опыт копит ранги легенды.
+ * Ранг растёт без потолка и не сбрасывает прогресс — даёт бейдж в лидербордах,
+ * ускоренное появление редких гостей и шаги к «развитию сети» (см. data/achievements.ts).
+ */
+export const LEGEND_XP_STEP = 500;
+
+/** Ранг легенды по накопленному опыту (1 — сразу после 9 уровня). */
+export function legendRankForXp(legendXp: number): number {
+  return 1 + Math.floor(Math.max(0, legendXp) / LEGEND_XP_STEP);
+}
+
+/** Прогресс до следующего ранга легенды. */
+export function legendProgress(legendXp: number): { rank: number; current: number; need: number; ratio: number } {
+  const xp = Math.max(0, legendXp);
+  const rank = legendRankForXp(xp);
+  const current = xp % LEGEND_XP_STEP;
+  return { rank, current, need: LEGEND_XP_STEP, ratio: current / LEGEND_XP_STEP };
+}
+
+/** Подпись ранга для лидербордов и карточек. */
+export function legendTitle(rank: number): string {
+  return i18n('Легенда · ранг {0}', [rank]);
+}
+
 export function levelForXp(xp: number): number {
   let level = 1;
   for (let i = 0; i < XP_THRESHOLDS.length; i++) {

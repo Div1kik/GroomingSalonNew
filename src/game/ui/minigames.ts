@@ -79,6 +79,7 @@ import { addCard, addCloseButton, addModalHeader } from './infoModals';
 import { analytics } from '../systems/Analytics';
 import { addText, COLORS, drawPanel, showToast, UIButton, type ModalHost } from './widgets';
 import { i18n } from '../i18n';
+import { legendRankForXp, MAX_LEVEL } from '../data/upgrades';
 
 // v1.15: окно «Игрового уголка» почти во весь экран (1280×720) — поля и интерфейс крупнее
 const MW = 1250;
@@ -157,6 +158,9 @@ export interface WinResult {
   coins: number;
   paid: boolean;
   best: boolean;
+  /** v1.31: базовая награда за партию и прогрессивный бонус уровня салона/легенды. */
+  base?: number;
+  levelBonus?: number;
 }
 
 export interface MinigamesOpts {
@@ -672,7 +676,14 @@ export class MinigamesUI {
           c.add(hl);
         }
         c.add(addText(sc, -484, y, String(i + 1), 15, mine ? '#D95F86' : COLORS.brownSoft, { fontStyle: mine ? 'bold' : 'normal' }).setOrigin(0.5));
-        c.add(addText(sc, -446, y, mine ? i18n('{0} (вы)', [row.name]) : row.name, 15.5, mine ? '#D95F86' : COLORS.brown).setOrigin(0, 0.5));
+        const dNow = this.store.data;
+        const myLabel =
+          mine && dNow.level >= MAX_LEVEL
+            ? `★${legendRankForXp(dNow.legendXp ?? 0)} ` + i18n('{0} (вы)', [row.name])
+            : mine
+              ? i18n('{0} (вы)', [row.name])
+              : row.name;
+        c.add(addText(sc, -446, y, myLabel, 15.5, mine ? '#D95F86' : COLORS.brown).setOrigin(0, 0.5));
         c.add(addText(sc, 136, y, String(row.score), 15.5, mine ? '#D95F86' : GOLD_TEXT).setOrigin(1, 0.5));
       });
       if (failed) {
@@ -1326,7 +1337,11 @@ abstract class BaseGame {
 
   /** Текст о награде под кнопками. */
   protected rewardText(res?: WinResult): string {
-    if (res && res.coins > 0) return i18n('+{0} монет', [res.coins]);
+    if (res && res.coins > 0) {
+      // v1.31: прогрессивный бонус за партию (уровень салона / ранг легенды) показываем в итоге
+      if ((res.levelBonus ?? 0) > 0) return i18n('+{0} монет (в т.ч. бонус уровня +{1})', [res.coins, res.levelBonus]);
+      return i18n('+{0} монет', [res.coins]);
+    }
     if (this.score < MG_PAY_MIN[this.id]) return i18n('Наберите {0} очков — и партия принесёт монеты', [MG_PAY_MIN[this.id]]);
     return i18n('Награды на сегодня закончились — играйте в удовольствие!');
   }

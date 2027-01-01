@@ -235,8 +235,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.30.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.30.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.31.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.31.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -294,7 +294,7 @@ async function main() {
   });
   check(
     'Разблокировки (v1.27): на свежем сохранении открыт только уход — «Игровой уголок» приглушён, не открывается и подсказывает «Откроется на 4-й день или на 4 уровне»',
-    lockedInfo.modal === null && lockedInfo.games === null && lockedInfo.text.includes('Откроется на 4-й день или на 4 уровне') && lockedInfo.alpha.games < 0.7 && lockedInfo.alpha.leaders < 0.7 && !lockedInfo.unlocked.games && !lockedInfo.unlocked.reno && !lockedInfo.unlocked.quests && !lockedInfo.unlocked.upgrades && !lockedInfo.unlocked.decor,
+    lockedInfo.modal === null && lockedInfo.games === null && lockedInfo.text.includes('Откроется на 4-й день или на 4 уровне') && lockedInfo.alpha.games < 0.7 && lockedInfo.alpha.leaders === 1 && !lockedInfo.unlocked.games && !lockedInfo.unlocked.reno && !lockedInfo.unlocked.quests && !lockedInfo.unlocked.upgrades && !lockedInfo.unlocked.decor,
     JSON.stringify({ modal: lockedInfo.modal, unlocked: lockedInfo.unlocked, alpha: lockedInfo.alpha, textTail: lockedInfo.text.slice(-120) }),
   );
   const unlockLogic = await page.evaluate(() => {
@@ -406,32 +406,181 @@ async function main() {
   });
   await clickW(774, 566);
   await sleep(900);
-  const menuLeaders = await page.evaluate(() => {
-    const g = window.__GS_DEBUG__.games;
-    const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
-    const out = [];
-    const walk = (o) => {
-      if (!o) return;
-      if (typeof o.text === 'string') out.push(o.text);
-      if (Array.isArray(o.list)) o.list.forEach(walk);
-    };
-    walk(sc.modal.panel);
-    return { modal: sc.modal.name ?? null, screen: g?.screen ?? null, game: g?.leadersGame ?? null, text: out.join(' | ') };
-  });
+  // v1.31: хаб «Рейтинги и достижения» (лидеры, достижения со ступенями, каталог гостей, развитие сети)
+  const hubText = () =>
+    page.evaluate(() => {
+      const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+      const out = [];
+      const walk = (o) => {
+        if (!o) return;
+        if (typeof o.text === 'string') out.push(o.text);
+        if (Array.isArray(o.list)) o.list.forEach(walk);
+      };
+      walk(sc.modal.panel);
+      const h = window.__GS_DEBUG__.hub;
+      return { modal: sc.modal.name ?? null, tab: h?.tab ?? null, rating: h?.rating ?? null, text: out.join(' | ') };
+    });
+  const findHubTextPos = (pfx) =>
+    page.evaluate((prefix) => {
+      const sc = window.__GS_DEBUG__.game.scene.getScenes(true)[0];
+      let found = null;
+      const walk = (o, ax, ay) => {
+        if (!o || found) return;
+        const x = ax + (o.x || 0);
+        const y = ay + (o.y || 0);
+        if (typeof o.text === 'string' && o.text.startsWith(prefix)) {
+          found = { x, y };
+          return;
+        }
+        if (Array.isArray(o.list)) o.list.forEach((c) => walk(c, x, y));
+      };
+      walk(sc.modal.panel, 0, 0);
+      return found;
+    }, pfx);
+  const menuHub = await hubText();
   check(
-    '«Таблица лидеров» в главном меню (v1.26): отдельная кнопка сразу открывает таблицу — вкладки «Три в ряд» и «Блоки», ник и рекорд на месте',
-    menuLeaders.modal === 'games' && menuLeaders.screen === 'leaders' && menuLeaders.game === 'match3' && menuLeaders.text.includes('Таблица лидеров') && menuLeaders.text.includes('Три в ряд') && menuLeaders.text.includes('Блоки') && menuLeaders.text.includes('Задать ник') && menuLeaders.text.includes('Ваш рекорд'),
-    JSON.stringify({ modal: menuLeaders.modal, screen: menuLeaders.screen, game: menuLeaders.game, tail: menuLeaders.text.slice(-140) }),
+    'Хаб «Рейтинги и достижения» (v1.31): кнопка в меню открывает окно с вкладками «Рейтинги», «Достижения», «Гости», «Развитие сети»; во вкладке рейтингов есть «Три в ряд», «Блоки» и «Салоны района»',
+    menuHub.modal === 'hub' && menuHub.tab === 'ratings' && menuHub.text.includes('Рейтинги и достижения') && menuHub.text.includes('Рейтинги') && menuHub.text.includes('Достижения') && menuHub.text.includes('Гости') && menuHub.text.includes('Развитие сети') && menuHub.text.includes('Три в ряд') && menuHub.text.includes('Блоки') && menuHub.text.includes('Салоны района') && (menuHub.text.includes('Пока рекордов нет') || menuHub.text.includes('Загружаем рекорды')),
+    JSON.stringify(menuHub).slice(0, 320),
   );
-  await shot('01c-menu-leaders.png');
+  await shot('01c-menu-hub.png');
+  const achTabPos = await findHubTextPos('Достижения');
+  if (achTabPos) await clickW(achTabPos.x, achTabPos.y);
+  await sleep(500);
+  const hubAch = await hubText();
+  check(
+    'Хаб → «Достижения» (v1.31): ступени Бронза/Серебро/Золото, фильтры категорий, прогресс и награды ступеней',
+    hubAch.tab === 'achievements' && hubAch.text.includes('Открыто:') && hubAch.text.includes('Бронза') && hubAch.text.includes('Серебро') && hubAch.text.includes('Золото') && hubAch.text.includes('Прогресс:') && hubAch.text.includes('Груминг') && hubAch.text.includes('Команда') && hubAch.text.includes('Мини-игры'),
+    hubAch.text.slice(0, 300),
+  );
+  await shot('01c2-hub-achievements.png');
+  const guestsTabPos = await findHubTextPos('Гости');
+  if (guestsTabPos) await clickW(guestsTabPos.x, guestsTabPos.y);
+  await sleep(1000);
+  const hubGuests = await hubText();
+  check(
+    'Хаб → «Гости» (v1.31): каталог посетителей (Луна, Барсик, эксклюзивные Тимоша/Гоша/Буся) со статусами книги знакомств',
+    hubGuests.tab === 'guests' && hubGuests.text.includes('Книга знакомств') && hubGuests.text.includes('Луна') && hubGuests.text.includes('Барсик') && hubGuests.text.includes('Тимоша') && hubGuests.text.includes('Эксклюзив') && hubGuests.text.includes('Ещё не встречались'),
+    hubGuests.text.slice(0, 300),
+  );
+  await shot('01c3-hub-guests.png');
+  const netTabPos = await findHubTextPos('Развитие сети');
+  if (netTabPos) await clickW(netTabPos.x, netTabPos.y);
+  await sleep(500);
+  const hubNet = await hubText();
+  check(
+    'Хаб → «Развитие сети» (v1.31): ранги легенды и этапы «Популярный салон», «Салон мечты», «Легенда района», «Второй район» с порогами и полосами прогресса',
+    hubNet.tab === 'network' && hubNet.text.includes('Ранги легенды') && hubNet.text.includes('Популярный салон') && hubNet.text.includes('Салон мечты') && hubNet.text.includes('Легенда района') && hubNet.text.includes('Второй район') && hubNet.text.includes('Готовность к сети') && hubNet.text.includes('Порог:'),
+    hubNet.text.slice(-300),
+  );
+  await shot('01c4-hub-network.png');
   await page.keyboard.press('Escape');
   await sleep(500);
   const menuAfterLeaders = await page.evaluate(() => ({
     modal: window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name ?? null,
+    hub: window.__GS_DEBUG__.hub,
     games: window.__GS_DEBUG__.games,
     scenes: window.__GS_DEBUG__.game.scene.getScenes(true).map((s) => s.sys.settings.key),
   }));
-  check('Таблица лидеров из меню закрывается по Esc и возвращает в меню', menuAfterLeaders.modal === null && menuAfterLeaders.games === null && menuAfterLeaders.scenes.includes('Menu'), JSON.stringify(menuAfterLeaders));
+  check('Хаб из меню закрывается по Esc и возвращает в меню', menuAfterLeaders.modal === null && menuAfterLeaders.hub === null && menuAfterLeaders.scenes.includes('Menu'), JSON.stringify(menuAfterLeaders));
+
+  // v1.31: логика «бесконечного хвоста», достижений, экстра-целей мини-игр и утешительного бонуса недели
+  const v131 = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const d = st.data;
+    const backup = JSON.parse(JSON.stringify(d));
+    // 1) ранги легенды после потолка уровней (9): опыт не теряется и не сбрасывает салон
+    d.xp = 3200;
+    d.level = 9;
+    d.legendXp = 0;
+    const r1 = st.addXp(400);
+    const r2 = st.addXp(200);
+    const legend = { r1, r2, legendXp: d.legendXp, xpKept: d.xp, level: d.level, staff: d.upgrades.staff };
+    // 2) достижения: ступени и разовые награды
+    for (const k of Object.keys(d.stats)) d.stats[k] = 0;
+    d.metClients = [];
+    d.metBreeds = [];
+    d.employees = [];
+    d.achievements = {};
+    for (const k of Object.keys(d.reno)) d.reno[k] = 0;
+    d.decor = { owned: [], placed: {} };
+    d.upgrades.staff = 0;
+    d.minigames.totalWins = 0;
+    d.minigames.bestMatch3 = 0;
+    d.minigames.bestTetris = 0;
+    d.minigames.bestPuzzle = 0;
+    d.level = 1;
+    d.legendXp = 0;
+    d.coins = 0;
+    d.dayCoins = 0;
+    d.stats.totalPets = 5;
+    const ach1 = st.ensureAchievements();
+    d.stats.totalPets = 40;
+    const ach2 = st.ensureAchievements();
+    const achAgain = st.ensureAchievements();
+    const achState = { ach1, ach2, achAgain, tier: d.achievements.groom_pets ?? 0, coins: d.coins };
+    // 3) прогрессивный бонус за партию: 1 ур. — без бонуса, 2 ур. — +5% (12 → 13)
+    d.minigames.day = d.day;
+    d.minigames.paidWins = 0;
+    d.minigames.energy = 5;
+    d.level = 1;
+    const winLv1 = st.addMinigameWin('tetris', 200);
+    d.minigames.paidWins = 0;
+    d.level = 2;
+    const winLv2 = st.addMinigameWin('tetris', 200);
+    // 4) экстра-цель дня мини-игр: 4 уровень → цель 3 партии, награда 45 монет
+    d.level = 4;
+    d.legendXp = 0;
+    d.minigames.paidWins = 0;
+    d.mgExtra = { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false };
+    const coins0 = d.coins;
+    const w1 = st.addMinigameWin('match3', 200);
+    const w2 = st.addMinigameWin('match3', 200);
+    const mid = st.mgExtraInfo();
+    const w3 = st.addMinigameWin('match3', 200);
+    const done = st.mgExtraInfo();
+    const claimDay = st.claimMgExtra('day');
+    const claimDay2 = st.claimMgExtra('day');
+    const extra = { w1, w2, w3, mid, done, claimDay, claimDay2, coinsDelta: d.coins - coins0 };
+    // 5) утешительный бонус за неполную неделю (день 8, заказ недели 1 наполовину)
+    d.day = 8;
+    d.weekGoals = { week: 1, goals: [{ templateId: 'serve', title: 'x', target: 14, progress: 7, reward: 160, claimed: false }] };
+    d.coins = 0;
+    d.inventory = {};
+    st.ensureWeekGoals();
+    const cons = { ...(d.weekConsolation ?? {}), coinsNow: d.coins, balm: d.inventory.care_balm ?? 0, newWeek: d.weekGoals.week, goals: d.weekGoals.goals.length };
+    const taken = st.takeWeekConsolation();
+    const taken2 = st.takeWeekConsolation();
+    // восстановление исходного сейва
+    for (const k of Object.keys(d)) delete d[k];
+    Object.assign(d, backup);
+    return { legend, achState, winLv1, winLv2, extra, cons, taken: !!taken, takenTwice: taken2 };
+  });
+  check(
+    'Бесконечный хвост (v1.31): после 9 уровня опыт копит ранги легенды (400→ранг 1, +200→ранг 2), уровень и прогресс не сбрасываются',
+    v131.legend.r1.legendUp === false && v131.legend.r1.legendRank === 1 && v131.legend.r2.legendUp === true && v131.legend.r2.legendRank === 2 && v131.legend.legendXp === 600 && v131.legend.xpKept === 3800 && v131.legend.level === 9 && v131.legend.staff === 0,
+    JSON.stringify(v131.legend),
+  );
+  check(
+    'Достижения (v1.31): бронза за 5 питомцев (+30), серебро за 40 (+90), повторно не начисляется; ступень в сейве',
+    v131.achState.ach1.length === 1 && v131.achState.ach1[0].id === 'groom_pets' && v131.achState.ach1[0].tier === 1 && v131.achState.ach1[0].reward === 30 && v131.achState.ach2.length === 1 && v131.achState.ach2[0].tier === 2 && v131.achState.ach2[0].reward === 90 && v131.achState.achAgain.length === 0 && v131.achState.tier === 2 && v131.achState.coins === 120,
+    JSON.stringify(v131.achState),
+  );
+  check(
+    'Прогрессивный бонус за партию (v1.31): на 1 уровне — базовая награда (12), на 2 уровне — +5% (13, бонус 1)',
+    v131.winLv1.coins === 12 && v131.winLv1.levelBonus === 0 && v131.winLv2.coins === 13 && v131.winLv2.levelBonus === 1 && v131.winLv2.base === 12,
+    JSON.stringify({ lv1: v131.winLv1, lv2: v131.winLv2 }),
+  );
+  check(
+    'Экстра-цель дня мини-игр (v1.31): 4 уровень → 3 партии по 14 монет (12+2 за уровень), награда 45 монет, повторно не берётся',
+    v131.extra.w1.coins === 14 && v131.extra.w1.levelBonus === 2 && v131.extra.mid.dayPlays === 2 && v131.extra.mid.dayTarget === 3 && v131.extra.mid.dayClaimable === false && v131.extra.done.dayPlays === 3 && v131.extra.done.dayClaimable === true && v131.extra.done.dayReward === 45 && v131.extra.claimDay === 45 && v131.extra.claimDay2 === null && v131.extra.coinsDelta === 87,
+    JSON.stringify(v131.extra),
+  );
+  check(
+    'Утешительный бонус за неполную неделю (v1.31): день 8 → заказ недели 1 на 7/14 даёт 16 монет и 1 бальзам, неделя 2 стартует с 3 заказов',
+    v131.cons.week === 1 && v131.cons.coins === 16 && v131.cons.coinsNow === 16 && v131.cons.balm === 1 && v131.cons.newWeek === 2 && v131.cons.goals === 3 && v131.taken === true && v131.takenTwice === null,
+    JSON.stringify(v131.cons),
+  );
   await page.evaluate(() => {
     if (window.__realFetchMenu) window.fetch = window.__realFetchMenu;
   });
@@ -2295,6 +2444,22 @@ async function main() {
   check('Окно заданий и целей открылось', s?.modal === 'quests');
   await sleep(350);
   await shot('12-quests.png');
+  const dayQuestText = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    const out = [];
+    const walk = (o) => {
+      if (!o) return;
+      if (typeof o.text === 'string') out.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(sc.modal.panel);
+    return out.join(' | ');
+  });
+  check(
+    'Экстра-награда мини-игр в заданиях дня (v1.31): отдельный необязательный блок «Дополнительно · мини-игры» с прогрессом и наградой',
+    dayQuestText.includes('Дополнительно · мини-игры') && dayQuestText.includes('Сыграйте результативных партий:') && dayQuestText.includes('награда') && dayQuestText.includes('Получить'),
+    dayQuestText.slice(-260),
+  );
   // v1.21: вкладка «Неделя» — недельные заказы и альбом пород
   const weekTabPos = await findTextPos('Неделя');
   if (weekTabPos) await clickW(weekTabPos.x, weekTabPos.y);
@@ -2322,6 +2487,11 @@ async function main() {
     'Вкладка «Неделя» (v1.21): три недельных заказа с крупными целями и прогрессом за неделю',
     !!weekTabPos && weekInfo.modal === 'quests' && weekInfo.text.includes('Недельные заказы · неделя 1') && weekInfo.text.includes('Прогресс за неделю:') && weekInfo.goals.length === 3 && weekInfo.goals[0].id === 'serve' && weekInfo.goals.every((g) => g.target >= 5 && g.reward >= 120),
     JSON.stringify({ goals: weekInfo.goals, tail: weekInfo.text.slice(-120) }),
+  );
+  check(
+    'Экстра-награда мини-игр на вкладке «Неделя» (v1.31): отдельный необязательный блок «Дополнительно · мини-игры за неделю»',
+    weekInfo.text.includes('Дополнительно · мини-игры за неделю') && weekInfo.text.includes('Результативных партий за неделю:'),
+    weekInfo.text.slice(-240),
   );
   check(
     'Альбом пород (v1.21): породы обслуженных гостей (Луна, Барсик) записаны в альбом, окно показывает счётчик',
@@ -3058,6 +3228,44 @@ async function main() {
   await refreshBox();
   await shot('14-menu-after-reload.png');
 
+  // v1.31: хаб «Рейтинги и достижения» после открытия «Игрового уголка» — облачные таблицы и рейтинг салонов
+  await page.evaluate(() => {
+    window.__realFetchHub = window.fetch;
+    window.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes('supabase.co')) {
+        if (u.includes('/rest/v1/gs_leaderboard')) {
+          return new Response(JSON.stringify([{ player_id: 'gs-seed00000001', name: 'Мята-котик', score: 1234 }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(null, { status: 204 });
+      }
+      return window.__realFetchHub(url, opts);
+    };
+  });
+  await clickW(774, 566);
+  await sleep(1200);
+  const hubLoaded = await hubText();
+  check(
+    'Хаб → «Рейтинги» (v1.31): при открытых мини-играх таблица «Трёх в ряд» грузится сразу — вкладки «Три в ряд»/«Блоки»/«Салоны района», строка с сервера, свой рекорд и ник',
+    hubLoaded.modal === 'hub' && hubLoaded.tab === 'ratings' && hubLoaded.rating === 'match3' && hubLoaded.text.includes('Мята-котик') && hubLoaded.text.includes('Блоки') && hubLoaded.text.includes('Салоны района') && hubLoaded.text.includes('Ваш рекорд') && hubLoaded.text.includes('Ваш ник'),
+    JSON.stringify(hubLoaded).slice(0, 320),
+  );
+  const salonTab = await findHubTextPos('Салоны района');
+  if (salonTab) await clickW(salonTab.x, salonTab.y);
+  await sleep(600);
+  const hubSalon = await hubText();
+  check(
+    'Хаб → «Салоны района» (v1.31): локальный рейтинг салонов недели и личные рекорды',
+    hubSalon.rating === 'salon' && hubSalon.text.includes('Лучшие салоны района') && hubSalon.text.includes('Ваши рекорды') && hubSalon.text.includes('Лучшая выручка за день'),
+    hubSalon.text.slice(0, 300),
+  );
+  await shot('14b-hub-ratings.png');
+  await page.keyboard.press('Escape');
+  await sleep(500);
+  await page.evaluate(() => {
+    if (window.__realFetchHub) window.fetch = window.__realFetchHub;
+  });
+
   // ================= 6u. Обновление Android-сборки поверх текущей версии =================
   console.log('\n[6u] Автообновление APK (Android-оболочка)');
   // в браузере нативного моста нет — проверка ничего не делает
@@ -3763,8 +3971,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.30.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.30.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.31.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.31.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

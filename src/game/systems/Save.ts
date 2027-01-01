@@ -1,6 +1,7 @@
 import type { QuestState, UpgradeId } from '../types';
-import { emptyUpgrades, levelForXp, UPGRADE_BY_ID, computeBonuses, type Bonuses } from '../data/upgrades';
-import { generateDailyQuests, generateWeeklyGoals, weekOfDay, GOALS, QUEST_BY_ID, type GoalDef, type QuestMetric } from '../data/quests';
+import { emptyUpgrades, levelForXp, legendRankForXp, MAX_LEVEL, UPGRADE_BY_ID, computeBonuses, type Bonuses } from '../data/upgrades';
+import { ACHIEVEMENTS, achievementTier } from '../data/achievements';
+import { generateDailyQuests, generateWeeklyGoals, weekOfDay, weeklyConsolation, GOALS, QUEST_BY_ID, type GoalDef, type QuestMetric } from '../data/quests';
 import { OPEN_MINUTE, buildDaySchedule, type Slot } from '../data/schedule';
 import {
   STYLE_BY_ID,
@@ -17,7 +18,7 @@ import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineI
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import { VK_KIT } from '../data/economy';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
-import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_AD_REWARD, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
+import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_AD_REWARD, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgExtraDayTarget, mgExtraReward, mgExtraWeekTarget, mgLevelBonus, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -118,6 +119,18 @@ export interface SaveData {
   /** Мини-игры (v1.13): победы, дневной лимит наград и лучшие результаты. */
   minigames: MinigamesSave;
   /**
+   * v1.31: «бесконечный хвост» — опыт, накопленный после потолка уровней (9).
+   * Копит ранги легенды (LEGEND_XP_STEP) без сброса прогресса: бейдж в лидербордах,
+   * чаще редкие гости, шаги «развития сети».
+   */
+  legendXp: number;
+  /** v1.31: достижения со ступенями — id → открытая ступень (0..3: бронза/серебро/золото). */
+  achievements: Record<string, number>;
+  /** v1.31: необязательные мини-игровые экстра-цели дня и недели (не блокируют основные награды). */
+  mgExtra: { day: number; week: number; dayPlays: number; weekPlays: number; dayClaimed: boolean; weekClaimed: boolean };
+  /** v1.31: утешительный бонус за неполную неделю (показывается один раз при возврате/новом дне). */
+  weekConsolation: { week: number; coins: number; item: string; count: number; shown: boolean } | null;
+  /**
    * Профиль для таблицы лидеров мини-игр (v1.25): обезличенный id устройства
    * и ник, который игрок ввёл сам (пустой — рекорды на сервер не отправляются).
    */
@@ -163,6 +176,10 @@ export interface SaveData {
     /** Эксклюзивные клиенты: обслужено всего и на 3★ без паник. */
     exoticServed: number;
     exoticPerfect: number;
+    /** VIP-гости (v1.31): сколько визитов VIP обслужено. */
+    vipServed: number;
+    /** Сбор дохода «24/7/помощники» по кнопке (v1.31): сколько раз забирали. */
+    offlineClaims: number;
   };
 }
 
@@ -208,6 +225,10 @@ export function createDefaultSave(muted = false): SaveData {
     reputation: 3,
     interest: INTEREST_DEFAULT,
     minigames: defaultMinigames(),
+    legendXp: 0,
+    achievements: {},
+    mgExtra: { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false },
+    weekConsolation: null,
     profile: { id: newPlayerId(), nick: '' },
     unlocks: defaultUnlocks(),
     tutorialSeen: false,
@@ -237,6 +258,8 @@ export function createDefaultSave(muted = false): SaveData {
       adViews: 0,
       exoticServed: 0,
       exoticPerfect: 0,
+      vipServed: 0,
+      offlineClaims: 0,
     },
   };
 }
@@ -298,6 +321,10 @@ export function sanitizeSave(raw: unknown): SaveData {
     reputation: Math.min(5, Math.max(0, num(r.reputation, 3))),
     interest: Math.min(INTEREST_MAX, Math.max(0, Math.round(num(r.interest, INTEREST_DEFAULT)))),
     minigames: sanitizeMinigames(r.minigames),
+    legendXp: Math.max(0, Math.round(num(r.legendXp, 0))),
+    achievements: {},
+    mgExtra: { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false },
+    weekConsolation: null,
     profile: {
       id: sanitizePlayerId((r.profile as SaveData['profile'] | undefined)?.id),
       nick: sanitizeNickname(typeof (r.profile as SaveData['profile'] | undefined)?.nick === 'string' ? String((r.profile as SaveData['profile']).nick) : ''),
@@ -346,6 +373,38 @@ export function sanitizeSave(raw: unknown): SaveData {
   if (r.stats && typeof r.stats === 'object') {
     for (const k of Object.keys(data.stats) as Array<keyof SaveData['stats']>) {
       data.stats[k] = Math.max(0, Math.round(num((r.stats as Record<string, unknown>)[k], 0)));
+    }
+  }
+  // v1.31: достижения со ступенями, экстра-цели мини-игр, утешительный бонус недели
+  if (r.achievements && typeof r.achievements === 'object') {
+    for (const a of ACHIEVEMENTS) {
+      const t = Math.round(num((r.achievements as Record<string, unknown>)[a.id], 0));
+      if (t > 0) data.achievements[a.id] = Math.min(3, t);
+    }
+  }
+  if (r.mgExtra && typeof r.mgExtra === 'object') {
+    const me = r.mgExtra as Partial<SaveData['mgExtra']>;
+    data.mgExtra = {
+      day: Math.max(0, Math.round(num(me.day, 0))),
+      week: Math.max(0, Math.round(num(me.week, 0))),
+      dayPlays: Math.min(50, Math.max(0, Math.round(num(me.dayPlays, 0)))),
+      weekPlays: Math.min(200, Math.max(0, Math.round(num(me.weekPlays, 0)))),
+      dayClaimed: Boolean(me.dayClaimed),
+      weekClaimed: Boolean(me.weekClaimed),
+    };
+  }
+  if (r.weekConsolation && typeof r.weekConsolation === 'object') {
+    const wc = r.weekConsolation as Partial<NonNullable<SaveData['weekConsolation']>>;
+    const week = Math.max(0, Math.round(num(wc.week, 0)));
+    const coins = Math.max(0, Math.round(num(wc.coins, 0)));
+    if (week > 0 && coins > 0) {
+      data.weekConsolation = {
+        week,
+        coins,
+        item: typeof wc.item === 'string' ? wc.item : '',
+        count: Math.max(0, Math.round(num(wc.count, 0))),
+        shown: Boolean(wc.shown),
+      };
     }
   }
   // «Renovation 2.0»: ремонт зон, стили, коллекция, гости
@@ -463,6 +522,30 @@ export function sanitizeSave(raw: unknown): SaveData {
           }),
       };
     } else {
+      // v1.31: прошла новая неделя, пока игрока не было — начисляем утешительный бонус за неполную
+      if (savedWeek > 0 && savedWeek < wk && rawGoals.length > 0) {
+        const oldGoals = rawGoals
+          .filter((q) => Boolean(q) && typeof q === 'object' && typeof (q as QuestState).templateId === 'string')
+          .map((q) => ({
+            templateId: String(q.templateId),
+            title: '',
+            target: Math.max(1, Math.round(num(q.target, 1))),
+            progress: Math.max(0, Math.round(num(q.progress, 0))),
+            reward: Math.max(0, Math.round(num(q.reward, 0))),
+            claimed: Boolean(q.claimed),
+          }));
+        const cons = weeklyConsolation(oldGoals);
+        if (cons.coins > 0) {
+          data.coins += cons.coins;
+          data.stats.totalCoins += cons.coins;
+        }
+        for (const [id, n] of Object.entries(cons.items)) {
+          if (ITEM_BY_ID[id]) data.inventory[id] = Math.min(999, (data.inventory[id] ?? 0) + n);
+        }
+        if (cons.coins > 0 || Object.keys(cons.items).length > 0) {
+          data.weekConsolation = { week: savedWeek, coins: cons.coins, item: Object.keys(cons.items)[0] ?? '', count: cons.items.care_balm ?? 0, shown: false };
+        }
+      }
       data.weekGoals = { week: wk, goals: generateWeeklyGoals(wk, data.level) };
     }
     if (data.weekGoals.goals.length === 0) data.weekGoals = { week: wk, goals: generateWeeklyGoals(wk, data.level) };
@@ -610,13 +693,30 @@ export class GameStore {
     this.requestSave();
   }
 
-  /** Добавляет опыт; возвращает информацию о повышении уровня. */
-  addXp(n: number): { oldLevel: number; newLevel: number; leveledUp: boolean } {
+  /**
+   * Добавляет опыт; возвращает информацию о повышении уровня.
+   * v1.31: после потолка уровней (9) опыт копит ранги легенды (legendXp) — без сброса прогресса.
+   */
+  addXp(n: number): { oldLevel: number; newLevel: number; leveledUp: boolean; legendUp: boolean; legendRank: number } {
     const oldLevel = this.data.level;
-    this.data.xp += Math.max(0, Math.round(n));
+    const add = Math.max(0, Math.round(n));
+    const wasMax = oldLevel >= MAX_LEVEL;
+    this.data.xp += add;
     this.data.level = levelForXp(this.data.xp);
+    let legendUp = false;
+    if (wasMax) {
+      const oldRank = legendRankForXp(this.data.legendXp ?? 0);
+      this.data.legendXp = Math.max(0, (this.data.legendXp ?? 0) + add);
+      legendUp = legendRankForXp(this.data.legendXp) > oldRank;
+    }
     this.requestSave();
-    return { oldLevel, newLevel: this.data.level, leveledUp: this.data.level > oldLevel };
+    return {
+      oldLevel,
+      newLevel: this.data.level,
+      leveledUp: this.data.level > oldLevel,
+      legendUp,
+      legendRank: legendRankForXp(this.data.legendXp ?? 0),
+    };
   }
 
   /* ------------------------- Задания дня ------------------------- */
@@ -669,10 +769,40 @@ export class GameStore {
   /** Актуальные недельные заказы: при смене игровой недели — три новых задания. */
   ensureWeekGoals(): void {
     const wk = weekOfDay(this.data.day);
-    if (!this.data.weekGoals || this.data.weekGoals.week !== wk || this.data.weekGoals.goals.length === 0) {
+    const prev = this.data.weekGoals;
+    if (!prev || prev.week !== wk || prev.goals.length === 0) {
+      // v1.31: неделя сменилась — начисляем гуманный утешительный бонус за недоделанные заказы
+      if (prev && prev.week > 0 && prev.week < wk && prev.goals.length > 0) {
+        this.grantWeekConsolation(prev.week, prev.goals);
+      }
       this.data.weekGoals = { week: wk, goals: generateWeeklyGoals(wk, this.data.level) };
       this.requestSave();
     }
+  }
+
+  /** Утешительный бонус за неполную неделю: часть монет пропорционально прогрессу + средства ухода. */
+  private grantWeekConsolation(week: number, goals: QuestState[]): void {
+    const cons = weeklyConsolation(goals);
+    const itemIds = Object.keys(cons.items);
+    if (cons.coins <= 0 && itemIds.length === 0) return;
+    if (cons.coins > 0) {
+      this.data.coins += cons.coins;
+      this.data.stats.totalCoins += cons.coins;
+      analytics.track('week_consolation', { coins: Math.min(9999, cons.coins) });
+    }
+    for (const id of itemIds) {
+      if (ITEM_BY_ID[id]) this.data.inventory[id] = Math.min(999, (this.data.inventory[id] ?? 0) + cons.items[id]);
+    }
+    this.data.weekConsolation = { week, coins: cons.coins, item: itemIds[0] ?? '', count: cons.items[itemIds[0]] ?? 0, shown: false };
+  }
+
+  /** Забрать уведомление об утешительном бонусе (показывается один раз). null — нечего показывать. */
+  takeWeekConsolation(): SaveData['weekConsolation'] {
+    const c = this.data.weekConsolation;
+    if (!c || c.shown) return null;
+    c.shown = true;
+    this.requestSave();
+    return c;
   }
 
   weeklyClaimable(): number {
@@ -1074,6 +1204,7 @@ export class GameStore {
     this.offlineAtLoad = null;
     this.data.coins += amount;
     this.data.stats.totalCoins += amount;
+    this.data.stats.offlineClaims = (this.data.stats.offlineClaims ?? 0) + 1;
     this.data.lastSeen = Date.now();
     analytics.track('offline_claim', { doubled: doubled ? 1 : 0, coins: Math.min(99999, amount) });
     this.requestSave();
@@ -1171,7 +1302,7 @@ export class GameStore {
    * за результативную партию (result ≥ MG_PAY_MIN, пока не исчерпан дневной лимит).
    * result — очки за партию (для всех трёх игр теперь больше — лучше).
    */
-  addMinigameWin(game: GameId, result: number): { coins: number; paid: boolean; best: boolean } {
+  addMinigameWin(game: GameId, result: number): { coins: number; paid: boolean; best: boolean; base: number; levelBonus: number } {
     this.ensureMinigamesDay();
     const mg = this.data.minigames;
     const v = Math.max(0, Math.round(result));
@@ -1191,17 +1322,127 @@ export class GameStore {
       best = true;
     }
     let coins = 0;
+    let base = 0;
+    let levelBonus = 0;
     // результативная партия (набраны минимальные очки) — и есть запас наград на сегодня
     if (v >= MG_PAY_MIN[game]) {
       mg.totalWins += 1;
       if (mg.paidWins < MG_DAILY_LIMIT) {
         mg.paidWins += 1;
-        coins = GAME_INFO[game].reward;
+        base = GAME_INFO[game].reward;
+        // v1.31: прогрессивный бонус за партию — растёт с уровнем салона и рангом легенды
+        levelBonus = mgLevelBonus(base, this.data.level, legendRankForXp(this.data.legendXp ?? 0));
+        coins = base + levelBonus;
         this.addCoins(coins);
       }
+      // v1.31: засчитываем необязательную экстра-цель дня/недели (на основные награды не влияет)
+      this.trackMinigameExtra();
     }
     this.requestSave();
-    return { coins, paid: coins > 0, best };
+    return { coins, paid: coins > 0, best, base, levelBonus };
+  }
+
+  /* ------------------------- Экстра-цели мини-игр (v1.31) ------------------------- */
+
+  /** Актуальные экстра-цели дня и недели (сбрасываются по дню/неделе). */
+  private ensureMgExtra(): SaveData['mgExtra'] {
+    const e = (this.data.mgExtra ??= { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false });
+    const wk = weekOfDay(this.data.day);
+    if (e.day !== this.data.day) {
+      e.day = this.data.day;
+      e.dayPlays = 0;
+      e.dayClaimed = false;
+    }
+    if (e.week !== wk) {
+      e.week = wk;
+      e.weekPlays = 0;
+      e.weekClaimed = false;
+    }
+    return e;
+  }
+
+  /** Отметить результативную партию в мини-игре (для экстра-цели дня и недели). */
+  private trackMinigameExtra(): void {
+    const e = this.ensureMgExtra();
+    e.dayPlays = Math.min(mgExtraDayTarget(this.data.level), e.dayPlays + 1);
+    e.weekPlays = Math.min(mgExtraWeekTarget(this.data.level), e.weekPlays + 1);
+  }
+
+  /** Состояние экстра-награды мини-игр: прогресс, цели и награды (зависят от уровня/ранга). */
+  mgExtraInfo(): {
+    dayPlays: number;
+    dayTarget: number;
+    dayClaimed: boolean;
+    dayClaimable: boolean;
+    dayReward: number;
+    weekPlays: number;
+    weekTarget: number;
+    weekClaimed: boolean;
+    weekClaimable: boolean;
+    weekReward: number;
+  } {
+    const e = this.ensureMgExtra();
+    const rank = legendRankForXp(this.data.legendXp ?? 0);
+    const dayTarget = mgExtraDayTarget(this.data.level);
+    const weekTarget = mgExtraWeekTarget(this.data.level);
+    return {
+      dayPlays: Math.min(dayTarget, e.dayPlays),
+      dayTarget,
+      dayClaimed: e.dayClaimed,
+      dayClaimable: !e.dayClaimed && e.dayPlays >= dayTarget,
+      dayReward: mgExtraReward('day', this.data.level, rank),
+      weekPlays: Math.min(weekTarget, e.weekPlays),
+      weekTarget,
+      weekClaimed: e.weekClaimed,
+      weekClaimable: !e.weekClaimed && e.weekPlays >= weekTarget,
+      weekReward: mgExtraReward('week', this.data.level, rank),
+    };
+  }
+
+  /** Получить награду экстра-цели мини-игр ('day' | 'week'); null — ещё не выполнено или уже получено. */
+  claimMgExtra(kind: 'day' | 'week'): number | null {
+    const info = this.mgExtraInfo();
+    const e = this.ensureMgExtra();
+    if (kind === 'day') {
+      if (!info.dayClaimable) return null;
+      e.dayClaimed = true;
+      this.addCoins(info.dayReward);
+      analytics.track('mg_extra_claim', { day: 1 });
+      this.requestSave();
+      return info.dayReward;
+    }
+    if (!info.weekClaimable) return null;
+    e.weekClaimed = true;
+    this.addCoins(info.weekReward);
+    analytics.track('mg_extra_claim', { week: 1 });
+    this.requestSave();
+    return info.weekReward;
+  }
+
+  /* ------------------------- Достижения со ступенями (v1.31) ------------------------- */
+
+  /**
+   * Проверяет достижения и начисляет награды за новые ступени (бронза/серебро/золото).
+   * Возвращает только что открытые ступени — вызывающий показывает тосты.
+   */
+  ensureAchievements(): Array<{ id: string; tier: number; reward: number }> {
+    const fresh: Array<{ id: string; tier: number; reward: number }> = [];
+    const have = (this.data.achievements ??= {});
+    for (const a of ACHIEVEMENTS) {
+      const value = a.progress(this.data);
+      const tier = achievementTier(a, value);
+      const prev = Math.max(0, Math.min(3, Math.round(have[a.id] ?? 0)));
+      if (tier > prev) {
+        have[a.id] = tier;
+        const reward = a.rewards[tier - 1];
+        this.data.coins += reward;
+        this.data.dayCoins += reward;
+        this.data.stats.totalCoins += reward;
+        fresh.push({ id: a.id, tier, reward });
+      }
+    }
+    if (fresh.length) this.requestSave();
+    return fresh;
   }
 
   /* ------------------------- Энергия мини-игр (v1.19) ------------------------- */
@@ -1265,7 +1506,14 @@ export class GameStore {
   /* ------------------------- Дни ------------------------- */
 
   currentSchedule(): Slot[] {
-    return buildDaySchedule(this.data.day, this.data.level, this.data.upgrades.mode247 > 0, this.data.reputation, this.data.interest);
+    return buildDaySchedule(
+      this.data.day,
+      this.data.level,
+      this.data.upgrades.mode247 > 0,
+      this.data.reputation,
+      this.data.interest,
+      legendRankForXp(this.data.legendXp ?? 0),
+    );
   }
 
   /** Начислить интерес клиентов (0..100) и вернуть новое значение. */
@@ -1307,6 +1555,7 @@ export class GameStore {
     this.data.stats.daysPlayed += 1;
     this.data.questsDay = this.data.day;
     this.data.quests = generateDailyQuests(this.data.day, this.data.level);
+    this.ensureWeekGoals();
     this.requestSave();
   }
 

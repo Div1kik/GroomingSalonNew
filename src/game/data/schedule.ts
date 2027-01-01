@@ -45,7 +45,7 @@ export function reputationTip(rep: number): number {
  * Расписание клиентов на день: детерминировано для дня, уровня, репутации
  * и интереса клиентов (v1.12: высокий интерес добавляет гостя, эксклюзивов и VIP).
  */
-export function buildDaySchedule(day: number, level: number, mode247: boolean, reputation = 3, interest = 20): Slot[] {
+export function buildDaySchedule(day: number, level: number, mode247: boolean, reputation = 3, interest = 20, legendRank = 1): Slot[] {
   const iTier = interestTier(interest);
   const rnd = seededRandom(day * 104729 + 7);
   const slots: Slot[] = [];
@@ -79,7 +79,7 @@ export function buildDaySchedule(day: number, level: number, mode247: boolean, r
   // VIP-гость: гарантирован в «День VIP-гостя», иначе — шанс от интереса клиентов
   assignVipSlot(slots, day, level, iTier.vipChance);
 
-  slots.push(...exoticSlotsForDay(day, level, interest));
+  slots.push(...exoticSlotsForDay(day, level, interest, legendRank));
 
   if (mode247) {
     const nightPets = nightShiftPets(day);
@@ -98,10 +98,12 @@ export const EXOTIC_MIN_LEVEL = 3;
  * Появляются с 3 уровня: шанс растёт с уровнем (45% → 80%), с 6 уровня может прийти второй.
  * Детерминированы днём и уровнем.
  */
-export function exoticSlotsForDay(day: number, level: number, interest = 20): Slot[] {
+export function exoticSlotsForDay(day: number, level: number, interest = 20, legendRank = 1): Slot[] {
   if (day < 2 || level < EXOTIC_MIN_LEVEL) return [];
   const rnd = seededRandom(day * 4099 + 31);
-  const chance = Math.min(0.9, 0.45 + 0.1 * (level - EXOTIC_MIN_LEVEL) + interestTier(interest).exoticBonus);
+  // v1.31: ранги легенды (опыт после 9 уровня) приводят редких гостей чаще
+  const legendBonus = Math.max(0, Math.min(4, legendRank - 1)) * 0.05;
+  const chance = Math.min(0.95, 0.45 + 0.1 * (level - EXOTIC_MIN_LEVEL) + interestTier(interest).exoticBonus + legendBonus);
   if (rnd() > chance) return [];
   const out: Slot[] = [];
   // экзотика генерируется (енота, агамы, свинки, кролики, ежи) — изредка заглядывают и старые знакомые
@@ -115,7 +117,7 @@ export function exoticSlotsForDay(day: number, level: number, interest = 20): Sl
   // второй элитный "слот" — вечером, до закрытия (21:15 и 21:45)
   const minutes = [21 * 60 + 15, 21 * 60 + 45];
   out.push({ minute: minutes[0], petId: pickExotic(0), night: false });
-  if (level >= 6 && rnd() < 0.35) {
+  if ((level >= 6 || legendRank >= 3) && rnd() < Math.min(0.8, 0.35 + Math.max(0, legendRank - 1) * 0.08)) {
     out.push({ minute: minutes[1], petId: pickExotic(1), night: false });
   }
   return out;
