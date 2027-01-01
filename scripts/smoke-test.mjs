@@ -243,8 +243,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.32.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.32.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.33.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.33.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -630,6 +630,164 @@ async function main() {
   await page.evaluate(() => {
     if (window.__realFetchMenu) window.fetch = window.__realFetchMenu;
   });
+
+  // v1.33: «Мои филиалы» — экономика районов, фонд, 24/7, мини-игры и VIP-заказ (чистая логика)
+  const v133 = await page.evaluate(() => {
+    const st = window.__GS_DEBUG__.store;
+    const mod = window.__GS_DEBUG__.branches;
+    const econ = window.__GS_DEBUG__.econ;
+    const d = st.data;
+    const backup = JSON.parse(JSON.stringify(d));
+    const now = Date.now();
+    // база: 9 уровень (множитель салона 1.1), помощница 1 ур. + 24/7, без сотрудников и ремонта
+    d.level = 9;
+    d.xp = 3200;
+    d.legendXp = 0;
+    for (const k of Object.keys(d.upgrades)) d.upgrades[k] = 0;
+    d.upgrades.staff = 1;
+    d.upgrades.mode247 = 1;
+    d.employees = [];
+    d.branches = { owned: {}, vip: null };
+    d.networkFund = 200;
+    d.coins = 5000;
+    d.achievements = {};
+    for (const k of Object.keys(d.stats)) d.stats[k] = 0;
+    d.metClients = [];
+    d.metBreeds = [];
+    d.decor = { owned: [], placed: {} };
+    for (const k of Object.keys(d.reno)) d.reno[k] = 0;
+    d.reputation = 3;
+    d.minigames.totalWins = 0;
+    d.minigames.bestMatch3 = 0;
+    d.minigames.bestTetris = 0;
+    d.minigames.bestPuzzle = 0;
+    d.daySlot = 0;
+    const rateBefore = st.passiveRatePerHour();
+    const unlocked = st.branchesUnlocked();
+    // 1) «Тихий дворик»: 300 = 200 из фонда сети + 100 монет
+    const canYard = st.canOpenBranch('yard');
+    const openYard = st.openBranch('yard');
+    const yard1 = JSON.parse(JSON.stringify(d.branches.owned.yard));
+    const coinsAfterOpen = d.coins;
+    const fundAfterOpen = d.networkFund;
+    const passiveAfterOpen = st.passiveRatePerHour();
+    const boomYard = mod.isBoom(d, 'yard', now);
+    const rateYard1 = mod.branchRate(d, 'yard', now);
+    // 2) уровень точки 2: 120 монет, база 25 → 32.5 (33)
+    const up1 = st.upgradeBranch('yard');
+    d.coins = 10;
+    const upDenied = st.upgradeBranch('yard');
+    d.coins = 4780;
+    const base2 = Math.round(25 * 1.3);
+    // 3) персонал: наём 100 и 220, обучение 50/90/140 (+25% за уровень)
+    const hire0 = st.hireBranchStaff('yard', 0);
+    const train1 = st.trainBranchStaff('yard', 0);
+    const train2 = st.trainBranchStaff('yard', 0);
+    const train3 = st.trainBranchStaff('yard', 0);
+    const hire1 = st.hireBranchStaff('yard', 1);
+    const staffState = [...d.branches.owned.yard.staff];
+    const coinsAfterStaff = d.coins;
+    const staffSum = 8 * 1.5 + 12; // слот 0 — 3 ур. обучения, слот 1 — 1 ур.
+    // 4) скины: Уют +5% (120), Люкс +15% (650)
+    const skinCozy = st.setBranchSkin('yard', 'cozy');
+    const rateCozy = mod.branchRate(d, 'yard', now);
+    const skinLux = st.setBranchSkin('yard', 'lux');
+    const rateLux = mod.branchRate(d, 'yard', now);
+    const skinState = d.branches.owned.yard.skin;
+    const expLux = Math.round((32.5 + staffSum) * 1.15 * (boomYard ? 1.3 : 1));
+    // 5) 24/7 по кнопке: в общий сбор складываются салон и филиал, лимит общий (4 ч при 24/7)
+    d.lastSeen = now - 3 * 3600 * 1000;
+    const off = econ.computeOfflineIncome(d, now, 1.1);
+    const salonPart = off.parts.find((p) => p.id === 'salon');
+    const yardPart = off.parts.find((p) => p.id === 'yard');
+    const offSum = off.parts.reduce((s, p) => s + p.coins, 0);
+    // 6) бонус сети в мини-играх: +100% к базе за каждые 300 монет/ч дохода филиалов (кап ×4)
+    d.minigames.day = d.day;
+    d.minigames.paidWins = 0;
+    d.level = 1;
+    const winNet = st.addMinigameWin('tetris', 200);
+    d.level = 9;
+    const expNet = Math.round(12 * Math.min(4, rateLux / 300));
+    // 7) VIP-заказ сети: делегирование (25% гонорара), «Провести самому» → слот дня, лимит 3 в день
+    d.branches.vip = null;
+    const vs0 = st.vipOrder();
+    const coinsBeforeVip = d.coins;
+    const del = st.delegateVipOrder();
+    const delCoins = d.coins - coinsBeforeVip;
+    const delAgain = st.delegateVipOrder();
+    const vs1 = st.vipOrder();
+    d.branches.vip = null;
+    const manualStart = st.startVipOrderManual();
+    const vs2 = st.vipOrder();
+    const sched = st.currentSchedule();
+    const vipSlot = sched.findIndex((s) => s.vipOrder);
+    const vipSlotVip = vipSlot >= 0 ? !!sched[vipSlot].vip : false;
+    st.completeVipOrderManual();
+    const vs3 = st.vipOrder();
+    d.branches.vip = { lastAt: 0, manual: false, day: d.day, count: 3 };
+    const vsLimit = st.vipOrder();
+    d.branches.vip.count = 2;
+    const vsOk = st.vipOrder();
+    d.branches.vip = null;
+    // 8) достижение категории «Сеть»: первая точка (1 филиал → бронза +60)
+    const fresh = st.ensureAchievements();
+    const netAch = fresh.find((a) => a.id === 'net_points') ?? null;
+    const branchesAfter = JSON.parse(JSON.stringify(d.branches));
+    // восстановление
+    for (const k of Object.keys(d)) delete d[k];
+    Object.assign(d, backup);
+    return {
+      rateBefore, unlocked, canYard, openYard, yard1, coinsAfterOpen, fundAfterOpen, passiveAfterOpen, boomYard, rateYard1,
+      up1, upDenied, base2, hire0, train1, train2, train3, hire1, staffState, coinsAfterStaff, skinCozy, rateCozy, skinLux, rateLux, skinState, expLux,
+      off: { coins: off.coins, hours: off.hours, capHours: off.capHours, rate: off.rate, partIds: off.parts.map((p) => p.id), salonRate: salonPart?.rate, yardPartRate: yardPart?.rate, offSum, yardPartCoins: yardPart?.coins },
+      winNet, expNet, vs0, del, delCoins, delAgain, vs1avail: vs1.available, vs1Remain: vs1.remainingMs, manualStart, manualPending: vs2.manualPending, vipSlot, vipSlotVip, manualAfter: vs3.manualPending, vsLimitAvail: vsLimit.available, vsOkAvail: vsOk.available, netAch, branchesAfter,
+    };
+  });
+  check(
+    '«Мои филиалы» (v1.33): вкладка открыта с 9 уровня; салон 9 ур. (помощница 1 ур. + 24/7) даёт 44 монеты/ч',
+    v133.unlocked === true && v133.rateBefore === 44,
+    `unlocked=${v133.unlocked}, rate=${v133.rateBefore}`,
+  );
+  check(
+    '«Мои филиалы» (v1.33): «Тихий дворик» открыт за 300 монет — 200 из фонда сети и 100 монет; доход филиала 25/ч (с бумом дня +30%), сеть = салон + филиал',
+    v133.canYard.ok === true && v133.canYard.fromFund === 200 && v133.canYard.needCoins === 100 && v133.openYard === true && v133.yard1.level === 1 && v133.yard1.staff.join(',') === '0,0' && v133.yard1.skin === 'standard' && v133.coinsAfterOpen === 4900 && v133.fundAfterOpen === 0 && v133.rateYard1 === (v133.boomYard ? 33 : 25) && v133.passiveAfterOpen === 44 + v133.rateYard1,
+    JSON.stringify({ can: v133.canYard, yard: v133.yard1, coins: v133.coinsAfterOpen, fund: v133.fundAfterOpen, boom: v133.boomYard, rate: v133.rateYard1, passive: v133.passiveAfterOpen }),
+  );
+  check(
+    '«Мои филиалы» (v1.33): уровень точки 2 за 120 монет (база 33/ч), при нехватке монет покупка отклоняется',
+    v133.up1 === true && v133.upDenied === false && v133.base2 === 33,
+    JSON.stringify({ up1: v133.up1, denied: v133.upDenied, base2: v133.base2 }),
+  );
+  check(
+    '«Мои филиалы» (v1.33): персонал — наём 2 мастеров (100 и 220) и обучение до 3 ур. (50/90/140), четвёртый уровень отклонён; +25% к ставке за обучение',
+    v133.hire0 === true && v133.hire1 === true && v133.train1 === true && v133.train2 === true && v133.train3 === false && v133.staffState.join(',') === '3,1' && v133.coinsAfterStaff === 4540 - 220,
+    JSON.stringify({ staff: v133.staffState, coins: v133.coinsAfterStaff }),
+  );
+  check(
+    '«Мои филиалы» (v1.33): скины «Уют» (+5%) за 120 и «Люкс» (+15%) за 650 повышают доход района; формула (база + мастера) × скин × бум',
+    v133.skinCozy === true && v133.skinLux === true && v133.skinState === 'lux' && v133.rateCozy === Math.round((32.5 + 24) * 1.05 * (v133.boomYard ? 1.3 : 1)) && v133.rateLux === v133.expLux && v133.rateLux >= 65,
+    JSON.stringify({ cozy: v133.rateCozy, lux: v133.rateLux, exp: v133.expLux, skin: v133.skinState }),
+  );
+  check(
+    'Возвращение в игру (v1.33): общий сбор = салон + филиалы с разбивкой по районам (3 ч, лимит 4 ч при 24/7, ставка 44 + район)',
+    v133.off.hours === 3 && v133.off.capHours === 4 && v133.off.partIds.length === 2 && v133.off.partIds.includes('salon') && v133.off.partIds.includes('yard') && v133.off.salonRate === 44 && v133.off.yardPartRate === v133.rateLux && v133.off.yardPartCoins === v133.rateLux * 3 && v133.off.coins === v133.off.offSum && v133.off.rate === 44 + v133.rateLux,
+    JSON.stringify(v133.off),
+  );
+  check(
+    'Мини-игры (v1.33): бонус сети растёт от дохода филиалов (доход 65/ч → +3 к базе 12), уровень 1 без бонуса уровня',
+    v133.winNet.levelBonus === 0 && v133.winNet.networkBonus === v133.expNet && v133.winNet.coins === 12 + v133.expNet && v133.expNet > 0,
+    JSON.stringify(v133.winNet) + ' exp=' + v133.expNet,
+  );
+  check(
+    'VIP-заказ сети (v1.33): «Делегировать» даёт 25% гонорара мгновенно и запускает кулдаун; «Провести самому» помечает следующий слот дня VIP-заказом (+100% к статусу VIP); лимит 3 заказа в день',
+    v133.vs0.available === true && v133.vs0.district?.id === 'yard' && v133.vs0.manualReward >= 95 && v133.del === v133.vs0.delegateReward && v133.delCoins === v133.del && v133.delAgain === null && v133.vs1avail === false && v133.vs1Remain > 0 && v133.manualStart === true && v133.manualPending === true && v133.vipSlot === 0 && v133.vipSlotVip === true && v133.manualAfter === false && v133.vsLimitAvail === false && v133.vsOkAvail === true,
+    JSON.stringify({ vs0: v133.vs0, del: v133.del, delCoins: v133.delCoins, remain: v133.vs1Remain, slot: v133.vipSlot, limit: v133.vsLimitAvail, ok: v133.vsOkAvail }),
+  );
+  check(
+    'Достижения сети (v1.33): категория «Сеть» — открытие первого филиала даёт бронзу «Первая точка» (+60 монет)',
+    !!v133.netAch && v133.netAch.tier === 1 && v133.netAch.reward === 60,
+    JSON.stringify(v133.netAch),
+  );
 
   // ================= 1b. Звук: окно настроек, ползунки, mute =================
   console.log('\n[1b] Звук: сэмпловый банк, адаптивная музыка, громкость');
@@ -3307,6 +3465,84 @@ async function main() {
     hubSalon.text.slice(0, 300),
   );
   await shot('14b-hub-ratings.png');
+  // v1.33: вкладка «Мои филиалы» — карта города 2.5D, открытие района и повышение уровня кнопками
+  await page.evaluate(() => {
+    const d = window.__GS_DEBUG__.store.data;
+    window.__keepLv133 = { level: d.level, xp: d.xp, coins: d.coins, branches: JSON.parse(JSON.stringify(d.branches ?? null)), networkFund: d.networkFund, achievements: JSON.parse(JSON.stringify(d.achievements ?? {})) };
+    // вкладка «Мои филиалы» открывается с 9 уровня (xp — чтобы saveNow не откатил уровень назад)
+    d.xp = 3200;
+    d.level = 9;
+    d.coins = 0;
+    d.networkFund = 0;
+    d.branches = { owned: {}, vip: null };
+    // досчитываем достижения, зависящие от уровня (например, «Растущий салон»), до замера монет
+    window.__GS_DEBUG__.store.ensureAchievements();
+    d.coins = 5000;
+    window.__GS_DEBUG__.hub.setTab('branches');
+  });
+  await sleep(900);
+  const hubBranches = await hubText();
+  check(
+    'Хаб → «Мои филиалы» (v1.33): карта города с 5 районами, обзор без зума, сводка сети, карточка салона, подсказка и VIP-заказ',
+    hubBranches.modal === 'hub' && hubBranches.tab === 'branches' && hubBranches.text.includes('Солнечный квартал') && hubBranches.text.includes('Тихий дворик') && hubBranches.text.includes('Парковая аллея') && hubBranches.text.includes('Деловой проспект') && hubBranches.text.includes('Золотая набережная') && hubBranches.text.includes('Сеть: филиалов 0 из 4') && hubBranches.text.includes('VIP-заказ сети') && hubBranches.text.includes('Нажмите на район на карте, чтобы открыть филиал или улучшить его') && hubBranches.text.includes('Доход салона: +'),
+    hubBranches.text.slice(-420),
+  );
+  await shot('14c-hub-branches.png');
+  // выбираем «Тихий дворик» тапом по подписи на карте (зум-фокус и карточка района)
+  const yardLabelPos = await findHubTextPos('Тихий дворик');
+  if (yardLabelPos) await clickW(yardLabelPos.x, yardLabelPos.y);
+  await sleep(700);
+  const hubBranchesYard = await hubText();
+  check(
+    '«Мои филиалы» (v1.33): тап по району на карте открывает карточку «Тихого дворика» с ценой, доходом и кнопкой открытия',
+    hubBranchesYard.text.includes('Цена открытия: 300 монет') && hubBranchesYard.text.includes('Доход на 1 уровне: +25 монет/ч') && hubBranchesYard.text.includes('Открыть район · 300 монет') && hubBranchesYard.text.includes('Обзор'),
+    hubBranchesYard.text.slice(-300),
+  );
+  await shot('14c1-hub-branches-yard.png');
+  const openDistrictPos = await findHubTextPos('Открыть район ·');
+  if (openDistrictPos) await clickW(openDistrictPos.x, openDistrictPos.y);
+  await sleep(700);
+  const hubBranchesOpen = await hubText();
+  const branchOpenState = await page.evaluate(() => {
+    const d = window.__GS_DEBUG__.store.data;
+    return { yard: d.branches?.owned?.yard ?? null, coins: d.coins, ach: d.achievements?.net_points ?? 0 };
+  });
+  check(
+    '«Мои филиалы» (v1.33): «Тихий дворик» открыт за 300 монет (+60 за достижение «Первая точка») — карточка показывает доход, уровень точки, мастеров и скины',
+    !!branchOpenState.yard && branchOpenState.yard.level === 1 && branchOpenState.coins === 5000 - 300 + 60 && branchOpenState.ach === 1 && hubBranchesOpen.text.includes('Доход района: +') && hubBranchesOpen.text.includes('Уровень точки 1 из 5') && hubBranchesOpen.text.includes('Мастер · слот 1: свободно') && hubBranchesOpen.text.includes('Скин и вывеска') && hubBranchesOpen.text.includes('VIP-заказ · Тихий дворик') && hubBranchesOpen.text.includes('Провести самому'),
+    JSON.stringify(branchOpenState) + ' | ' + hubBranchesOpen.text.slice(-360),
+  );
+  await shot('14c2-hub-branches-open.png');
+  const upgradeSpotPos = await findHubTextPos('Улучшить ·');
+  if (upgradeSpotPos) await clickW(upgradeSpotPos.x, upgradeSpotPos.y);
+  await sleep(600);
+  const hubBranchesLv2 = await hubText();
+  const branchLv2 = await page.evaluate(() => {
+    const d = window.__GS_DEBUG__.store.data;
+    return { level: d.branches?.owned?.yard?.level ?? 0, coins: d.coins };
+  });
+  check(
+    '«Мои филиалы» (v1.33): кнопка «Улучшить» поднимает уровень точки до 2 из 5 и списывает 120 монет',
+    branchLv2.level === 2 && branchLv2.coins === 4760 - 120 && hubBranchesLv2.text.includes('Уровень точки 2 из 5'),
+    JSON.stringify(branchLv2) + ' | ' + hubBranchesLv2.text.slice(-260),
+  );
+  await shot('14c3-hub-branches-lv2.png');
+  // возвращаем исходное состояние сейва (и сразу пишем его в localStorage, иначе
+  // следующий за этой проверкой reload подхватит тестовые 9 уровень и 3200 опыта)
+  await page.evaluate(async () => {
+    const d = window.__GS_DEBUG__.store.data;
+    const k = window.__keepLv133;
+    d.level = k.level;
+    d.xp = k.xp;
+    d.coins = k.coins;
+    d.branches = k.branches ?? { owned: {}, vip: null };
+    d.networkFund = k.networkFund;
+    d.achievements = k.achievements ?? {};
+    delete window.__keepLv133;
+    await window.__GS_DEBUG__.store.saveNow();
+    window.__GS_DEBUG__.hub.setTab('ratings');
+  });
+  await sleep(600);
   await page.keyboard.press('Escape');
   await sleep(500);
   await page.evaluate(() => {
@@ -4019,8 +4255,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.32.0, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.32.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.33.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.33.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

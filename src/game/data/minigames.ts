@@ -111,6 +111,16 @@ export function mgLevelBonus(base: number, level: number, legendRank = 1): numbe
   return Math.round(base * Math.min(1, pct));
 }
 
+/**
+ * v1.33: бонус сети к награде за партию — растёт от суммарного дохода филиалов (без вашего салона).
+ * 0 монет, пока филиалов нет; +100% к базе за каждые 300 монет/ч дохода сети, не больше ×4 к базе.
+ */
+export function mgNetworkBonus(base: number, branchIncome: number): number {
+  if (branchIncome <= 0) return 0;
+  const pct = Math.min(4, branchIncome / 300);
+  return Math.round(base * pct);
+}
+
 /** Сколько результативных партий нужно для экстра-цели дня. */
 export function mgExtraDayTarget(level: number): number {
   return level >= 4 ? 3 : 2;

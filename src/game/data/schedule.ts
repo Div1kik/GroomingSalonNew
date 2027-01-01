@@ -16,6 +16,8 @@ export interface Slot {
   night: boolean;
   /** VIP-гость (v1.12): два пожелания, +30% монет, больше опыта и репутации. */
   vip?: boolean;
+  /** VIP-заказ сети (v1.33): клиент из лучшего филиала, «Провести самому» — крупный гонорар сверху. */
+  vipOrder?: boolean;
 }
 
 export const OPEN_MINUTE = 10 * 60; // 10:00

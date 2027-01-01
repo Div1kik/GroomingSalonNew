@@ -9,9 +9,10 @@
  */
 import type { SaveData } from '../systems/Save';
 import { MAX_LEVEL, legendRankForXp } from './upgrades';
+import { branchCount, branchIncomePerHour, networkLevel } from './branches';
 import { i18n } from '../i18n';
 
-export type AchievementCategory = 'grooming' | 'staff' | 'games' | 'guests' | 'salon';
+export type AchievementCategory = 'grooming' | 'staff' | 'games' | 'guests' | 'salon' | 'network';
 
 export interface AchievementCategoryDef {
   id: AchievementCategory;
@@ -24,6 +25,7 @@ export const ACH_CATEGORIES: AchievementCategoryDef[] = [
   { id: 'games', title: i18n('Мини-игры') },
   { id: 'guests', title: i18n('Гости') },
   { id: 'salon', title: i18n('Салон') },
+  { id: 'network', title: i18n('Сеть') },
 ];
 
 export interface AchievementDef {
@@ -218,6 +220,37 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     rewards: [60, 150, 320],
     progress: (d) => legendRankValue(d),
   },
+  // ---------- сеть салонов (v1.33) ----------
+  {
+    id: 'net_points',
+    category: 'network',
+    title: i18n('Первая точка'),
+    desc: i18n('Открывайте филиалы в «Моих филиалах» — от Тихого дворика до Золотой набережной'),
+    icon: 'icon_home',
+    tiers: [1, 3, 4],
+    rewards: [60, 150, 320],
+    progress: (d) => branchCount(d),
+  },
+  {
+    id: 'net_build',
+    category: 'network',
+    title: i18n('Строитель сети'),
+    desc: i18n('Повышайте уровни филиалов — уровень сети растёт от суммы уровней точек'),
+    icon: 'icon_sparkle',
+    tiers: [5, 15, 26],
+    rewards: [60, 160, 340],
+    progress: (d) => networkLevel(d),
+  },
+  {
+    id: 'net_income',
+    category: 'network',
+    title: i18n('Доход сети'),
+    desc: i18n('Растите доход филиалов: он копится вместе с салоном и усиливает бонус мини-игр'),
+    icon: 'icon_coin',
+    tiers: [100, 700, 2500],
+    rewards: [60, 160, 360],
+    progress: (d) => branchIncomePerHour(d),
+  },
 ];
 
 export const ACHIEVEMENT_BY_ID: Record<string, AchievementDef> = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
@@ -292,7 +325,7 @@ export function networkHorizon(d: SaveData): NetworkStage[] {
       ...stage(
         'branch',
         i18n('Второй район'),
-        i18n('Городская сеть: ранг легенды 6, репутация 4.3, 6 золотых достижений и фонд сети 3000 монет — задел на будущие филиалы'),
+        i18n('Городская сеть: ранг легенды 6, репутация 4.3, 6 золотых достижений и фонд сети 3000 монет — фонд идёт в оплату первого филиала во вкладке «Мои филиалы»'),
         net.ratio * 6,
         6,
         i18n('ранг {0} / {1} · золотых {2} / {3} · фонд {4} / {5}', [rank, 6, golds, 6, networkFund(d), NETWORK_FUND_GOAL]),

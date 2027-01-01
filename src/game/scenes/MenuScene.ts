@@ -410,7 +410,18 @@ export class MenuScene extends Phaser.Scene {
     const h = 520;
     const staffLvl = this.store.data.upgrades.staff;
     const hoursStr = off.hours >= 1 ? i18n('{0} ч', [off.hours.toFixed(1)]) : i18n('{0} мин', [Math.round(off.hours * 60)]);
-    const earnLine = staffLvl > 0 ? i18n('помощница Таня заработала') : i18n('ночная смена 24/7 принесла');
+    // v1.33: разбивка по источникам (ваш салон + филиалы сети)
+    const parts = off.parts ?? [];
+    const multiParts = parts.length > 1;
+    const onlyBranches = parts.length > 0 && !parts.some((p) => p.id === 'salon');
+    const earnLine =
+      onlyBranches
+        ? i18n('филиалы сети заработали')
+        : multiParts
+          ? i18n('салон и филиалы сети заработали')
+          : staffLvl > 0
+            ? i18n('помощница Таня заработала')
+            : i18n('ночная смена 24/7 принесла');
     this.modal.open({
       name: 'offline',
       w,
@@ -437,24 +448,38 @@ export class MenuScene extends Phaser.Scene {
         );
         content.add(this.add.image(-58, -h / 2 + 276, 'icon_coin').setDisplaySize(48, 48));
         content.add(addText(this, -24, -h / 2 + 276, i18n('{0} монет', [off.coins]), 40, '#B0791E').setOrigin(0, 0.5));
-        content.add(
-          addText(
-            this,
-            0,
-            -h / 2 + 320,
-            i18n('Ставка ≈ {0} монет/ч · лимит {1} ч{2}{3}', [Math.round(off.rate), off.capHours, off.capped ? i18n(' (накоплено по максимуму)') : '', '']),
-            14.5,
-            COLORS.brownSoft,
-            { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
-          ).setOrigin(0.5),
+        let infoY = -h / 2 + 320;
+        if (multiParts) {
+          // v1.33: короткая разбивка по районам — «Солнечный квартал: +X · Тихий дворик: +Y»
+          const partsText = parts.map((p) => i18n('{0}: +{1}', [p.title, p.coins])).join(' · ');
+          const pt = addText(this, 0, -h / 2 + 312, partsText, 12.5, '#7E68C8', {
+            fontStyle: 'normal',
+            align: 'center',
+            wordWrap: { width: w - 70 },
+            lineSpacing: 1,
+          }).setOrigin(0.5, 0);
+          content.add(pt);
+          infoY = pt.y + pt.height + 4;
+        }
+        const rateT = addText(
+          this,
+          0,
+          infoY,
+          i18n('Ставка ≈ {0} монет/ч · лимит {1} ч{2}{3}', [Math.round(off.rate), off.capHours, off.capped ? i18n(' (накоплено по максимуму)') : '', '']),
+          14.5,
+          COLORS.brownSoft,
+          { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
         );
-        if (staffLvl === 0) {
+        if (multiParts) rateT.setOrigin(0.5, 0);
+        else rateT.setOrigin(0.5);
+        content.add(rateT);
+        if (staffLvl === 0 && !onlyBranches) {
           content.add(
-            addText(this, 0, -h / 2 + 350, i18n('Нанять помощницу и включить 24/7 — доход будет копиться быстрее!'), 14, '#7E68C8', {
+            addText(this, 0, multiParts ? rateT.y + rateT.height + 6 : -h / 2 + 350, i18n('Нанять помощницу и включить 24/7 — доход будет копиться быстрее!'), 14, '#7E68C8', {
               fontStyle: 'normal',
               align: 'center',
               wordWrap: { width: w - 90 },
-            }).setOrigin(0.5),
+            }).setOrigin(multiParts ? 0.5 : 0.5, multiParts ? 0 : 0.5),
           );
         }
 
@@ -1101,6 +1126,11 @@ export class MenuScene extends Phaser.Scene {
       onCoins: () => this.refreshStatsCard(),
       onClosed: () => {
         if (this.hubUI === ui) this.hubUI = null;
+      },
+      // v1.33: VIP-заказ «Провести самому» — закрываем хаб и входим в салон (следующий гость — VIP-заказ сети)
+      onStartVip: () => {
+        this.modal.closeSilent();
+        this.startGame();
       },
     });
     this.hubUI = ui;

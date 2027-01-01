@@ -151,6 +151,9 @@ export interface RewardResult {
   interest?: number;
   /** Первый визит дня (v1.29): доплата ×2 к оплате за визит (сколько монет добавлено сверху). */
   firstVisitBonus?: number;
+  /** VIP-заказ сети (v1.33): гость из самого дорогого филиала и его гонорар за личный визит. */
+  vipOrder?: boolean;
+  vipOrderBonus?: number;
 }
 
 export interface QuestState {

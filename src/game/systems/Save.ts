@@ -14,11 +14,31 @@ import {
   type ZoneId,
 } from '../data/renovation';
 import { GUESTS_PER_DAY } from '../data/social';
-import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
+import { AD_EXTRA_COINS, AD_EXTRA_COINS_PER_DAY, applyDailyGift, computeOfflineIncome, dailyGiftInfo, networkRatePerHour, type DailyGiftInfo, type OfflineInfo } from '../data/economy';
 import { AD_BUNDLE, ITEM_BY_ID, STARTER_ITEMS } from '../data/items';
 import { VK_KIT } from '../data/economy';
 import { INTEREST_DEFAULT, INTEREST_MAX, decayInterest } from '../data/interest';
-import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_AD_REWARD, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgExtraDayTarget, mgExtraReward, mgExtraWeekTarget, mgLevelBonus, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
+import { GAME_INFO, MG_DAILY_LIMIT, MG_ENERGY_AD_LIMIT, MG_ENERGY_AD_REWARD, MG_ENERGY_COIN_PRICE, MG_ENERGY_MAX, MG_ENERGY_REGEN_MS, MG_PAY_MIN, defaultMinigames, mgAddEnergy, mgExtraDayTarget, mgExtraReward, mgExtraWeekTarget, mgLevelBonus, mgNetworkBonus, mgRegenEnergy, mgSpendEnergy, sanitizeMinigames, type GameId, type MinigamesSave } from '../data/minigames';
+import {
+  BRANCHES_UNLOCK_LEVEL,
+  DISTRICT_BY_ID,
+  OPENABLE_DISTRICTS,
+  VIP_DAILY_LIMIT,
+  branchHireCost,
+  branchIncomePerHour,
+  branchLevelCost,
+  branchSkinCost,
+  branchTrainCost,
+  defaultBranchState,
+  defaultBranches,
+  networkLevel,
+  sanitizeBranches,
+  vipOrderState,
+  type BranchSkinId,
+  type BranchesSave,
+  type DistrictId,
+  type VipOrderState,
+} from '../data/branches';
 import {
   DECOR_BY_ID,
   DECOR_ITEMS,
@@ -132,6 +152,8 @@ export interface SaveData {
   weekConsolation: { week: number; coins: number; item: string; count: number; shown: boolean } | null;
   /** v1.32: «фонд развития сети» — добровольные взносы монетами на «Второй район» (сток монет в эндгейме). */
   networkFund: number;
+  /** v1.33: «Мои филиалы» — открытые районы сети (уровень, персонал, скин) и VIP-заказ сети. */
+  branches: BranchesSave;
   /**
    * Профиль для таблицы лидеров мини-игр (v1.25): обезличенный id устройства
    * и ник, который игрок ввёл сам (пустой — рекорды на сервер не отправляются).
@@ -232,6 +254,7 @@ export function createDefaultSave(muted = false): SaveData {
     mgExtra: { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false },
     weekConsolation: null,
     networkFund: 0,
+    branches: defaultBranches(),
     profile: { id: newPlayerId(), nick: '' },
     unlocks: defaultUnlocks(),
     tutorialSeen: false,
@@ -329,6 +352,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     mgExtra: { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false },
     weekConsolation: null,
     networkFund: Math.max(0, Math.round(num(r.networkFund, 0))),
+    branches: sanitizeBranches(r.branches),
     profile: {
       id: sanitizePlayerId((r.profile as SaveData['profile'] | undefined)?.id),
       nick: sanitizeNickname(typeof (r.profile as SaveData['profile'] | undefined)?.nick === 'string' ? String((r.profile as SaveData['profile']).nick) : ''),
@@ -1172,15 +1196,154 @@ export class GameStore {
     return employeeBonuses(this.data.employees);
   }
 
-  /** Пассивный доход в час с учётом всех множителей (для подсказок в интерфейсе). */
+  /** Пассивный доход в час с учётом всех множителей (ваш салон + все филиалы сети, v1.33). */
   passiveRatePerHour(): number {
     const b = computeBonuses(this.data.upgrades, this.data.level);
-    const emp = this.employeeBonuses;
-    const staff = this.data.upgrades.staff;
-    const mode247 = this.data.upgrades.mode247 > 0;
-    // v1.32: та же формула, что в computeOfflineIncome (без множителя ×1.25 за 24/7)
-    const base = staff * 15 + emp.rate + (mode247 ? 25 : 0);
-    return Math.round(base * b.rewardMult);
+    return networkRatePerHour(this.data, b.rewardMult);
+  }
+
+  /* ------------------------- «Мои филиалы»: сеть салонов (v1.33) ------------------------- */
+
+  /** Открыта ли вкладка «Мои филиалы» (с 9 уровня салона). */
+  branchesUnlocked(): boolean {
+    return this.data.level >= BRANCHES_UNLOCK_LEVEL;
+  }
+
+  private ensureBranches(): BranchesSave {
+    return (this.data.branches ??= defaultBranches());
+  }
+
+  /**
+   * Можно ли открыть район: `cost` — полная цена, `fromFund` — сколько спишется из фонда
+   * развития сети, `needCoins` — сколько нужно монет сверху.
+   */
+  canOpenBranch(id: DistrictId): { ok: boolean; reason: 'ok' | 'locked' | 'owned' | 'coins'; cost: number; fromFund: number; needCoins: number } {
+    const def = DISTRICT_BY_ID[id];
+    const cost = def?.cost ?? 0;
+    const b = this.data.branches;
+    const owned = !!b?.owned?.[id];
+    const fund = Math.max(0, Math.round(this.data.networkFund ?? 0));
+    const fromFund = owned ? 0 : Math.min(fund, cost);
+    const needCoins = owned ? 0 : Math.max(0, cost - fromFund);
+    if (!def || id === 'sunny') return { ok: false, reason: 'owned', cost: 0, fromFund: 0, needCoins: 0 };
+    if (owned) return { ok: false, reason: 'owned', cost, fromFund: 0, needCoins: 0 };
+    if (!this.branchesUnlocked()) return { ok: false, reason: 'locked', cost, fromFund, needCoins };
+    if (this.data.coins < needCoins) return { ok: false, reason: 'coins', cost, fromFund, needCoins };
+    return { ok: true, reason: 'ok', cost, fromFund, needCoins };
+  }
+
+  /** Открыть район: сначала списывается фонд развития сети, затем монеты. */
+  openBranch(id: DistrictId): boolean {
+    const chk = this.canOpenBranch(id);
+    if (!chk.ok) return false;
+    if (chk.needCoins > 0 && !this.spendCoins(chk.needCoins)) return false;
+    if (chk.fromFund > 0) this.data.networkFund = Math.max(0, Math.round(this.data.networkFund ?? 0) - chk.fromFund);
+    const b = this.ensureBranches();
+    b.owned[id] = defaultBranchState(DISTRICT_BY_ID[id]);
+    analytics.track('branch_open', { id, fund: Math.min(9999, chk.fromFund) });
+    this.requestSave();
+    return true;
+  }
+
+  /** Повысить уровень точки (1..maxLevel). */
+  upgradeBranch(id: DistrictId): boolean {
+    const def = DISTRICT_BY_ID[id];
+    const st = this.data.branches?.owned?.[id];
+    if (!def || !st) return false;
+    const cost = branchLevelCost(def, st.level);
+    if (cost === null || !this.spendCoins(cost)) return false;
+    st.level += 1;
+    analytics.track('branch_upgrade', { id, level: st.level });
+    this.requestSave();
+    return true;
+  }
+
+  /** Нанять сотрудника в свободный слот филиала (уровень обучения 1). */
+  hireBranchStaff(id: DistrictId, slot: number): boolean {
+    const def = DISTRICT_BY_ID[id];
+    const st = this.data.branches?.owned?.[id];
+    if (!def || !st) return false;
+    const cost = branchHireCost(def, st, slot);
+    if (cost === null || !this.spendCoins(cost)) return false;
+    st.staff[slot] = 1;
+    analytics.track('branch_hire', { id, slot });
+    this.requestSave();
+    return true;
+  }
+
+  /** Обучить сотрудника слота филиала до следующего уровня (+25% к его ставке за уровень). */
+  trainBranchStaff(id: DistrictId, slot: number): boolean {
+    const def = DISTRICT_BY_ID[id];
+    const st = this.data.branches?.owned?.[id];
+    if (!def || !st) return false;
+    const cost = branchTrainCost(def, st, slot);
+    if (cost === null || !this.spendCoins(cost)) return false;
+    st.staff[slot] = Math.min(def.staffMaxLevel, (st.staff[slot] ?? 0) + 1);
+    analytics.track('branch_train', { id, slot, level: st.staff[slot] });
+    this.requestSave();
+    return true;
+  }
+
+  /** Сменить скин/вывеску филиала (постоянный бонус к доходу района). */
+  setBranchSkin(id: DistrictId, skin: BranchSkinId): boolean {
+    const def = DISTRICT_BY_ID[id];
+    const st = this.data.branches?.owned?.[id];
+    if (!def || !st) return false;
+    if (st.skin === skin) return false;
+    const cost = branchSkinCost(def, st, skin);
+    if (cost === null || !this.spendCoins(cost)) return false;
+    st.skin = skin;
+    analytics.track('branch_skin', { id, skin });
+    this.requestSave();
+    return true;
+  }
+
+  /** Суммарный доход филиалов за час (без вашего салона). */
+  branchIncome(): number {
+    return branchIncomePerHour(this.data);
+  }
+
+  /** Уровень сети: сумма уровней открытых филиалов. */
+  networkLevel(): number {
+    return networkLevel(this.data);
+  }
+
+  /** Состояние VIP-заказа сети (самый дорогой открытый район, гонорары, кулдаун). */
+  vipOrder(): VipOrderState {
+    return vipOrderState(this.data);
+  }
+
+  /** Взять VIP-заказ «Провести самому»: следующий необслуженный гость дня станет VIP-заказом сети. */
+  startVipOrderManual(): boolean {
+    const s = vipOrderState(this.data);
+    if (!s.available || !s.district) return false;
+    const b = this.ensureBranches();
+    const count = b.vip && b.vip.day === this.data.day ? b.vip.count : 0;
+    b.vip = { lastAt: Date.now(), manual: true, day: this.data.day, count: Math.min(VIP_DAILY_LIMIT, count + 1) };
+    analytics.track('network_vip', { manual: 1 });
+    this.requestSave();
+    return true;
+  }
+
+  /** Визит по VIP-заказу обслужен — заказ закрыт (кулдаун уже идёт с момента взятия). */
+  completeVipOrderManual(): void {
+    const v = this.data.branches?.vip;
+    if (!v || !v.manual) return;
+    v.manual = false;
+    this.requestSave();
+  }
+
+  /** Делегировать VIP-заказ персоналу: мгновенная ставка без захода в салон. Возвращает монеты или null. */
+  delegateVipOrder(): number | null {
+    const s = vipOrderState(this.data);
+    if (!s.available || !s.district) return null;
+    const b = this.ensureBranches();
+    const count = b.vip && b.vip.day === this.data.day ? b.vip.count : 0;
+    b.vip = { lastAt: Date.now(), manual: false, day: this.data.day, count: Math.min(VIP_DAILY_LIMIT, count + 1) };
+    this.addCoins(s.delegateReward);
+    analytics.track('network_vip', { manual: 0 });
+    this.requestSave();
+    return s.delegateReward;
   }
 
   /* ------------------------- Возвращение: подарок и пассивный доход ------------------------- */
@@ -1307,7 +1470,7 @@ export class GameStore {
    * за результативную партию (result ≥ MG_PAY_MIN, пока не исчерпан дневной лимит).
    * result — очки за партию (для всех трёх игр теперь больше — лучше).
    */
-  addMinigameWin(game: GameId, result: number): { coins: number; paid: boolean; best: boolean; base: number; levelBonus: number } {
+  addMinigameWin(game: GameId, result: number): { coins: number; paid: boolean; best: boolean; base: number; levelBonus: number; networkBonus: number } {
     this.ensureMinigamesDay();
     const mg = this.data.minigames;
     const v = Math.max(0, Math.round(result));
@@ -1329,6 +1492,7 @@ export class GameStore {
     let coins = 0;
     let base = 0;
     let levelBonus = 0;
+    let networkBonus = 0;
     // результативная партия (набраны минимальные очки) — и есть запас наград на сегодня
     if (v >= MG_PAY_MIN[game]) {
       mg.totalWins += 1;
@@ -1337,14 +1501,16 @@ export class GameStore {
         base = GAME_INFO[game].reward;
         // v1.31: прогрессивный бонус за партию — растёт с уровнем салона и рангом легенды
         levelBonus = mgLevelBonus(base, this.data.level, legendRankForXp(this.data.legendXp ?? 0));
-        coins = base + levelBonus;
+        // v1.33: бонус сети — растёт от суммарного дохода филиалов (без филиалов — 0)
+        networkBonus = mgNetworkBonus(base, branchIncomePerHour(this.data));
+        coins = base + levelBonus + networkBonus;
         this.addCoins(coins);
       }
       // v1.31: засчитываем необязательную экстра-цель дня/недели (на основные награды не влияет)
       this.trackMinigameExtra();
     }
     this.requestSave();
-    return { coins, paid: coins > 0, best, base, levelBonus };
+    return { coins, paid: coins > 0, best, base, levelBonus, networkBonus };
   }
 
   /* ------------------------- Экстра-цели мини-игр (v1.31) ------------------------- */
@@ -1523,7 +1689,7 @@ export class GameStore {
   /* ------------------------- Дни ------------------------- */
 
   currentSchedule(): Slot[] {
-    return buildDaySchedule(
+    const slots = buildDaySchedule(
       this.data.day,
       this.data.level,
       this.data.upgrades.mode247 > 0,
@@ -1531,6 +1697,16 @@ export class GameStore {
       this.data.interest,
       legendRankForXp(this.data.legendXp ?? 0),
     );
+    // v1.33: VIP-заказ сети «Провести самому» — следующий необслуженный гость дня становится VIP-заказом
+    if (this.data.branches?.vip?.manual && slots.length > 0) {
+      const idx = Math.min(slots.length - 1, Math.max(0, this.data.daySlot));
+      const s = slots[idx];
+      if (s) {
+        s.vip = true;
+        s.vipOrder = true;
+      }
+    }
+    return slots;
   }
 
   /** Начислить интерес клиентов (0..100) и вернуть новое значение. */

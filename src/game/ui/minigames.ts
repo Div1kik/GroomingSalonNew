@@ -161,6 +161,8 @@ export interface WinResult {
   /** v1.31: базовая награда за партию и прогрессивный бонус уровня салона/легенды. */
   base?: number;
   levelBonus?: number;
+  /** v1.33: бонус сети — растёт от суммарного дохода филиалов. */
+  networkBonus?: number;
 }
 
 export interface MinigamesOpts {
@@ -1357,7 +1359,11 @@ abstract class BaseGame {
   protected rewardText(res?: WinResult): string {
     if (res && res.coins > 0) {
       // v1.31: прогрессивный бонус за партию (уровень салона / ранг легенды) показываем в итоге
-      if ((res.levelBonus ?? 0) > 0) return i18n('+{0} монет (в т.ч. бонус уровня +{1})', [res.coins, res.levelBonus]);
+      const lvB = res.levelBonus ?? 0;
+      const netB = res.networkBonus ?? 0;
+      if (lvB > 0 && netB > 0) return i18n('+{0} монет (в т.ч. бонус уровня +{1}, бонус сети +{2})', [res.coins, lvB, netB]);
+      if (lvB > 0) return i18n('+{0} монет (в т.ч. бонус уровня +{1})', [res.coins, lvB]);
+      if (netB > 0) return i18n('+{0} монет (в т.ч. бонус сети +{1})', [res.coins, netB]);
       return i18n('+{0} монет', [res.coins]);
     }
     if (this.score < MG_PAY_MIN[this.id]) return i18n('Наберите {0} очков — и партия принесёт монеты', [MG_PAY_MIN[this.id]]);

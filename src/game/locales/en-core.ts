@@ -135,4 +135,9 @@ export const EN_CORE: Record<string, string> = {
 
   // --- v1.32 ---
   'Звёзды держат репутацию (3★ без паник), а выше её поднимают украшения, средства ухода, мебель и эксклюзивные гости; пожелания и уход растят интерес клиентов — больше гостей, эксклюзивов, VIP и чаевых. В свободную минутку загляни в «Игровой уголок»: «Три в ряд», «Блоки» и «Пазл» — бесконечные партии, рекорды по очкам и монеты за результативные партии. Салон листай перетаскиванием, кнопка справа вернёт общий вид.': 'Stars hold your reputation (3★ with no panic), while accessories, care products, furniture and exotic guests lift it higher; wishes and care grow client interest — more guests, exotic clients, VIPs and tips. In your spare minute visit the Game Corner: Match-3, Blocks and Puzzle — endless rounds, score records and coins for scoring rounds. Pan the salon by dragging; the button on the right restores the overview.',
+
+  // --- v1.33: «Мои филиалы» — окно возвращения и разбивка дохода ---
+  'филиалы сети заработали': 'your network branches earned',
+  'салон и филиалы сети заработали': 'your salon and network branches earned',
+  '{0}: +{1}': '{0}: +{1}',
 };

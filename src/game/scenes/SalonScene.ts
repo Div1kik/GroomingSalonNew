@@ -2280,8 +2280,17 @@ export class SalonScene extends Phaser.Scene {
     this.resetClipboardCollapse(true);
     this.clipAvatar.setTexture(avatarKey(def.id)).setDisplaySize(90, 90).setVisible(true);
     const vip = !!this.current?.slot.vip;
+    const vipOrder = !!this.current?.slot.vipOrder;
     this.clipName.setText(def.name);
-    this.clipBreed.setText(def.exotic ? i18n('★ Эксклюзив · {0}', [def.breed]) : vip ? i18n('★ VIP-гость · {0}', [def.breed]) : def.breed);
+    this.clipBreed.setText(
+      def.exotic
+        ? i18n('★ Эксклюзив · {0}', [def.breed])
+        : vipOrder
+          ? i18n('★ VIP-заказ сети · {0}', [def.breed])
+          : vip
+            ? i18n('★ VIP-гость · {0}', [def.breed])
+            : def.breed,
+    );
     this.clipBreed.setColor(def.exotic || vip ? '#B0791E' : COLORS.brownSoft);
     this.clipTriggers.removeAll(true);
     let cx = -145;
@@ -2662,6 +2671,7 @@ export class SalonScene extends Phaser.Scene {
     const h = 520;
     const top = -h / 2;
     const vip = !!this.current?.slot.vip;
+    const vipOrder = !!this.current?.slot.vipOrder;
 
     const g = this.add.graphics();
     drawPanel(g, -w / 2, -h / 2, w, h, { radius: 32, shadow: true, shadowAlpha: 0.24 });
@@ -2688,6 +2698,10 @@ export class SalonScene extends Phaser.Scene {
           '#B0791E',
           { fontStyle: 'bold' },
         ).setOrigin(0.5),
+      );
+    } else if (vipOrder) {
+      card.add(
+        addText(this, 0, top + 74, i18n('★ VIP-заказ сети · +{0} монет за личный визит{1}', [this.store.vipOrder().manualReward, isNewClient ? i18n(' · новичок') : '']), 15, '#B0791E', { fontStyle: 'bold' }).setOrigin(0.5),
       );
     } else if (vip) {
       card.add(
@@ -4822,7 +4836,10 @@ export class SalonScene extends Phaser.Scene {
     // v1.29: первый визит каждого дня оплачивается вдвое — ежедневный повод заходить и лёгкий старт дня
     const firstVisitToday = this.store.data.servedToday === 0;
     const firstVisitBonus = firstVisitToday ? baseTotal : 0;
-    const total = baseTotal + firstVisitBonus;
+    // v1.33: VIP-заказ сети («Провести самому») — щедрый гонорар филиала сверху к оплате визита
+    const vipOrder = !!c.slot.vipOrder;
+    const vipOrderBonus = vipOrder ? this.store.vipOrder().manualReward : 0;
+    const total = baseTotal + firstVisitBonus + vipOrderBonus;
     const tip = Math.round(baseTotal - Math.round(coins * nightMult));
     // опыт намеренно неспешный: уровни приходят медленнее, чтобы было время обустраивать салон;
     // бонус первого визита дня (×2 монеты) на опыт не влияет — иначе первый же гость давал бы 2-й уровень
@@ -4864,6 +4881,8 @@ export class SalonScene extends Phaser.Scene {
       interestGain: 0,
       interest: this.store.data.interest,
       firstVisitBonus,
+      vipOrder,
+      vipOrderBonus,
     };
   }
 
@@ -4888,6 +4907,8 @@ export class SalonScene extends Phaser.Scene {
       if (r.exoticBonus && r.stars === 3) d.stats.exoticPerfect += 1;
     }
     if (r.vip) d.stats.vipServed = (d.stats.vipServed ?? 0) + 1;
+    // v1.33: личный визит по VIP-заказу сети закрывает заказ (кулдаун уже идёт с момента взятия)
+    if (r.vipOrder) s.completeVipOrderManual();
     // книга знакомств: первый визит нового клиента — запись в альбом и бонус монетами
     if (r.firstMeet && r.clientId) {
       s.meetClient(r.clientId, breed);
@@ -5085,6 +5106,7 @@ export class SalonScene extends Phaser.Scene {
           );
         }
         if (r.vipBonus) bonusBits.push(i18n('VIP: +30% монет, +20% опыта'));
+        if ((r.vipOrderBonus ?? 0) > 0) bonusBits.push(i18n('VIP-заказ сети: +{0} монет', [r.vipOrderBonus]));
         if ((r.firstVisitBonus ?? 0) > 0) bonusBits.push(i18n('первый визит дня ×2 (+{0})', [r.firstVisitBonus]));
         const evR = DAY_EVENTS[(r.eventId as DayEventId | undefined) ?? 'none'];
         if (evR && evR.id !== 'none') bonusBits.push(i18n('событие «{0}»', [evR.name]));

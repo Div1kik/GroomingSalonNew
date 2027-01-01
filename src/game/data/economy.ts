@@ -6,6 +6,7 @@
  */
 import type { SaveData } from '../systems/Save';
 import { EMPLOYEE_BY_ID } from './decor';
+import { branchIncomeParts } from './branches';
 import { i18n } from '../i18n';
 
 /* ============================ Ежедневный подарок ============================ */
@@ -77,21 +78,53 @@ export const OFFLINE_BASE_CAP_HOURS = 2;
 /** Множитель ставки пассивного дохода (v1.32: 1.0 — ставка ровно как в описании улучшений). */
 export const OFFLINE_RATE_MULT = 1.0;
 
+export interface OfflinePart {
+  /** 'salon' — ваш салон в «Солнечном квартале», иначе id района-филиала. */
+  id: string;
+  title: string;
+  rate: number;
+  coins: number;
+}
+
 export interface OfflineInfo {
   coins: number;
   hours: number;
   capHours: number;
-  /** Монет в час. */
+  /** Монет в час (весь салон + все филиалы). */
   rate: number;
   capped: boolean;
   hasStaff: boolean;
   mode247: boolean;
+  /** Разбивка по источникам: ваш салон и открытые филиалы (v1.33). */
+  parts: OfflinePart[];
+}
+
+/** Ставка вашего салона (помощница, сотрудники, 24/7) с учётом множителей — без филиалов. */
+export function salonRatePerHour(data: SaveData, rewardMult: number): number {
+  const staff = data.upgrades.staff;
+  const mode247 = data.upgrades.mode247 > 0;
+  let empRate = 0;
+  for (const id of data.employees ?? []) {
+    const e = EMPLOYEE_BY_ID[id];
+    if (e) empRate += e.rate;
+  }
+  const rateBase = staff * 15 + empRate + (mode247 ? 25 : 0);
+  return rateBase * rewardMult * OFFLINE_RATE_MULT;
+}
+
+/** Общая ставка сети за час: ваш салон + все открытые филиалы (v1.33). */
+export function networkRatePerHour(data: SaveData, rewardMult: number, now: number = Date.now()): number {
+  const salon = Math.round(salonRatePerHour(data, rewardMult));
+  let branch = 0;
+  for (const p of branchIncomeParts(data, 1, now)) branch += p.rate;
+  return salon + branch;
 }
 
 /**
- * Доход, накопленный салоном, пока игрока не было.
- * Работает, только если нанят помощник (масштабируется от его уровня) или куплен режим 24/7.
- * Режим 24/7 поднимает лимит накопления (2 ч → 4 ч), помощник 3 ур. — ещё +1 ч.
+ * Доход, накопленный салоном и филиалами, пока игрока не было.
+ * Ваш салон приносит доход, если нанят помощник/сотрудники или куплен режим 24/7;
+ * открытые филиалы (v1.33) работают всегда. Режим 24/7 поднимает лимит накопления (2 ч → 4 ч),
+ * помощник 3 ур. — ещё +1 ч. Сбор — только по кнопке, лимит общий для всей сети.
  */
 export function computeOfflineIncome(data: SaveData, now: number, rewardMult: number): OfflineInfo {
   const staff = data.upgrades.staff;
@@ -103,17 +136,29 @@ export function computeOfflineIncome(data: SaveData, now: number, rewardMult: nu
     if (e) empRate += e.rate;
   }
   const hasStaff = staff > 0 || empRate > 0;
-  const rateBase = staff * 15 + empRate + (mode247 ? 25 : 0);
-  const rate = rateBase * rewardMult * OFFLINE_RATE_MULT;
+  const salonRate = salonRatePerHour(data, rewardMult);
+  const branches = branchIncomeParts(data, 1, now);
+  const branchRate = branches.reduce((s, p) => s + p.rate, 0);
+  const rate = salonRate + branchRate;
   const capHours = OFFLINE_BASE_CAP_HOURS + (mode247 ? 2 : 0) + (staff >= 3 ? 1 : 0);
   const last = data.lastSeen || 0;
-  if (!hasStaff && !mode247) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247 };
-  if (last <= 0 || now <= last) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247 };
+  const empty: OfflinePart[] = [];
+  if (!hasStaff && !mode247 && branchRate <= 0) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247, parts: empty };
+  if (last <= 0 || now <= last) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247, parts: empty };
   const rawHours = (now - last) / 3600000;
-  if (rawHours < OFFLINE_MIN_HOURS) return { coins: 0, hours: rawHours, capHours, rate, capped: false, hasStaff, mode247 };
+  if (rawHours < OFFLINE_MIN_HOURS) return { coins: 0, hours: rawHours, capHours, rate, capped: false, hasStaff, mode247, parts: empty };
   const hours = Math.min(rawHours, capHours);
-  const coins = Math.floor(rate * hours);
-  return { coins, hours, capHours, rate, capped: rawHours > capHours, hasStaff, mode247 };
+  const parts: OfflinePart[] = [];
+  if (salonRate > 0) {
+    parts.push({ id: 'salon', title: i18n('Солнечный квартал · ваш салон'), rate: Math.round(salonRate), coins: Math.floor(salonRate * hours) });
+  }
+  for (const p of branches) {
+    const c = Math.floor(p.rate * hours);
+    if (c > 0 || p.rate > 0) parts.push({ id: p.id, title: p.title, rate: p.rate, coins: c });
+  }
+  parts.sort((a, b) => b.coins - a.coins);
+  const coins = parts.reduce((s, p) => s + p.coins, 0);
+  return { coins, hours, capHours, rate: Math.round(rate), capped: rawHours > capHours, hasStaff, mode247, parts };
 }
 
 /* ============================ Реклама (Rewarded) ============================ */

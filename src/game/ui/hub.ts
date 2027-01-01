@@ -45,12 +45,14 @@ import { buildLeaderboard } from '../data/social';
 import { ALL_PET_ORDER, getPetDef } from '../data/pets';
 import { avatarKey, ensureAvatar } from '../art';
 import { unlockRequirementText } from '../data/unlocks';
+import { BRANCHES_TEASER_LEVEL, BRANCHES_UNLOCK_LEVEL, OPENABLE_DISTRICTS, branchCount, branchIncomePerHour, networkLevel } from '../data/branches';
+import { BranchesView } from './branches';
 import { i18n } from '../i18n';
 
 const MW = 1250;
 const MH = 704;
 
-export type HubTab = 'ratings' | 'achievements' | 'guests' | 'network';
+export type HubTab = 'ratings' | 'achievements' | 'guests' | 'network' | 'branches';
 export type HubRating = LeaderboardGame | 'salon';
 
 const ACH_PER_PAGE = 4;
@@ -58,6 +60,8 @@ const ACH_PER_PAGE = 4;
 export interface HubOpts {
   onCoins?: () => void;
   onClosed?: () => void;
+  /** v1.33: VIP-заказ «Провести самому» — закрыть хаб и войти в салон. */
+  onStartVip?: () => void;
 }
 
 export class HubUI {
@@ -65,6 +69,8 @@ export class HubUI {
   rating: HubRating = 'match3';
   achCategory: AchievementCategory | 'all' = 'all';
   achPage = 0;
+  /** v1.33: вкладка «Мои филиалы» (карта города). */
+  private branches: BranchesView | null = null;
 
   private content: Phaser.GameObjects.Container | null = null;
   private disposed = false;
@@ -118,6 +124,8 @@ export class HubUI {
     if (this.disposed) return;
     this.disposed = true;
     this.closeNickDialog();
+    this.branches?.dispose();
+    this.branches = null;
     if (window.__GS_DEBUG__ && window.__GS_DEBUG__.hub === this) window.__GS_DEBUG__.hub = null;
     this.opts.onClosed?.();
   }
@@ -141,6 +149,7 @@ export class HubUI {
 
   private render(): void {
     if (!this.content || this.disposed) return;
+    this.branches?.detach();
     this.closeNickDialog();
     this.content.removeAll(true);
     this.achGrid = null;
@@ -149,15 +158,17 @@ export class HubUI {
     const sc = this.scene;
     addModalHeader(c, sc, MW, MH, i18n('Рейтинги и достижения'), i18n('Лидеры, достижения, гости и развитие сети — всё в одном месте'));
     addCloseButton(c, sc, MW, MH, () => this.modal.close());
-    // вкладки хаба
+    // вкладки хаба; «Мои филиалы» появляются с 7 уровня (тизер), открываются на 9-м (v1.33)
     const tabs: Array<[HubTab, string]> = [
       ['ratings', i18n('Рейтинги')],
       ['achievements', i18n('Достижения')],
       ['guests', i18n('Гости')],
       ['network', i18n('Развитие сети')],
     ];
-    const tw = 236;
-    const gap = 12;
+    if (this.store.data.level >= BRANCHES_TEASER_LEVEL) tabs.push(['branches', i18n('Мои филиалы')]);
+    if (this.tab === 'branches' && this.store.data.level < BRANCHES_TEASER_LEVEL) this.tab = 'ratings';
+    const tw = tabs.length >= 5 ? 214 : 236;
+    const gap = tabs.length >= 5 ? 8 : 12;
     const x0 = -((tw + gap) * tabs.length - gap) / 2 + tw / 2;
     tabs.forEach(([id, label], i) => {
       c.add(
@@ -168,7 +179,7 @@ export class HubUI {
           h: 42,
           label,
           color: id === this.tab ? 'pink' : 'cream',
-          fontSize: 18,
+          fontSize: tabs.length >= 5 ? 17 : 18,
           radius: 21,
           onClick: () => this.setTab(id),
         }),
@@ -177,7 +188,20 @@ export class HubUI {
     if (this.tab === 'ratings') this.buildRatings(c);
     else if (this.tab === 'achievements') this.buildAchievements(c);
     else if (this.tab === 'guests') this.buildGuests(c);
+    else if (this.tab === 'branches') this.buildBranches(c);
     else this.buildNetwork(c);
+  }
+
+  /** v1.33: вкладка «Мои филиалы» — карта города и управление районами. */
+  private buildBranches(c: Phaser.GameObjects.Container): void {
+    if (!this.branches) {
+      this.branches = new BranchesView(this.scene, this.store, {
+        rebuild: () => this.render(),
+        onCoins: () => this.opts.onCoins?.(),
+        onStartVip: () => this.opts.onStartVip?.(),
+      });
+    }
+    this.branches.build(c);
   }
 
   /* ======================================================================
@@ -427,16 +451,19 @@ export class HubUI {
       [i18n('Обслужено питомцев'), `${d.stats.totalPets}`],
       [i18n('Открыто достижений'), `${ACHIEVEMENTS.filter((a) => storedTier(d, a.id) > 0).length} / ${ACHIEVEMENTS.length}`],
     ];
+    // v1.33: сеть салонов — уровень сети и доход филиалов
+    stats.push([i18n('Уровень сети'), `${networkLevel(d)}`]);
+    stats.push([i18n('Доход филиалов'), `+${branchIncomePerHour(d)} ${i18n('монет/ч')}`]);
     stats.forEach(([label, val], i) => {
-      const y = -64 + i * 42;
+      const y = -70 + i * 38;
       c.add(addText(sc, 184, y - 8, label, 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5));
-      c.add(addText(sc, 536, y - 8, val, 16, COLORS.brown).setOrigin(1, 0.5));
+      c.add(addText(sc, 536, y - 8, val, 15.5, COLORS.brown).setOrigin(1, 0.5));
       const g = sc.add.graphics();
       g.lineStyle(1.5, 0xf3e2ea, 1);
-      g.lineBetween(184, y + 12, 536, y + 12);
+      g.lineBetween(184, y + 10, 536, y + 10);
       c.add(g);
     });
-    c.add(addText(sc, 184, 198, i18n('Соперники района — виртуальные: их очки детерминированы днём и уровнем, чтобы борьба была честной и интересной.'), 12.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 352 }, lineSpacing: 2 }).setOrigin(0, 0.5));
+    c.add(addText(sc, 184, 268, i18n('Соперники района — виртуальные: их очки детерминированы днём и уровнем, чтобы борьба была честной и интересной.'), 12, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 352 }, lineSpacing: 2 }).setOrigin(0, 0.5));
   }
 
   /* ======================================================================
@@ -462,8 +489,9 @@ export class HubUI {
       ['all', i18n('Все')],
       ...ACH_CATEGORIES.map((k) => [k.id, k.title] as [AchievementCategory, string]),
     ];
-    const cw = 150;
-    const gap = 12;
+    // v1.33: категорий стало 6 («Сеть») — кнопки-фильтры чуть уже, но всё ещё в одну строку
+    const cw = chips.length > 6 ? 138 : 150;
+    const gap = chips.length > 6 ? 10 : 12;
     const startX = -((cw + gap) * chips.length - gap) / 2 + cw / 2;
     chips.forEach(([id, label], i) => {
       const btn = new UIButton(sc, {
@@ -473,7 +501,7 @@ export class HubUI {
         h: 34,
         label,
         color: 'cream',
-        fontSize: 15,
+        fontSize: chips.length > 6 ? 14 : 15,
         radius: 17,
         onClick: () => {
           if (this.achCategory === id) return;
@@ -713,7 +741,11 @@ export class HubUI {
 
     // этапы развития сети (под карточкой легенды, с запасом от её полосы прогресса)
     c.add(addText(sc, -560, 6, i18n('Развитие сети салонов'), 20, COLORS.brown).setOrigin(0, 0.5));
-    c.add(addText(sc, 560, 6, i18n('этапы и пороги — прогресс считается по текущему салону'), 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    const netSub =
+      branchCount(d) > 0
+        ? i18n('филиалов {0} из {1} · уровень сети {2} · доход филиалов +{3}/ч', [branchCount(d), OPENABLE_DISTRICTS.length, networkLevel(d), branchIncomePerHour(d)])
+        : i18n('этапы и пороги — прогресс считается по текущему салону');
+    c.add(addText(sc, 560, 6, netSub, 13, branchCount(d) > 0 ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     stages.forEach((st, i) => {
       const y = 20 + i * 56;
       addCard(c, sc, -560, y, 1120, 54, { fill: st.done ? 0xfff8e6 : 0xffffff, fillAlpha: 0.92, border: st.done ? 0xf0c060 : 0xf0d5c6, radius: 16 });
@@ -751,7 +783,7 @@ export class HubUI {
     }
     c.add(gbg);
     c.add(
-      addText(sc, -532, gy + 68, i18n('Фонд развития сети: {0} / {1} монет · взносы — из ваших монет, район откроется в будущем обновлении', [fund, NETWORK_FUND_GOAL]), 11.5, COLORS.brownSoft, {
+      addText(sc, -532, gy + 68, i18n('Фонд развития сети: {0} / {1} монет · фонд идёт в оплату филиалов во вкладке «Мои филиалы» (с 9 уровня)', [fund, NETWORK_FUND_GOAL]), 11.5, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: 640 },
       }).setOrigin(0, 0.5),

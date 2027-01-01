@@ -110,4 +110,8 @@ export const EN_MINIGAMES: Record<string, string> = {
   'Ник сохранён — рекорд отправлен в таблицу': 'Nickname saved — your best score has been sent',
   'Сохранить': 'Save',
   '{0} (вы)': '{0} (you)',
+
+  // --- v1.33: бонус сети в награде за партию ---
+  '+{0} монет (в т.ч. бонус уровня +{1}, бонус сети +{2})': '+{0} coins (incl. level bonus +{1}, network bonus +{2})',
+  '+{0} монет (в т.ч. бонус сети +{1})': '+{0} coins (incl. network bonus +{1})',
 };

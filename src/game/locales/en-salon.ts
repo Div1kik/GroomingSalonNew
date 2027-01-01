@@ -345,4 +345,9 @@ export const EN_SALON: Record<string, string> = {
   // --- v1.32 ---
   'Открываем салон…': 'Opening the salon…',
   'Доход копится, пока вас нет в игре (до 2 часов, 24/7 — до 4 часов, помощница 3 ур. — ещё +1 ч). Рабочие места открываются расширением зала.': 'Income accumulates while you are away (up to 2 hours, 24/7 — up to 4 hours, level-3 assistant — +1 more hour). Workplaces unlock with hall expansion.',
+
+  // --- v1.33: VIP-заказ сети («Провести самому») ---
+  '★ VIP-заказ сети · {0}': '★ Network VIP order · {0}',
+  '★ VIP-заказ сети · +{0} монет за личный визит{1}': '★ Network VIP order · +{0} coins for a personal visit{1}',
+  'VIP-заказ сети: +{0} монет': 'Network VIP order: +{0} coins',
 };
