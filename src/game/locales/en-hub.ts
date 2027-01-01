@@ -130,6 +130,8 @@ export const EN_HUB: Record<string, string> = {
 
   // --- v1.33: «Мои филиалы» ---
   'Сеть': 'Network',
+  'Сеть открыта: филиалы работают — уровень сети растёт от суммы уровней точек, а фонд идёт в оплату новых районов': 'The network is open: branches are running — the network level grows with the sum of spot levels, and the fund pays for new districts',
+  'филиалов {0} из {1} · уровень сети {2}': '{0} of {1} branches · network level {2}',
   'Первая точка': 'First spot',
   'Открывайте филиалы в «Моих филиалах» — от Тихого дворика до Золотой набережной': 'Open branches in My Branches — from Quiet Yard to Golden Embankment',
   'Строитель сети': 'Network builder',

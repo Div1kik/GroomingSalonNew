@@ -9,7 +9,7 @@
  */
 import type { SaveData } from '../systems/Save';
 import { MAX_LEVEL, legendRankForXp } from './upgrades';
-import { branchCount, branchIncomePerHour, networkLevel } from './branches';
+import { OPENABLE_DISTRICTS, branchCount, branchIncomePerHour, networkLevel } from './branches';
 import { i18n } from '../i18n';
 
 export type AchievementCategory = 'grooming' | 'staff' | 'games' | 'guests' | 'salon' | 'network';
@@ -298,6 +298,8 @@ export interface NetworkStage {
   thresholdText: string;
 }
 
+const OPENABLE_COUNT = OPENABLE_DISTRICTS.length;
+
 function stage(id: string, title: string, desc: string, value: number, target: number, thresholdText: string): NetworkStage {
   const v = Math.max(0, value);
   return { id, title, desc, value: v, target, ratio: Math.min(1, v / Math.max(1e-6, target)), done: v >= target - 1e-6, thresholdText };
@@ -321,17 +323,34 @@ export function networkHorizon(d: SaveData): NetworkStage[] {
     stage('popular', i18n('Популярный салон'), i18n('Репутация салона 3.6 — клиенты идут чаще'), rep, 3.6, i18n('репутация {0} / {1}', [rep.toFixed(1), '3.6'])),
     stage('dream', i18n('Салон мечты'), i18n('Репутация салона 4.3 — щедрые чаевые и полный зал'), rep, 4.3, i18n('репутация {0} / {1}', [rep.toFixed(1), '4.3'])),
     stage('legend', i18n('Легенда района'), i18n('Ранг легенды 3 — опыт после 9 уровня открывает ранги'), rank, 3, i18n('ранг легенды {0} / {1}', [rank, 3])),
-    {
-      ...stage(
-        'branch',
-        i18n('Второй район'),
-        i18n('Городская сеть: ранг легенды 6, репутация 4.3, 6 золотых достижений и фонд сети 3000 монет — фонд идёт в оплату первого филиала во вкладке «Мои филиалы»'),
-        net.ratio * 6,
-        6,
-        i18n('ранг {0} / {1} · золотых {2} / {3} · фонд {4} / {5}', [rank, 6, golds, 6, networkFund(d), NETWORK_FUND_GOAL]),
-      ),
-      done: net.ready,
-    },
+    // v1.33: этап «Второй район» закрыт, как только открыт первый филиал во вкладке «Мои филиалы»
+    (() => {
+      const opened = branchCount(d);
+      if (opened > 0) {
+        return {
+          ...stage(
+            'branch',
+            i18n('Второй район'),
+            i18n('Сеть открыта: филиалы работают — уровень сети растёт от суммы уровней точек, а фонд идёт в оплату новых районов'),
+            6,
+            6,
+            i18n('филиалов {0} из {1} · уровень сети {2}', [opened, OPENABLE_COUNT, networkLevel(d)]),
+          ),
+          done: true,
+        };
+      }
+      return {
+        ...stage(
+          'branch',
+          i18n('Второй район'),
+          i18n('Городская сеть: ранг легенды 6, репутация 4.3, 6 золотых достижений и фонд сети 3000 монет — фонд идёт в оплату первого филиала во вкладке «Мои филиалы»'),
+          net.ratio * 6,
+          6,
+          i18n('ранг {0} / {1} · золотых {2} / {3} · фонд {4} / {5}', [rank, 6, golds, 6, networkFund(d), NETWORK_FUND_GOAL]),
+        ),
+        done: net.ready,
+      };
+    })(),
   ];
 }
 

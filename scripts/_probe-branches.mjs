@@ -151,6 +151,40 @@ async function run(label, opts) {
   if (yardPos) await clickW(yardPos.x, yardPos.y - 40);
   await sleep(650);
   await shot('04-network-yard');
+  // 4b) «Делегировать +N»: мгновенные монеты, кулдаун и счётчик дня
+  const delegBtn = await findText('Делегировать +');
+  const beforeDel = await page.evaluate(() => { const d = window.__GS_DEBUG__.store.data; return { coins: d.coins, vip: JSON.parse(JSON.stringify(d.branches.vip ?? null)) }; });
+  if (delegBtn) await clickW(delegBtn.x, delegBtn.y);
+  await sleep(500);
+  const afterDel = await page.evaluate(() => { const s = window.__GS_DEBUG__.store; const v = s.vipOrder(); return { coins: s.data.coins, vip: JSON.parse(JSON.stringify(s.data.branches.vip ?? null)), available: v.available, remainingMs: v.remainingMs }; });
+  console.log('после «Делегировать»:', JSON.stringify({ delta: afterDel.coins - beforeDel.coins, vip: afterDel.vip, available: afterDel.available, remainingMin: Math.round(afterDel.remainingMs / 60000) }));
+  await shot('04b-vip-delegated');
+  // сбрасываем кулдаун, пересобираем карту и жмём «Обзор» (возврат к городу целиком)
+  await page.evaluate(() => { const st = window.__GS_DEBUG__.store; st.data.branches.vip = { ...st.data.branches.vip, lastAt: 0, day: st.data.day - 1 }; window.__GS_DEBUG__.hub.setTab('ratings'); window.__GS_DEBUG__.hub.setTab('branches'); });
+  await sleep(700);
+  const obzPos = await findText('Обзор');
+  if (obzPos) await clickW(obzPos.x, obzPos.y);
+  await sleep(700);
+  console.log('обзор сети:', (await hubTexts()).slice(-200));
+  await shot('04c-overview-network');
+  // вкладка «Достижения» → фильтр «Сеть»
+  await page.evaluate(() => window.__GS_DEBUG__.hub.setTab('achievements'));
+  await sleep(450);
+  const setChip = await findText('Сеть');
+  if (setChip) await clickW(setChip.x, setChip.y);
+  await sleep(550);
+  const achSet = await hubTexts();
+  console.log('достижения «Сеть»:', JSON.stringify({ chip: !!setChip, first: achSet.includes('Первая точка'), builder: achSet.includes('Строитель сети'), income: achSet.includes('Доход сети'), tiers: achSet.includes('Бронза') }));
+  await shot('04d-ach-network');
+  // вкладка «Развитие сети» — сводка филиалов и новый текст фонда
+  await page.evaluate(() => window.__GS_DEBUG__.hub.setTab('network'));
+  await sleep(450);
+  const netTxt = await hubTexts();
+  console.log('развитие сети:', JSON.stringify({ summary: netTxt.includes('филиалов 4 из 4'), fund: netTxt.includes('фонд идёт в оплату филиалов') }));
+  await shot('04e-hub-network-branches');
+  // возвращаемся к карте и жмём «Провести самому»
+  await page.evaluate(() => window.__GS_DEBUG__.hub.setTab('branches'));
+  await sleep(700);
   const vipBtn = await findText('Провести самому');
   if (vipBtn) await clickW(vipBtn.x, vipBtn.y);
   await sleep(1700);
@@ -161,6 +195,20 @@ async function run(label, opts) {
     const snap = await page.evaluate(() => { const s = window.__GS_DEBUG__.salon.getSnapshot(); return { scene: s.scene, idle: s.idle, modal: s.modal, vip: !!s.vip, clientCardOpen: s.clientCardOpen }; });
     console.log('снимок салона:', JSON.stringify(snap));
     await shot('05-vip-salon');
+    // «Позвать гостя» — следующий гость дня должен прийти как «★ VIP-заказ сети»
+    await clickW(825, 612);
+    await page.waitForFunction(() => window.__GS_DEBUG__.salon.getSnapshot().clientCardOpen === true, null, { timeout: 15000 }).catch(() => undefined);
+    await sleep(550);
+    const vipGuest = await page.evaluate(() => {
+      const s = window.__GS_DEBUG__.salon.getSnapshot();
+      const sc = window.__GS_DEBUG__.game.scene.getScene('Salon');
+      const texts = [];
+      const walk = (o) => { if (!o) return; if (typeof o.text === 'string') texts.push(o.text); if (Array.isArray(o.list)) o.list.forEach(walk); };
+      walk(sc.children);
+      return { idle: s.idle, card: s.clientCardOpen, vip: !!s.vip, texts: texts.filter((t) => t.includes('VIP-заказ') || t.includes('VIP-гость')).slice(0, 4) };
+    });
+    console.log('VIP-заказ у гостя:', JSON.stringify(vipGuest));
+    await shot('06-vip-client-card');
   }
   const st = await page.evaluate(() => ({ textures: Object.keys(window.__GS_DEBUG__.game.textures.list).length, heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null, errors: window.__GS_DEBUG__.errors.slice() }));
   console.log('итог:', JSON.stringify(st), 'ошибки страницы:', JSON.stringify(errors));
