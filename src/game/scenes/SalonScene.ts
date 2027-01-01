@@ -1283,6 +1283,7 @@ export class SalonScene extends Phaser.Scene {
       // и редкая межстраничная между долгими партиями (только на площадках с рекламой)
       watchAd: (placement) => this.hooks.showRewarded(placement as AdPlacementId),
       showInterstitial: () => this.hooks.showInterstitial(),
+      adsAvailable: this.hooks.adsAvailable,
     });
     this.gamesUI = ui;
     ui.open();
@@ -5137,8 +5138,8 @@ export class SalonScene extends Phaser.Scene {
         const adH = 42;
         const adY = Math.min(nextTop - 8 - adH / 2, goalBottom + 16 + adH / 2);
 
-        // Rewarded-реклама: ×2 монеты за визит (один раз на клиента)
-        if (!c.adDoubled) {
+        // Rewarded-реклама: ×2 монеты за визит (один раз на клиента); v1.32 — только на площадках с рекламой
+        if (this.hooks.adsAvailable && !c.adDoubled) {
           const adBtn = new UIButton(this, {
             x: 0,
             y: adY,
@@ -5429,7 +5430,7 @@ export class SalonScene extends Phaser.Scene {
         const newDayTop = newDayY - 32 - 6;
         const dayAdH = 44;
         const dayAdY = Math.min(newDayTop - 10 - dayAdH / 2, Math.max(206, hintBottom + 16 + dayAdH / 2));
-        if (this.store.dayBonusAvailable()) {
+        if (this.store.dayBonusAvailable() && this.hooks.adsAvailable) {
           const adBtn = new UIButton(this, {
             x: 0,
             y: dayAdY,
@@ -5984,7 +5985,7 @@ export class SalonScene extends Phaser.Scene {
     );
 
     const bundleAvail = this.store.adBundleAvailable();
-    const adBtn = new UIButton(this, {
+    const adBtn = this.hooks.adsAvailable ? new UIButton(this, {
       x: 370,
       y: headY,
       w: 330,
@@ -6006,9 +6007,11 @@ export class SalonScene extends Phaser.Scene {
           }
         });
       },
-    });
-    if (!bundleAvail) adBtn.setEnabled(false);
-    c.add(adBtn);
+    }) : null;
+    if (adBtn) {
+      if (!bundleAvail) adBtn.setEnabled(false);
+      c.add(adBtn);
+    }
 
     // витрина: 5 колонок × 3 ряда. Карточка выше (146), а тексты внутри неё
     // укладываются по фактической высоте: название → эффект → кнопка покупки внизу.
@@ -6992,7 +6995,7 @@ export class SalonScene extends Phaser.Scene {
       ).setOrigin(0, 0),
     );
     c.add(
-      addText(this, rx + 18, sy + 84, i18n('Доход копится, пока вас нет в игре (до 4 часов, 24/7 — до 8 часов). Рабочие места открываются расширением зала.'), 11.5, COLORS.brownSoft, {
+      addText(this, rx + 18, sy + 84, i18n('Доход копится, пока вас нет в игре (до 2 часов, 24/7 — до 4 часов, помощница 3 ур. — ещё +1 ч). Рабочие места открываются расширением зала.'), 11.5, COLORS.brownSoft, {
         fontStyle: 'normal',
         wordWrap: { width: rw - 36 },
         lineSpacing: 1,
@@ -7408,29 +7411,32 @@ export class SalonScene extends Phaser.Scene {
         content.add(hcText);
         refreshers.push(() => hcText.setText(String(this.store.data.coins)));
 
-        // Rewarded-реклама: бесплатные монеты (до 3 раз в день)
-        const adCoinBtn = new UIButton(this, {
-          x: -w / 2 + 158,
-          y: -h / 2 + 44,
-          w: 236,
-          h: 40,
-          icon: 'icon_ad',
-          label: i18n('Реклама: +{0} монет', [AD_EXTRA_COINS]),
-          color: 'gold',
-          fontSize: 14,
-          radius: 20,
-          onClick: () => {
-            if (this.store.adExtraLeft() <= 0) return;
-            void this.watchRewarded(AD_PLACEMENTS.extraCoins, () => {
-              const got = this.store.grantAdExtraCoins();
-              if (got > 0) {
-                showToast(this, i18n('За просмотр рекламы: +{0} монет!', [got]), { icon: 'icon_coin', color: 'gold', y: this.toastY() });
-                refreshAll();
-              }
-            });
-          },
-        });
-        content.add(adCoinBtn);
+        // Rewarded-реклама: бесплатные монеты (до 3 раз в день) — только на площадках с рекламой (v1.32)
+        let adCoinBtn: UIButton | null = null;
+        if (this.hooks.adsAvailable) {
+          adCoinBtn = new UIButton(this, {
+            x: -w / 2 + 158,
+            y: -h / 2 + 44,
+            w: 236,
+            h: 40,
+            icon: 'icon_ad',
+            label: i18n('Реклама: +{0} монет', [AD_EXTRA_COINS]),
+            color: 'gold',
+            fontSize: 14,
+            radius: 20,
+            onClick: () => {
+              if (this.store.adExtraLeft() <= 0) return;
+              void this.watchRewarded(AD_PLACEMENTS.extraCoins, () => {
+                const got = this.store.grantAdExtraCoins();
+                if (got > 0) {
+                  showToast(this, i18n('За просмотр рекламы: +{0} монет!', [got]), { icon: 'icon_coin', color: 'gold', y: this.toastY() });
+                  refreshAll();
+                }
+              });
+            },
+          });
+          content.add(adCoinBtn);
+        }
         // «Набор мастера» — необязательная покупка за голоса VK (только во VK Mini Apps)
         if (this.hooks.paymentsAvailable) {
           content.add(
@@ -7451,12 +7457,15 @@ export class SalonScene extends Phaser.Scene {
             }),
           );
         }
-        refreshers.push(() => {
-          const left = this.store.adExtraLeft();
-          // короткая подпись для выключенной кнопки — длинная вылезала за её края
-          if (left <= 0) adCoinBtn.setColor('cream').setEnabled(false).setIconVisible(false).setLabel(i18n('Бонус на сегодня получен'));
-          else adCoinBtn.setColor('gold').setEnabled(true).setIconVisible(true).setLabel(i18n('Реклама: +{0} монет ({1}/{2})', [AD_EXTRA_COINS, left, AD_EXTRA_COINS_PER_DAY]));
-        });
+        if (adCoinBtn) {
+          const adc = adCoinBtn;
+          refreshers.push(() => {
+            const left = this.store.adExtraLeft();
+            // короткая подпись для выключенной кнопки — длинная вылезала за её края
+            if (left <= 0) adc.setColor('cream').setEnabled(false).setIconVisible(false).setLabel(i18n('Бонус на сегодня получен'));
+            else adc.setColor('gold').setEnabled(true).setIconVisible(true).setLabel(i18n('Реклама: +{0} монет ({1}/{2})', [AD_EXTRA_COINS, left, AD_EXTRA_COINS_PER_DAY]));
+          });
+        }
 
         const colW = 548;
         const rowH = 94;

@@ -177,6 +177,14 @@ async function main() {
   await page.goto(url, { waitUntil: 'load' });
   const bootText = await page.evaluate(() => document.getElementById('boot-screen')?.textContent ?? '');
   await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
+  // v1.32: в веб-сборке настоящей рекламы нет — платформенные хуки это знают; для проверок рекламных кнопок включаем принудительно
+  const webAds = await page.evaluate(() => {
+    const h = window.__GS_DEBUG__.game.registry.get('hooks');
+    const real = h.adsAvailable;
+    h.setDebugAds(true);
+    return real;
+  });
+  check('Реклама (v1.32): без площадки с рекламой (веб/APK) рекламные кнопки скрываются — adsAvailable=false до принудительного включения в тесте', webAds === false, `adsAvailable=${webAds}`);
   await sleep(1200);
   await refreshBox();
   const a0 = await audioState();
@@ -235,8 +243,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.31.1, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.31.1') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.32.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.32.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -454,6 +462,19 @@ async function main() {
     hubAch.text.slice(0, 300),
   );
   await shot('01c2-hub-achievements.png');
+  // v1.32: фильтр категорий перерисовывает только сетку карточек (без полной перерисовки вкладки)
+  const teamChip = await findHubTextPos('Команда');
+  if (teamChip) await clickW(teamChip.x, teamChip.y);
+  await sleep(300);
+  const hubAchTeam = await hubText();
+  check(
+    'Хаб → «Достижения» (v1.32): фильтр «Команда» показывает «Дружную команду» и «Ночную смену 24/7», а не «Лапки в надёжных руках»',
+    hubAchTeam.tab === 'achievements' && hubAchTeam.text.includes('Дружная команда') && hubAchTeam.text.includes('Ночная смена 24/7') && !hubAchTeam.text.includes('Лапки в надёжных руках'),
+    hubAchTeam.text.slice(-240),
+  );
+  const allChip = await findHubTextPos('Все');
+  if (allChip) await clickW(allChip.x, allChip.y);
+  await sleep(300);
   const guestsTabPos = await findHubTextPos('Гости');
   if (guestsTabPos) await clickW(guestsTabPos.x, guestsTabPos.y);
   await sleep(1000);
@@ -470,7 +491,7 @@ async function main() {
   const hubNet = await hubText();
   check(
     'Хаб → «Развитие сети» (v1.31): ранги легенды и этапы «Популярный салон», «Салон мечты», «Легенда района», «Второй район» с порогами и полосами прогресса',
-    hubNet.tab === 'network' && hubNet.text.includes('Ранги легенды') && hubNet.text.includes('Популярный салон') && hubNet.text.includes('Салон мечты') && hubNet.text.includes('Легенда района') && hubNet.text.includes('Второй район') && hubNet.text.includes('Готовность к сети') && hubNet.text.includes('Порог:'),
+    hubNet.tab === 'network' && hubNet.text.includes('Ранги легенды') && hubNet.text.includes('Популярный салон') && hubNet.text.includes('Салон мечты') && hubNet.text.includes('Легенда района') && hubNet.text.includes('Второй район') && hubNet.text.includes('Готовность к сети') && hubNet.text.includes('Порог:') && hubNet.text.includes('Фонд развития сети') && hubNet.text.includes('Внести 100 монет в фонд'),
     hubNet.text.slice(-300),
   );
   await shot('01c4-hub-network.png');
@@ -551,10 +572,25 @@ async function main() {
     const cons = { ...(d.weekConsolation ?? {}), coinsNow: d.coins, balm: d.inventory.care_balm ?? 0, newWeek: d.weekGoals.week, goals: d.weekGoals.goals.length };
     const taken = st.takeWeekConsolation();
     const taken2 = st.takeWeekConsolation();
+    // 6) v1.32: пассивный доход — 24/7 без множителя ×1.25 (Таня 1 ур. + 24/7 = 40 монет/ч при множителе 1)
+    d.level = 1;
+    d.legendXp = 0;
+    d.upgrades.staff = 1;
+    d.upgrades.mode247 = 1;
+    d.upgrades.interior = 0;
+    d.employees = [];
+    const passiveRate = st.passiveRatePerHour();
+    // 7) v1.32: фонд развития сети — взносы монетами (сток в эндгейме)
+    d.coins = 250;
+    d.networkFund = 0;
+    const f1 = st.donateNetworkFund(100);
+    const f2 = st.donateNetworkFund(100);
+    const f3 = st.donateNetworkFund(100);
+    const fund = { f1, f2, f3, coins: d.coins, fund: d.networkFund };
     // восстановление исходного сейва
     for (const k of Object.keys(d)) delete d[k];
     Object.assign(d, backup);
-    return { legend, achState, winLv1, winLv2, extra, cons, taken: !!taken, takenTwice: taken2 };
+    return { legend, achState, winLv1, winLv2, extra, cons, taken: !!taken, takenTwice: taken2, passiveRate, fund };
   });
   check(
     'Бесконечный хвост (v1.31): после 9 уровня опыт копит ранги легенды (400→ранг 1, +200→ранг 2), уровень и прогресс не сбрасываются',
@@ -580,6 +616,16 @@ async function main() {
     'Утешительный бонус за неполную неделю (v1.31): день 8 → заказ недели 1 на 7/14 даёт 16 монет и 1 бальзам, неделя 2 стартует с 3 заказов',
     v131.cons.week === 1 && v131.cons.coins === 16 && v131.cons.coinsNow === 16 && v131.cons.balm === 1 && v131.cons.newWeek === 2 && v131.cons.goals === 3 && v131.taken === true && v131.takenTwice === null,
     JSON.stringify(v131.cons),
+  );
+  check(
+    'Баланс пассива (v1.32): Таня 1 ур. + 24/7 = 40 монет/ч (без множителя ×1.25), лимит офлайна 4 ч при 24/7 (проверено в окне «С возвращением»)',
+    v131.passiveRate === 40,
+    `rate=${v131.passiveRate}`,
+  );
+  check(
+    'Фонд развития сети (v1.32): взнос 100 монет списывает монеты и копит фонд (250→100→50, третий взнос отклонён)',
+    v131.fund.f1 === true && v131.fund.f2 === true && v131.fund.f3 === false && v131.fund.coins === 50 && v131.fund.fund === 200,
+    JSON.stringify(v131.fund),
   );
   await page.evaluate(() => {
     if (window.__realFetchMenu) window.fetch = window.__realFetchMenu;
@@ -3188,6 +3234,7 @@ async function main() {
   check('Сейв записан в localStorage', !!saved && saved.coins === expectedCoins && saved.upgrades?.clipper === 1, `coins=${saved?.coins} (ожидалось ${expectedCoins}), clipper=${saved?.upgrades?.clipper}`);
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
+  await page.evaluate(() => window.__GS_DEBUG__.game.registry.get('hooks').setDebugAds(true));
   await sleep(800);
   const afterReload = await page.evaluate(() => {
     const d = window.__GS_DEBUG__.store.data;
@@ -3311,6 +3358,7 @@ async function main() {
   });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__GS_READY__ === true, null, { timeout: 30000 });
+  await page.evaluate(() => window.__GS_DEBUG__.game.registry.get('hooks').setDebugAds(true));
   await sleep(1300);
   await refreshBox();
   const offInfo = await page.evaluate(() => ({
@@ -3320,7 +3368,7 @@ async function main() {
   }));
   check(
     'Окно «С возвращением»: Таня и режим 24/7 накопили доход за 2 часа',
-    offInfo.modal === 'offline' && !!offInfo.pending && offInfo.pending.coins > 0 && offInfo.pending.mode247 === true && offInfo.pending.hasStaff === true && Math.abs(offInfo.pending.hours - 2) < 0.05,
+    offInfo.modal === 'offline' && !!offInfo.pending && offInfo.pending.coins > 0 && offInfo.pending.mode247 === true && offInfo.pending.hasStaff === true && Math.abs(offInfo.pending.hours - 2) < 0.05 && offInfo.pending.capHours === 4,
     JSON.stringify({ modal: offInfo.modal, pending: offInfo.pending }),
   );
   await shot('14a-offline.png');
@@ -3971,8 +4019,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.31.1, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.31.1') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.32.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.32.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

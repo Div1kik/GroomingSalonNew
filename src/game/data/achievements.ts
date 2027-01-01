@@ -270,6 +270,14 @@ function stage(id: string, title: string, desc: string, value: number, target: n
   return { id, title, desc, value: v, target, ratio: Math.min(1, v / Math.max(1e-6, target)), done: v >= target - 1e-6, thresholdText };
 }
 
+/** v1.32: цель и шаг добровольного «фонда развития сети» (сток монет в эндгейме). */
+export const NETWORK_FUND_GOAL = 3000;
+export const NETWORK_FUND_STEP = 100;
+
+export function networkFund(d: SaveData): number {
+  return Math.max(0, Math.round(d.networkFund ?? 0));
+}
+
 /** Этапы развития сети: от «уютного салона» к будущему второму району. */
 export function networkHorizon(d: SaveData): NetworkStage[] {
   const rep = d.reputation ?? 0;
@@ -284,21 +292,30 @@ export function networkHorizon(d: SaveData): NetworkStage[] {
       ...stage(
         'branch',
         i18n('Второй район'),
-        i18n('Городская сеть: ранг легенды 6, репутация 4.3 и 6 золотых достижений — задел на будущие филиалы'),
+        i18n('Городская сеть: ранг легенды 6, репутация 4.3, 6 золотых достижений и фонд сети 3000 монет — задел на будущие филиалы'),
         net.ratio * 6,
         6,
-        i18n('ранг легенды {0} / {1} · золотых достижений {2} / {3}', [rank, 6, golds, 6]),
+        i18n('ранг {0} / {1} · золотых {2} / {3} · фонд {4} / {5}', [rank, 6, golds, 6, networkFund(d), NETWORK_FUND_GOAL]),
       ),
       done: net.ready,
     },
   ];
 }
 
-/** Готовность к «городской сети»: ранг легенды 6, репутация 4.3 и 6 золотых достижений. */
-export function networkReadiness(d: SaveData): { rank: number; golds: number; ratio: number; ready: boolean } {
+/**
+ * Готовность к «городской сети»: ранг легенды 6, репутация 4.3, 6 золотых достижений
+ * и «фонд развития сети» (взносы монетами). Готовность — среднее четырёх шкал.
+ */
+export function networkReadiness(d: SaveData): { rank: number; golds: number; fund: number; ratio: number; ready: boolean } {
   const rank = legendRankValue(d);
   const golds = ACHIEVEMENTS.filter((a) => storedTier(d, a.id) >= 3).length;
-  const repOk = (d.reputation ?? 0) >= 4.3;
-  const ratio = Math.min(1, (Math.min(rank, 6) / 6 + Math.min(golds, 6) / 6) / 2) * (repOk ? 1 : 0.9);
-  return { rank, golds, ratio, ready: rank >= 6 && golds >= 6 && repOk };
+  const fund = networkFund(d);
+  const rep = Math.max(0, d.reputation ?? 0);
+  const a = Math.min(1, rank / 6);
+  const b = Math.min(1, golds / 6);
+  const c = Math.min(1, fund / NETWORK_FUND_GOAL);
+  const e = Math.min(1, rep / 4.3);
+  const ratio = (a + b + c + e) / 4;
+  const ready = rank >= 6 && golds >= 6 && fund >= NETWORK_FUND_GOAL && rep >= 4.3;
+  return { rank, golds, fund, ratio, ready };
 }

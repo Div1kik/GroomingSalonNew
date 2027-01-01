@@ -172,6 +172,8 @@ export interface MinigamesOpts {
   watchAd?: (placement: string) => Promise<boolean>;
   /** Межстраничная реклама площадки (сама игра зовёт её не чаще раза в 2 минуты). */
   showInterstitial?: () => Promise<void>;
+  /** v1.32: есть ли на площадке реклама — без неё рекламные кнопки не показываются. */
+  adsAvailable?: boolean;
 }
 
 /* =========================================================================
@@ -219,6 +221,11 @@ export class MinigamesUI {
     readonly store: GameStore,
     readonly opts: MinigamesOpts = {},
   ) {}
+
+  /** Есть ли реклама на площадке (v1.32: без рекламы рекламные кнопки скрыты). */
+  get hasAds(): boolean {
+    return this.opts.adsAvailable !== false;
+  }
 
   /** Открыть «Игровой уголок»: с лобби (по умолчанию) или сразу с таблицы лидеров (v1.26). */
   open(initial: 'lobby' | 'leaders' = 'lobby'): void {
@@ -387,24 +394,26 @@ export class MinigamesUI {
       ov.add(paw);
       this.dialogPaws.push(paw);
     }
-    this.dialogAdBtn = new UIButton(sc, {
-      x: 0,
-      y: -ph / 2 + 246,
-      w: pw - 72,
-      h: 50,
-      icon: 'icon_ad',
-      label: i18n('Смотреть рекламу: +{0} лапки', [MG_ENERGY_AD_REWARD]),
-      color: 'gold',
-      fontSize: 18,
-      radius: 25,
-      onClick: () => {
-        void this.onEnergyAd();
-      },
-    });
-    ov.add(this.dialogAdBtn);
+    if (this.hasAds) {
+      this.dialogAdBtn = new UIButton(sc, {
+        x: 0,
+        y: -ph / 2 + 246,
+        w: pw - 72,
+        h: 50,
+        icon: 'icon_ad',
+        label: i18n('Смотреть рекламу: +{0} лапки', [MG_ENERGY_AD_REWARD]),
+        color: 'gold',
+        fontSize: 18,
+        radius: 25,
+        onClick: () => {
+          void this.onEnergyAd();
+        },
+      });
+      ov.add(this.dialogAdBtn);
+    }
     this.dialogCoinBtn = new UIButton(sc, {
       x: 0,
-      y: -ph / 2 + 306,
+      y: -ph / 2 + (this.hasAds ? 306 : 250),
       w: pw - 72,
       h: 50,
       icon: 'icon_coin',
@@ -1043,24 +1052,26 @@ export class MinigamesUI {
     }
     this.lobbyEnergyTimer = addText(sc, 282, 259, '', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5);
     c.add(this.lobbyEnergyTimer);
-    // нижний ряд: лапки за рекламу и за монеты + таблица лидеров (v1.25)
-    this.lobbyAdBtn = new UIButton(sc, {
-      x: -270,
-      y: 316,
-      w: 250,
-      h: 42,
-      icon: 'icon_ad',
-      label: i18n('+1 лапка за рекламу'),
-      color: 'gold',
-      fontSize: 15.5,
-      radius: 21,
-      onClick: () => {
-        void this.onEnergyAd();
-      },
-    });
-    c.add(this.lobbyAdBtn);
+    // нижний ряд: лапки за рекламу (если реклама есть, v1.32) и за монеты + таблица лидеров (v1.25)
+    if (this.hasAds) {
+      this.lobbyAdBtn = new UIButton(sc, {
+        x: -270,
+        y: 316,
+        w: 250,
+        h: 42,
+        icon: 'icon_ad',
+        label: i18n('+1 лапка за рекламу'),
+        color: 'gold',
+        fontSize: 15.5,
+        radius: 21,
+        onClick: () => {
+          void this.onEnergyAd();
+        },
+      });
+      c.add(this.lobbyAdBtn);
+    }
     this.lobbyCoinBtn = new UIButton(sc, {
-      x: 0,
+      x: this.hasAds ? 0 : -135,
       y: 316,
       w: 250,
       h: 42,
@@ -1074,7 +1085,7 @@ export class MinigamesUI {
     c.add(this.lobbyCoinBtn);
     c.add(
       new UIButton(sc, {
-        x: 270,
+        x: this.hasAds ? 270 : 135,
         y: 316,
         w: 250,
         h: 42,
@@ -1289,6 +1300,12 @@ abstract class BaseGame {
   protected refreshHintButton(): void {
     const btn = this.hintBtn;
     if (!btn) return;
+    // v1.32: бесплатные подсказки кончились, а рекламы на площадке нет — кнопку убираем
+    if (this.hintsLeft <= 0 && !this.ui.hasAds) {
+      btn.setVisible(false);
+      return;
+    }
+    btn.setVisible(true);
     if (this.hintsLeft > 0) {
       btn.setIcon('icon_sparkle');
       btn.setLabel(i18n('Подсказка · {0}', [this.hintsLeft]));
@@ -1308,6 +1325,7 @@ abstract class BaseGame {
       this.refreshHintButton();
       return;
     }
+    if (!this.ui.hasAds) return;
     this.hintAdBusy = true;
     const ok = await this.ui.watchAd(AD_PLACEMENTS.minigameHint);
     this.hintAdBusy = false;
@@ -1884,7 +1902,7 @@ export class Match3Game extends BaseGame {
       reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
       ad:
-        lose && !this.revived
+        lose && !this.revived && this.ui.hasAds
           ? {
               label: i18n('Продолжить: +{0} ходов за рекламу', [M3_REVIVE_MOVES]),
               onClick: () => {
@@ -2576,7 +2594,7 @@ export class BlockGame extends BaseGame {
       subtitle: i18n('Очки: {0} · убрано линий: {1}{2}', [this.score, this.lines, res.best ? i18n(' · рекорд!') : '']),
       reward: this.rewardText(res),
       rewardPaid: res.coins > 0,
-      ad: this.revived
+      ad: this.revived || !this.ui.hasAds
         ? null
         : {
             label: i18n('Продолжить за рекламу'),

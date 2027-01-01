@@ -29,7 +29,10 @@ import {
 import {
   ACHIEVEMENTS,
   ACH_CATEGORIES,
+  NETWORK_FUND_GOAL,
+  NETWORK_FUND_STEP,
   achievementTier,
+  networkFund,
   networkHorizon,
   networkReadiness,
   storedTier,
@@ -72,6 +75,9 @@ export class HubUI {
   private nickOverlay: Phaser.GameObjects.Container | null = null;
   private nickInputEl: HTMLInputElement | null = null;
   private nickErrorText: Phaser.GameObjects.Text | null = null;
+  /** v1.32: постоянная сетка «Достижений» — фильтр и страницы перерисовывают только карточки. */
+  private achGrid: Phaser.GameObjects.Container | null = null;
+  private achChips: Array<{ id: AchievementCategory | 'all'; btn: UIButton }> = [];
   private nickTaken: (nick: string) => boolean = (nick) => this.isNickTakenByOther(nick);
   private avatarsReady = false;
 
@@ -137,6 +143,8 @@ export class HubUI {
     if (!this.content || this.disposed) return;
     this.closeNickDialog();
     this.content.removeAll(true);
+    this.achGrid = null;
+    this.achChips = [];
     const c = this.content;
     const sc = this.scene;
     addModalHeader(c, sc, MW, MH, i18n('Рейтинги и достижения'), i18n('Лидеры, достижения, гости и развитие сети — всё в одном месте'));
@@ -449,7 +457,7 @@ export class HubUI {
         fontStyle: 'normal',
       }).setOrigin(0.5),
     );
-    // фильтр по категориям
+    // фильтр по категориям (кнопки создаются один раз, выбор меняет только подсветку и сетку)
     const chips: Array<[AchievementCategory | 'all', string]> = [
       ['all', i18n('Все')],
       ...ACH_CATEGORIES.map((k) => [k.id, k.title] as [AchievementCategory, string]),
@@ -458,26 +466,42 @@ export class HubUI {
     const gap = 12;
     const startX = -((cw + gap) * chips.length - gap) / 2 + cw / 2;
     chips.forEach(([id, label], i) => {
-      c.add(
-        new UIButton(sc, {
-          x: startX + i * (cw + gap),
-          y: -130,
-          w: cw,
-          h: 34,
-          label,
-          color: id === this.achCategory ? 'gold' : 'cream',
-          fontSize: 15,
-          radius: 17,
-          onClick: () => {
-            if (this.achCategory === id) return;
-            audio.play('click');
-            this.achCategory = id;
-            this.achPage = 0;
-            this.render();
-          },
-        }),
-      );
+      const btn = new UIButton(sc, {
+        x: startX + i * (cw + gap),
+        y: -130,
+        w: cw,
+        h: 34,
+        label,
+        color: 'cream',
+        fontSize: 15,
+        radius: 17,
+        onClick: () => {
+          if (this.achCategory === id) return;
+          audio.play('click');
+          this.achCategory = id;
+          this.achPage = 0;
+          this.updateAchChips();
+          this.updateAchGrid();
+        },
+      });
+      this.achChips.push({ id, btn });
+      c.add(btn);
     });
+    this.achGrid = sc.add.container(0, 0);
+    c.add(this.achGrid);
+    this.updateAchChips();
+    this.updateAchGrid();
+  }
+
+  private updateAchChips(): void {
+    for (const { id, btn } of this.achChips) btn.setSelected(id === this.achCategory);
+  }
+
+  /** Перерисовывает только карточки достижений и переключатель страниц (быстрее полного render). */
+  private updateAchGrid(): void {
+    const g = this.achGrid;
+    if (!g) return;
+    g.removeAll(true);
     const list = this.filteredAchievements();
     const pages = Math.max(1, Math.ceil(list.length / ACH_PER_PAGE));
     this.achPage = Math.max(0, Math.min(pages - 1, this.achPage));
@@ -487,12 +511,11 @@ export class HubUI {
       const row = Math.floor(i / 2);
       const x = -560 + col * 574;
       const y = -100 + row * 186;
-      this.drawAchievementCard(c, x, y, 556, 174, a);
+      this.drawAchievementCard(g, x, y, 556, 174, a);
     });
-    // переключатель страниц (только если больше одной)
     if (pages > 1) {
-      c.add(
-        new UIButton(sc, {
+      g.add(
+        new UIButton(this.scene, {
           x: -110,
           y: 300,
           w: 54,
@@ -504,13 +527,13 @@ export class HubUI {
             if (this.achPage <= 0) return;
             audio.play('click');
             this.achPage -= 1;
-            this.render();
+            this.updateAchGrid();
           },
         }),
       );
-      c.add(addText(sc, 0, 300, `${this.achPage + 1} / ${pages}`, 17, COLORS.brown).setOrigin(0.5));
-      c.add(
-        new UIButton(sc, {
+      g.add(addText(this.scene, 0, 300, `${this.achPage + 1} / ${pages}`, 17, COLORS.brown).setOrigin(0.5));
+      g.add(
+        new UIButton(this.scene, {
           x: 110,
           y: 300,
           w: 54,
@@ -522,7 +545,7 @@ export class HubUI {
             if (this.achPage >= pages - 1) return;
             audio.play('click');
             this.achPage += 1;
-            this.render();
+            this.updateAchGrid();
           },
         }),
       );
@@ -692,40 +715,70 @@ export class HubUI {
     c.add(addText(sc, -560, 6, i18n('Развитие сети салонов'), 20, COLORS.brown).setOrigin(0, 0.5));
     c.add(addText(sc, 560, 6, i18n('этапы и пороги — прогресс считается по текущему салону'), 13, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     stages.forEach((st, i) => {
-      const y = 20 + i * 60;
-      addCard(c, sc, -560, y, 1120, 58, { fill: st.done ? 0xfff8e6 : 0xffffff, fillAlpha: 0.92, border: st.done ? 0xf0c060 : 0xf0d5c6, radius: 16 });
-      c.add(sc.add.image(-528, y + 29, st.done ? 'icon_check' : 'icon_lock').setDisplaySize(28, 28).setAlpha(st.done ? 1 : 0.6));
-      c.add(addText(sc, -500, y + 16, `${i + 1}. ${st.title}`, 17, st.done ? '#B0791E' : COLORS.brown).setOrigin(0, 0.5));
-      c.add(addText(sc, -500, y + 39, st.desc, 12, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 640 }, lineSpacing: 1 }).setOrigin(0, 0.5));
+      const y = 20 + i * 56;
+      addCard(c, sc, -560, y, 1120, 54, { fill: st.done ? 0xfff8e6 : 0xffffff, fillAlpha: 0.92, border: st.done ? 0xf0c060 : 0xf0d5c6, radius: 16 });
+      c.add(sc.add.image(-528, y + 27, st.done ? 'icon_check' : 'icon_lock').setDisplaySize(28, 28).setAlpha(st.done ? 1 : 0.6));
+      c.add(addText(sc, -500, y + 15, `${i + 1}. ${st.title}`, 17, st.done ? '#B0791E' : COLORS.brown).setOrigin(0, 0.5));
+      c.add(addText(sc, -500, y + 37, st.desc, 11.5, COLORS.brownSoft, { fontStyle: 'normal', wordWrap: { width: 650 }, lineSpacing: 1 }).setOrigin(0, 0.5));
       // справа — порог прописью сверху и полоса прогресса с процентом снизу (без наложений)
-      c.add(addText(sc, 556, y + 15, st.thresholdText, 12.5, st.done ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: st.done ? 'bold' : 'normal' }).setOrigin(1, 0.5));
+      c.add(addText(sc, 556, y + 14, st.thresholdText, 12, st.done ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: st.done ? 'bold' : 'normal' }).setOrigin(1, 0.5));
       const bx = 250;
       const bw = 220;
       const bg = sc.add.graphics();
       bg.fillStyle(0xf3dcd2, 1);
-      bg.fillRoundedRect(bx, y + 33, bw, 12, 6);
+      bg.fillRoundedRect(bx, y + 31, bw, 11, 5.5);
       if (st.ratio > 0.01) {
         bg.fillStyle(st.done ? 0xffc24a : 0xf27fa2, 1);
-        bg.fillRoundedRect(bx, y + 33, Math.max(12, bw * st.ratio), 12, 6);
+        bg.fillRoundedRect(bx, y + 31, Math.max(12, bw * st.ratio), 11, 5.5);
       }
       c.add(bg);
-      c.add(addText(sc, 556, y + 39, st.done ? i18n('Этап пройден') : i18n('Порог: {0}%', [Math.round(st.ratio * 100)]), 12, st.done ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+      c.add(addText(sc, 556, y + 37, st.done ? i18n('Этап пройден') : i18n('Порог: {0}%', [Math.round(st.ratio * 100)]), 11.5, st.done ? '#3E9F7C' : COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
     });
-    // готовность к сети: строка прогресса + полоса справа, примечание — второй строкой
-    const gy = 264;
-    addCard(c, sc, -560, gy, 1120, 70, { fill: 0xffffff, fillAlpha: 0.9, radius: 16, border: net.ready ? 0xf0c060 : 0xf0d5c6 });
-    c.add(addText(sc, -532, gy + 22, net.ready ? i18n('Городская сеть готова к открытию второго района!') : i18n('Готовность к сети: {0}% · ранг легенды {1} / 6 · золотых {2} / 6 · репутация 4.3', [Math.round(net.ratio * 100), net.rank, net.golds]), 15, net.ready ? '#3E9F7C' : COLORS.brown, { fontStyle: 'bold' }).setOrigin(0, 0.5));
-    const gbx = 390;
-    const gbw = 146;
+    // готовность к сети + «фонд развития сети» (v1.32: реальный сток монет в эндгейме)
+    const gy = 248;
+    const fund = networkFund(d);
+    const fundFull = fund >= NETWORK_FUND_GOAL;
+    addCard(c, sc, -560, gy, 1120, 92, { fill: 0xffffff, fillAlpha: 0.9, radius: 16, border: net.ready ? 0xf0c060 : 0xf0d5c6 });
+    c.add(addText(sc, -532, gy + 20, net.ready ? i18n('Городская сеть готова к открытию второго района!') : i18n('Готовность к сети: {0}% · ранг легенды {1} / 6 · золотых {2} / 6 · репутация 4.3', [Math.round(net.ratio * 100), net.rank, net.golds]), 14.5, net.ready ? '#3E9F7C' : COLORS.brown, { fontStyle: 'bold' }).setOrigin(0, 0.5));
+    const gbx = -532;
+    const gbw = 360;
     const gbg = sc.add.graphics();
     gbg.fillStyle(0xf3dcd2, 1);
-    gbg.fillRoundedRect(gbx, gy + 16, gbw, 12, 6);
+    gbg.fillRoundedRect(gbx, gy + 34, gbw, 12, 6);
     if (net.ratio > 0.01) {
       gbg.fillStyle(net.ready ? 0xffc24a : 0xf27fa2, 1);
-      gbg.fillRoundedRect(gbx, gy + 16, Math.max(12, gbw * net.ratio), 12, 6);
+      gbg.fillRoundedRect(gbx, gy + 34, Math.max(12, gbw * net.ratio), 12, 6);
     }
     c.add(gbg);
-    c.add(addText(sc, 540, gy + 52, i18n('Второй район появится в будущем обновлении — прогресс копится уже сейчас'), 11.5, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(1, 0.5));
+    c.add(
+      addText(sc, -532, gy + 68, i18n('Фонд развития сети: {0} / {1} монет · взносы — из ваших монет, район откроется в будущем обновлении', [fund, NETWORK_FUND_GOAL]), 11.5, COLORS.brownSoft, {
+        fontStyle: 'normal',
+        wordWrap: { width: 640 },
+      }).setOrigin(0, 0.5),
+    );
+    const donate = new UIButton(sc, {
+      x: 340,
+      y: gy + 46,
+      w: 240,
+      h: 40,
+      icon: fundFull ? 'icon_check' : 'icon_coin',
+      label: fundFull ? i18n('Фонд сети собран!') : i18n('Внести {0} монет в фонд', [NETWORK_FUND_STEP]),
+      color: fundFull ? 'mint' : 'gold',
+      fontSize: 15,
+      radius: 20,
+      onClick: () => {
+        if (fundFull) return;
+        if (!this.store.donateNetworkFund(NETWORK_FUND_STEP)) {
+          audio.play('error');
+          showToast(sc, i18n('Не хватает монет на взнос'), { icon: 'icon_coin', y: 96, duration: 1800 });
+          return;
+        }
+        audio.play('coin');
+        this.render();
+      },
+    });
+    if (!fundFull && d.coins < NETWORK_FUND_STEP) donate.setEnabled(false);
+    c.add(donate);
   }
 
   /* ======================================================================

@@ -726,4 +726,9 @@ export const EN_DATA: Record<string, string> = {
   Фен: 'Dryer',
   'Высуши тёплым феном': 'Dry with the warm dryer',
   'Обычный фен на этапе сушки': 'Regular dryer at the drying step',
+
+  // --- v1.32 ---
+  'Чаевых меньше — держите 3★ без паник; выше репутацию ведут украшения, уход, мебель и эксклюзивы': 'Smaller tips — keep 3★ with no panic; accessories, care products, furniture and exotic guests lift reputation higher',
+  'Ночная смена 22:00–00:05 (+25% награды) и доход 24/7: лимит пассивного дохода 4 ч': 'Night shift 22:00–00:05 (+25% reward) and 24/7 income: passive income cap 4 h',
+  'Режим 24/7: ночные клиенты (+25% награды) и пассивный доход до 4 часов (с помощницей 3 ур. — до 5 ч)': '24/7 mode: night clients (+25% reward) and passive income up to 4 hours (up to 5 h with a level-3 assistant)',
 };

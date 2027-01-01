@@ -362,8 +362,17 @@ export class PlatformHooks {
     }
   }
 
-  /** Есть ли на площадке настоящая реклама (для подсказок в интерфейсе). */
+  /** Отладочный флаг рекламы (для автотестов): null — по площадке, true/false — принудительно. */
+  private adsForce: boolean | null = null;
+
+  /** Принудительно включить/выключить рекламу в тестах. */
+  setDebugAds(v: boolean | null): void {
+    this.adsForce = v;
+  }
+
+  /** Есть ли на площадке настоящая реклама (для подсказок и кнопок в интерфейсе). */
   get adsAvailable(): boolean {
+    if (this.adsForce !== null) return this.adsForce;
     return this.info.platform === 'yandex' || this.info.platform === 'vk';
   }
 

@@ -119,4 +119,12 @@ export const EN_HUB: Record<string, string> = {
 
   // --- итог партии мини-игры ---
   '+{0} монет (в т.ч. бонус уровня +{1})': '+{0} coins (incl. level bonus +{1})',
+
+  // --- v1.32 ---
+  'Городская сеть: ранг легенды 6, репутация 4.3, 6 золотых достижений и фонд сети 3000 монет — задел на будущие филиалы': 'City network: legend rank 6, reputation 4.3, 6 gold achievements and a 3000-coin network fund — groundwork for future branches',
+  'ранг {0} / {1} · золотых {2} / {3} · фонд {4} / {5}': 'rank {0} / {1} · gold {2} / {3} · fund {4} / {5}',
+  'Фонд развития сети: {0} / {1} монет · взносы — из ваших монет, район откроется в будущем обновлении': 'Network growth fund: {0} / {1} coins · contributions come from your coins, the district opens in a future update',
+  'Фонд сети собран!': 'Network fund complete!',
+  'Внести {0} монет в фонд': 'Donate {0} coins to the fund',
+  'Не хватает монет на взнос': 'Not enough coins for a donation',
 };

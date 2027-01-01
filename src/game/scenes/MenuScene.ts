@@ -442,7 +442,7 @@ export class MenuScene extends Phaser.Scene {
             this,
             0,
             -h / 2 + 320,
-            i18n('Ставка ≈ {0} монет/ч · лимит {1} ч{2}{3}', [Math.round(off.rate), off.capHours, off.capped ? i18n(' (накоплено по максимуму)') : '', off.mode247 ? i18n(' · режим 24/7 ×1.25') : '']),
+            i18n('Ставка ≈ {0} монет/ч · лимит {1} ч{2}{3}', [Math.round(off.rate), off.capHours, off.capped ? i18n(' (накоплено по максимуму)') : '', '']),
             14.5,
             COLORS.brownSoft,
             { fontStyle: 'normal', align: 'center', wordWrap: { width: w - 80 } },
@@ -471,35 +471,38 @@ export class MenuScene extends Phaser.Scene {
           this.maybeOpenDailyGift();
         };
 
-        const adBtn = new UIButton(this, {
-          x: 0,
-          y: h / 2 - 122,
-          w: 340,
-          h: 48,
-          icon: 'icon_ad',
-          label: i18n('×2 за рекламу: {0} монет', [off.coins * 2]),
-          color: 'gold',
-          fontSize: 18,
-          radius: 24,
-          onClick: () => {
-            if (this.adBusy) return;
-            this.adBusy = true;
-            void this.hooks
-              .showRewarded('offline_x2')
-              .catch(() => false)
-              .then((ok) => {
-                this.adBusy = false;
-                if (!this.scene.isActive()) return;
-                if (ok) {
-                  this.store.recordAdView();
-                  claim(true);
-                } else {
-                  showToast(this, i18n('Реклама сейчас недоступна — попробуйте позже'), { icon: 'icon_ad', y: 96 });
-                }
-              });
-          },
-        });
-        content.add(adBtn);
+        // v1.32: кнопка ×2 за рекламу — только на площадках с настоящей рекламой (VK / Яндекс Игры)
+        if (this.hooks.adsAvailable) {
+          const adBtn = new UIButton(this, {
+            x: 0,
+            y: h / 2 - 122,
+            w: 340,
+            h: 48,
+            icon: 'icon_ad',
+            label: i18n('×2 за рекламу: {0} монет', [off.coins * 2]),
+            color: 'gold',
+            fontSize: 18,
+            radius: 24,
+            onClick: () => {
+              if (this.adBusy) return;
+              this.adBusy = true;
+              void this.hooks
+                .showRewarded('offline_x2')
+                .catch(() => false)
+                .then((ok) => {
+                  this.adBusy = false;
+                  if (!this.scene.isActive()) return;
+                  if (ok) {
+                    this.store.recordAdView();
+                    claim(true);
+                  } else {
+                    showToast(this, i18n('Реклама сейчас недоступна — попробуйте позже'), { icon: 'icon_ad', y: 96 });
+                  }
+                });
+            },
+          });
+          content.add(adBtn);
+        }
         const btn = new UIButton(this, {
           x: 0,
           y: h / 2 - 56,
@@ -1134,6 +1137,7 @@ export class MenuScene extends Phaser.Scene {
         },
         watchAd: (placement) => this.hooks.showRewarded(placement as AdPlacementId),
         showInterstitial: () => this.hooks.showInterstitial(),
+        adsAvailable: this.hooks.adsAvailable,
       });
       this.gamesUI = ui;
       ui.open(initial);
@@ -1150,6 +1154,8 @@ export class MenuScene extends Phaser.Scene {
     audio.unlock();
     audio.startAmbient();
     audio.play('click');
+    // v1.32: на слабых устройствах догрузка текстур салона заметна — показываем это на кнопке
+    this.playBtn.setEnabled(false).setLabel(i18n('Открываем салон…')).setSublabel('');
     // фоновые текстуры салона обычно уже готовы; если нет — дожидаемся их, не гася меню
     void preloadSalonTextures(this).then(() => {
       if (!this.sys.isActive() || !this.starting) return;

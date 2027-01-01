@@ -130,6 +130,8 @@ export interface SaveData {
   mgExtra: { day: number; week: number; dayPlays: number; weekPlays: number; dayClaimed: boolean; weekClaimed: boolean };
   /** v1.31: утешительный бонус за неполную неделю (показывается один раз при возврате/новом дне). */
   weekConsolation: { week: number; coins: number; item: string; count: number; shown: boolean } | null;
+  /** v1.32: «фонд развития сети» — добровольные взносы монетами на «Второй район» (сток монет в эндгейме). */
+  networkFund: number;
   /**
    * Профиль для таблицы лидеров мини-игр (v1.25): обезличенный id устройства
    * и ник, который игрок ввёл сам (пустой — рекорды на сервер не отправляются).
@@ -229,6 +231,7 @@ export function createDefaultSave(muted = false): SaveData {
     achievements: {},
     mgExtra: { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false },
     weekConsolation: null,
+    networkFund: 0,
     profile: { id: newPlayerId(), nick: '' },
     unlocks: defaultUnlocks(),
     tutorialSeen: false,
@@ -325,6 +328,7 @@ export function sanitizeSave(raw: unknown): SaveData {
     achievements: {},
     mgExtra: { day: 0, week: 0, dayPlays: 0, weekPlays: 0, dayClaimed: false, weekClaimed: false },
     weekConsolation: null,
+    networkFund: Math.max(0, Math.round(num(r.networkFund, 0))),
     profile: {
       id: sanitizePlayerId((r.profile as SaveData['profile'] | undefined)?.id),
       nick: sanitizeNickname(typeof (r.profile as SaveData['profile'] | undefined)?.nick === 'string' ? String((r.profile as SaveData['profile']).nick) : ''),
@@ -1174,8 +1178,9 @@ export class GameStore {
     const emp = this.employeeBonuses;
     const staff = this.data.upgrades.staff;
     const mode247 = this.data.upgrades.mode247 > 0;
+    // v1.32: та же формула, что в computeOfflineIncome (без множителя ×1.25 за 24/7)
     const base = staff * 15 + emp.rate + (mode247 ? 25 : 0);
-    return Math.round(base * b.rewardMult * (mode247 ? 1.25 : 1));
+    return Math.round(base * b.rewardMult);
   }
 
   /* ------------------------- Возвращение: подарок и пассивный доход ------------------------- */
@@ -1417,6 +1422,18 @@ export class GameStore {
     analytics.track('mg_extra_claim', { week: 1 });
     this.requestSave();
     return info.weekReward;
+  }
+
+  /* ------------------------- Фонд развития сети (v1.32) ------------------------- */
+
+  /** Внести монеты в фонд развития сети (сток монет в эндгейме). true — взнос принят. */
+  donateNetworkFund(amount: number): boolean {
+    const a = Math.max(1, Math.round(amount));
+    if (!this.spendCoins(a)) return false;
+    this.data.networkFund = Math.max(0, Math.min(999999, (this.data.networkFund ?? 0) + a));
+    analytics.track('network_fund', { coins: Math.min(9999, a) });
+    this.requestSave();
+    return true;
   }
 
   /* ------------------------- Достижения со ступенями (v1.31) ------------------------- */

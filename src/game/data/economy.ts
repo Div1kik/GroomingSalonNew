@@ -67,9 +67,15 @@ export function applyDailyGift(data: SaveData, now: number = Date.now()): number
 /* ============================ Пассивный доход помощников ============================ */
 
 export const OFFLINE_MIN_HOURS = 0.25; // меньше 15 минут — не показываем «С возвращением»
-export const OFFLINE_BASE_CAP_HOURS = 4;
-/** Множитель пассивного дохода (v1.20): возвращение стало выгоднее — ×1,5 к прежней ставке. */
-export const OFFLINE_RATE_MULT = 1.5;
+/**
+ * v1.32: баланс пассивного дохода. Раньше было 4 ч (24/7 — 8 ч, +2 ч за помощницу 3 ур.)'
+ * и ставка ×1,5 — к середине игры «зайти раз в день» приносило больше, чем активная смена,
+ * и активная игра обесценивалась. Теперь пассив — приятная добавка (примерно 25–50% дневного
+ * дохода): 2 ч базово, 24/7 — 4 ч, помощница 3 ур. — ещё +1 ч, без множителя ×1,5.
+ */
+export const OFFLINE_BASE_CAP_HOURS = 2;
+/** Множитель ставки пассивного дохода (v1.32: 1.0 — ставка ровно как в описании улучшений). */
+export const OFFLINE_RATE_MULT = 1.0;
 
 export interface OfflineInfo {
   coins: number;
@@ -85,7 +91,7 @@ export interface OfflineInfo {
 /**
  * Доход, накопленный салоном, пока игрока не было.
  * Работает, только если нанят помощник (масштабируется от его уровня) или куплен режим 24/7.
- * Режим 24/7 поднимает и ставку, и лимит накопления (4 ч → 8 ч), помощник 3 ур. — ещё +2 ч.
+ * Режим 24/7 поднимает лимит накопления (2 ч → 4 ч), помощник 3 ур. — ещё +1 ч.
  */
 export function computeOfflineIncome(data: SaveData, now: number, rewardMult: number): OfflineInfo {
   const staff = data.upgrades.staff;
@@ -98,8 +104,8 @@ export function computeOfflineIncome(data: SaveData, now: number, rewardMult: nu
   }
   const hasStaff = staff > 0 || empRate > 0;
   const rateBase = staff * 15 + empRate + (mode247 ? 25 : 0);
-  const rate = rateBase * rewardMult * (mode247 ? 1.25 : 1) * OFFLINE_RATE_MULT;
-  const capHours = OFFLINE_BASE_CAP_HOURS + (mode247 ? 4 : 0) + (staff >= 3 ? 2 : 0);
+  const rate = rateBase * rewardMult * OFFLINE_RATE_MULT;
+  const capHours = OFFLINE_BASE_CAP_HOURS + (mode247 ? 2 : 0) + (staff >= 3 ? 1 : 0);
   const last = data.lastSeen || 0;
   if (!hasStaff && !mode247) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247 };
   if (last <= 0 || now <= last) return { coins: 0, hours: 0, capHours, rate, capped: false, hasStaff, mode247 };

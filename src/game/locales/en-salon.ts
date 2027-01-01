@@ -341,4 +341,8 @@ export const EN_SALON: Record<string, string> = {
   // --- цикл и награды: первый визит дня и следующая цель (v1.29) ---
   'первый визит дня ×2 (+{0})': 'first visit of the day ×2 (+{0})',
   'Следующий гость: {0} · {1}': 'Next guest: {0} · {1}',
+
+  // --- v1.32 ---
+  'Открываем салон…': 'Opening the salon…',
+  'Доход копится, пока вас нет в игре (до 2 часов, 24/7 — до 4 часов, помощница 3 ур. — ещё +1 ч). Рабочие места открываются расширением зала.': 'Income accumulates while you are away (up to 2 hours, 24/7 — up to 4 hours, level-3 assistant — +1 more hour). Workplaces unlock with hall expansion.',
 };
