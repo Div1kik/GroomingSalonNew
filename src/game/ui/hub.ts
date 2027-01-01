@@ -498,7 +498,7 @@ export class HubUI {
           w: 54,
           h: 38,
           icon: 'icon_left',
-          color: 'cream',
+          color: 'lavender',
           radius: 19,
           onClick: () => {
             if (this.achPage <= 0) return;
@@ -516,7 +516,7 @@ export class HubUI {
           w: 54,
           h: 38,
           icon: 'icon_arrow',
-          color: 'cream',
+          color: 'lavender',
           radius: 19,
           onClick: () => {
             if (this.achPage >= pages - 1) return;

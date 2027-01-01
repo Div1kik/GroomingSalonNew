@@ -2865,7 +2865,7 @@ export class SalonScene extends Phaser.Scene {
     });
     card.add(g);
     card.add(
-      addText(this, 0, top + 269, i18n('Проведи {0} через все этапы ухода — я буду подсказывать, что делать. Нажми «Начать уход».', [def.name]), 16, '#8A5E2E', {
+      addText(this, 0, top + 269, i18n('Проведи гостя через все этапы ухода — я буду подсказывать, что делать. Нажми «Начать уход».'), 16, '#8A5E2E', {
         align: 'center',
         wordWrap: { width: w - 140 },
         lineSpacing: 2,

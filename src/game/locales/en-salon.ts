@@ -323,7 +323,7 @@ export const EN_SALON: Record<string, string> = {
   'Ремонт и гости': 'Repair & guests',
   'Первый гость': 'First guest',
   'Сейчас ты — мастер груминга': 'You are the groomer now',
-  'Проведи {0} через все этапы ухода — я буду подсказывать, что делать. Нажми «Начать уход».': 'Take {0} through every grooming step — I will tell you what to do. Tap “Start grooming”.',
+  'Проведи гостя через все этапы ухода — я буду подсказывать, что делать. Нажми «Начать уход».': 'Take the guest through every grooming step — I will tell you what to do. Tap “Start grooming”.',
   'Пропустить обучение': 'Skip tutorial',
   'Зажми и веди ватным диском по мордочке — прогресс идёт, только пока двигаешь': 'Hold and drag the cotton pad over the face — progress grows only while you move',
   'Нажимай на подушечки лапок по очереди': 'Tap the paw pads one by one',
