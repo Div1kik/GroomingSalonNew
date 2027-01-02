@@ -243,8 +243,8 @@ async function main() {
     return { modal: sc.modal.name, text: out.join(' | ') };
   });
   check(
-    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.33.1, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
-    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.33.1') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
+    'Кнопка «Об игре»: издатель Easy Dopamine Games, версия 1.34.0, рейтинг 6+, правовые разделы и кнопка «Сообщество»',
+    aboutWeb.modal === 'about' && aboutWeb.text.includes('Easy Dopamine Games') && aboutWeb.text.includes('1.34.0') && aboutWeb.text.includes('6+') && aboutWeb.text.includes('Конфиденциальность') && aboutWeb.text.includes('Реклама и покупки') && aboutWeb.text.includes('Сообщество'),
     aboutWeb.text.slice(0, 110),
   );
   await shot('01a-about.png');
@@ -1314,6 +1314,23 @@ async function main() {
     dirtCleared.alpha === 0 && dirtCleared.target === 0 && dirtCleared.key === 'ov_dirt_luna_trimmed' && dirtCleared.trimmed,
     JSON.stringify(dirtCleared),
   );
+  // v1.34: внешний вид отражает процедуры — коготки после стрижки когтей скрыты, после уходового средства появляется глянец
+  const coatState = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return {
+      clawsKey: sc.pet.clawsImg.texture.key,
+      clawsAlpha: sc.pet.clawsImg.alpha,
+      clawsTarget: sc.pet.overlayTarget.claws,
+      glossKey: sc.pet.glossImg.texture.key,
+      glossAlpha: sc.pet.glossImg.alpha,
+      glossTarget: sc.pet.overlayTarget.gloss,
+    };
+  });
+  check(
+    'Внешний вид после процедур (v1.34): коготки скрыты после этапа «Коготки», после уходового средства виден глянец ухоженной шерсти',
+    coatState.clawsKey === 'ov_claws' && coatState.clawsAlpha === 0 && coatState.clawsTarget === 0 && coatState.glossKey === 'ov_gloss' && coatState.glossAlpha > 0.8 && coatState.glossTarget > 0.8,
+    JSON.stringify(coatState),
+  );
   await sleep(450);
   await shot('08-care-choice.png');
   const careText = await page.evaluate(() => {
@@ -1393,6 +1410,17 @@ async function main() {
   // ждём результат
   s = await waitFor((x) => x.modal === 'result', 30000);
   check('Клиент обслужен, показан экран награды', s?.modal === 'result', `stars=${s?.lastReward?.stars}, coins=${s?.lastReward?.coins}`);
+  // v1.34: на финале визита питомец — стриженый, с глянцем ухоженной шерсти и без коготков
+  const finishCoat = await page.evaluate(() => {
+    const sc = window.__GS_DEBUG__.salon;
+    return { fur: sc.pet.fur, claws: sc.pet.overlayTarget.claws, gloss: sc.pet.overlayTarget.gloss };
+  });
+  // на экране награды виден кадр сушки (стадия dry/cabinet — глянец 0.75), после закрытия окна — финальная стадия (0.9)
+  check(
+    'Финал визита (v1.34): постриженная шерсть, глянец ухоженной шерсти и скрытые коготки',
+    finishCoat.fur === 'trimmed' && finishCoat.claws === 0 && finishCoat.gloss > 0.6,
+    JSON.stringify(finishCoat),
+  );
   const reward = s?.lastReward;
   check('Награда начислена (монеты/звёзды выросли)', (s?.coins ?? 0) > 60 && (s?.stars ?? 0) >= 1, `coins=${s?.coins}, stars=${s?.stars}`);
   // v1.22: аналитика воронки и ленивая догрузка украшений
@@ -4255,8 +4283,8 @@ async function main() {
   let vkModal = await vpage.evaluate(() => window.__GS_DEBUG__.game.scene.getScenes(true)[0]?.modal?.name);
   const vkAboutText = await vText('panel');
   check(
-    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.33.1, рейтинг 6+, разделы про рекламу и покупки',
-    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.33.1') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
+    'Окно «Об игре»: издатель Easy Dopamine Games, версия 1.34.0, рейтинг 6+, разделы про рекламу и покупки',
+    vkModal === 'about' && vkAboutText.includes('Разработчик: Easy Dopamine Games') && vkAboutText.includes('1.34.0') && vkAboutText.includes('6+') && vkAboutText.includes('Реклама и покупки'),
     vkAboutText.slice(0, 100),
   );
   await vshot('44a-vk-about.png');

@@ -89,9 +89,50 @@ export interface UIButtonOptions {
   sublabel?: string;
 }
 
+/**
+ * Подложка кнопки, запечённая в текстуру (v1.34).
+ *
+ * Раньше фон каждой кнопки был Phaser.GameObjects.Graphics с 5 скруглёнными прямоугольниками:
+ * движок заново триангулировал их (Earcut) каждый кадр — на телефоне это была заметная доля
+ * времени главного потока (профиль v1.33.1: GraphicsWebGLRenderer + earcut ~20–25% в салоне).
+ * Теперь подложка рисуется один раз в текстуру (кэш по цвету/размеру/радиусу) и выводится
+ * одной картинкой; надписи, иконки и анимации наведения/нажатия не изменились.
+ */
+function buttonBgKey(scene: Phaser.Scene, paletteKey: string, w: number, h: number, r: number, pal: ButtonPalette): string {
+  const f = Math.min(2, Math.max(1, Math.round(viewport.layout.zoom * 2) / 2));
+  const key = `btn_${paletteKey}_${Math.round(w)}x${Math.round(h)}_${Math.round(r)}_${f}`;
+  if (scene.textures.exists(key)) return key;
+  const W = w + 8;
+  const H = h + 14;
+  const ox = w / 2 + 2;
+  const oy = h / 2 + 2;
+  const S = (v: number): number => v * f;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  const edge = Phaser.Display.Color.HexStringToColor(pal.edge).color;
+  const bottom = Phaser.Display.Color.HexStringToColor(pal.bottom).color;
+  const top = Phaser.Display.Color.HexStringToColor(pal.top).color;
+  // тень / нижний бортик
+  g.fillStyle(edge, 0.85);
+  g.fillRoundedRect(S(-w / 2 + ox), S(-h / 2 + 5 + oy), S(w), S(h), S(r));
+  // основа
+  g.fillStyle(bottom, 1);
+  g.fillRoundedRect(S(-w / 2 + ox), S(-h / 2 + oy), S(w), S(h), S(r));
+  // верхняя подсветка (имитация градиента)
+  g.fillStyle(top, 1);
+  g.fillRoundedRect(S(-w / 2 + 3 + ox), S(-h / 2 + 2 + oy), S(w - 6), S(h * 0.52), S(Math.max(4, r - 2)));
+  g.fillStyle(0xffffff, 0.35);
+  g.fillRoundedRect(S(-w / 2 + 10 + ox), S(-h / 2 + 4 + oy), S(w - 20), S(Math.max(3, h * 0.1)), S(4));
+  // рамка
+  g.lineStyle(S(2.5), edge, 0.9);
+  g.strokeRoundedRect(S(-w / 2 + ox), S(-h / 2 + oy), S(w), S(h), S(r));
+  g.generateTexture(key, Math.round(W * f), Math.round(H * f));
+  g.destroy();
+  return key;
+}
+
 /** «Конфетная» кнопка: тень, градиентная подложка, блик, отклик на наведение/нажатие. */
 export class UIButton extends Phaser.GameObjects.Container {
-  private bg: Phaser.GameObjects.Graphics;
+  private bg: Phaser.GameObjects.Image;
   private labelText: Phaser.GameObjects.Text | null = null;
   private subText: Phaser.GameObjects.Text | null = null;
   private iconImg: Phaser.GameObjects.Image | null = null;
@@ -118,7 +159,7 @@ export class UIButton extends Phaser.GameObjects.Container {
     this.onClick = o.onClick;
     this.silent = o.silent ?? false;
 
-    this.bg = scene.add.graphics();
+    this.bg = scene.add.image(0, 0, '__WHITE');
     this.add(this.bg);
 
     if (o.icon) {
@@ -215,25 +256,10 @@ export class UIButton extends Phaser.GameObjects.Container {
 
   private redraw(): void {
     const p = this.enabled ? this.palette : DISABLED;
-    const w = this.bw;
-    const h = this.bh;
-    const r = this.rad;
-    const g = this.bg;
-    g.clear();
-    // тень / нижний бортик
-    g.fillStyle(Phaser.Display.Color.HexStringToColor(p.edge).color, 0.85);
-    g.fillRoundedRect(-w / 2, -h / 2 + 5, w, h, r);
-    // основа
-    g.fillStyle(Phaser.Display.Color.HexStringToColor(p.bottom).color, 1);
-    g.fillRoundedRect(-w / 2, -h / 2, w, h, r);
-    // верхняя подсветка (имитация градиента)
-    g.fillStyle(Phaser.Display.Color.HexStringToColor(p.top).color, 1);
-    g.fillRoundedRect(-w / 2 + 3, -h / 2 + 2, w - 6, h * 0.52, Math.max(4, r - 2));
-    g.fillStyle(0xffffff, 0.35);
-    g.fillRoundedRect(-w / 2 + 10, -h / 2 + 4, w - 20, Math.max(3, h * 0.1), 4);
-    // рамка
-    g.lineStyle(2.5, Phaser.Display.Color.HexStringToColor(p.edge).color, 0.9);
-    g.strokeRoundedRect(-w / 2, -h / 2, w, h, r);
+    const key = buttonBgKey(this.scene, this.enabled ? this.color : 'dis', this.bw, this.bh, this.rad, p);
+    this.bg.setTexture(key);
+    this.bg.setDisplaySize(this.bw + 8, this.bh + 14);
+    this.bg.setPosition(-2, -5);
   }
 
   setLabel(label: string): this {
@@ -290,6 +316,167 @@ export class UIButton extends Phaser.GameObjects.Container {
 }
 
 /* ============================ Ползунок громкости ============================ */
+
+/**
+ * Полоса прогресса без Graphics в кадре (v1.34): «желоб» и «заливка» пекутся в текстуры один раз,
+ * в кадре остаются только картинки (заливка — crop по ширине + tint по цвету зоны).
+ * kind 'bg' — желоб с рамкой, 'fill' — белая заливка с бликом (тонируется setTint).
+ */
+export function ensureBarTexture(scene: Phaser.Scene, kind: 'bg' | 'fill', w: number, h: number, r: number): string {
+  const key = `bar_${kind}_${w}x${h}_${r}`;
+  if (scene.textures.exists(key)) return key;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  if (kind === 'bg') {
+    g.fillStyle(0xf3dcd2, 1);
+    g.fillRoundedRect(0, 0, w, h, r);
+    g.lineStyle(2, 0xe6c5b8, 1);
+    g.strokeRoundedRect(-1, -1, w + 2, h + 2, r + 1);
+    g.generateTexture(key, w + 2, h + 2);
+  } else {
+    g.fillStyle(0xffffff, 1);
+    g.fillRoundedRect(0, 0, w, h, r);
+    g.fillStyle(0xffffff, 0.45);
+    g.fillRoundedRect(4, 2, Math.max(2, w - 8), Math.max(2, Math.round(h * 0.28)), Math.max(2, Math.round(h * 0.14)));
+    g.fillStyle(0x000000, 0.08);
+    g.fillRoundedRect(2, h - Math.max(3, Math.round(h * 0.24)) - 1, w - 4, Math.max(2, Math.round(h * 0.24)), 2);
+    g.generateTexture(key, w, h);
+  }
+  g.destroy();
+  return key;
+}
+
+/**
+ * Прокси-рисовальщик для запекания статичных панелей в текстуру (v1.34).
+ * Принимает те же вызовы, что Phaser.GameObjects.Graphics, но переводит дизайновые
+ * координаты в пиксели текстуры со сдвигом (bounds.x/y) и масштабом f.
+ */
+class DrawProxy {
+  constructor(
+    private g: Phaser.GameObjects.Graphics,
+    private bx: number,
+    private by: number,
+    private f: number,
+  ) {}
+  private x(v: number): number {
+    return (v - this.bx) * this.f;
+  }
+  private y(v: number): number {
+    return (v - this.by) * this.f;
+  }
+  private r(radius: number | { tl: number; tr: number; bl: number; br: number }): number | { tl: number; tr: number; bl: number; br: number } {
+    return typeof radius === 'number'
+      ? radius * this.f
+      : { tl: radius.tl * this.f, tr: radius.tr * this.f, bl: radius.bl * this.f, br: radius.br * this.f };
+  }
+  fillStyle(color: number, alpha?: number): this {
+    this.g.fillStyle(color, alpha ?? 1);
+    return this;
+  }
+  lineStyle(width: number, color: number, alpha?: number): this {
+    this.g.lineStyle(width * this.f, color, alpha ?? 1);
+    return this;
+  }
+  fillRect(x: number, y: number, w: number, h: number): this {
+    this.g.fillRect(this.x(x), this.y(y), w * this.f, h * this.f);
+    return this;
+  }
+  fillRoundedRect(x: number, y: number, w: number, h: number, rad: number | { tl: number; tr: number; bl: number; br: number }): this {
+    this.g.fillRoundedRect(this.x(x), this.y(y), w * this.f, h * this.f, this.r(rad));
+    return this;
+  }
+  strokeRoundedRect(x: number, y: number, w: number, h: number, rad: number | { tl: number; tr: number; bl: number; br: number }): this {
+    this.g.strokeRoundedRect(this.x(x), this.y(y), w * this.f, h * this.f, this.r(rad));
+    return this;
+  }
+  fillCircle(x: number, y: number, radius: number): this {
+    this.g.fillCircle(this.x(x), this.y(y), radius * this.f);
+    return this;
+  }
+  strokeCircle(x: number, y: number, radius: number): this {
+    this.g.strokeCircle(this.x(x), this.y(y), radius * this.f);
+    return this;
+  }
+  fillEllipse(x: number, y: number, w: number, h: number): this {
+    this.g.fillEllipse(this.x(x), this.y(y), w * this.f, h * this.f);
+    return this;
+  }
+  strokeEllipse(x: number, y: number, w: number, h: number): this {
+    this.g.strokeEllipse(this.x(x), this.y(y), w * this.f, h * this.f);
+    return this;
+  }
+  fillTriangle(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): this {
+    this.g.fillTriangle(this.x(x1), this.y(y1), this.x(x2), this.y(y2), this.x(x3), this.y(y3));
+    return this;
+  }
+  lineBetween(x1: number, y1: number, x2: number, y2: number): this {
+    this.g.lineBetween(this.x(x1), this.y(y1), this.x(x2), this.y(y2));
+    return this;
+  }
+  beginPath(): this {
+    this.g.beginPath();
+    return this;
+  }
+  moveTo(x: number, y: number): this {
+    this.g.moveTo(this.x(x), this.y(y));
+    return this;
+  }
+  lineTo(x: number, y: number): this {
+    this.g.lineTo(this.x(x), this.y(y));
+    return this;
+  }
+  closePath(): this {
+    this.g.closePath();
+    return this;
+  }
+  strokePath(): this {
+    this.g.strokePath();
+    return this;
+  }
+  fillPath(): this {
+    this.g.fillPath();
+    return this;
+  }
+}
+
+/**
+ * Запекает статичную отрисовку (панель, плашку) в текстуру и возвращает Image (v1.34).
+ * draw получает прокси с API Graphics: рисуйте в обычных дизайновых координатах,
+ * bounds — прямоугольник охвата, который попадёт в текстуру. Текстура кэшируется по key
+ * (учитывайте в key всё, что влияет на отрисовку: раскладку, цвета и т. п.).
+ */
+export function bakePanel(
+  scene: Phaser.Scene,
+  key: string,
+  bounds: { x: number; y: number; w: number; h: number },
+  draw: (g: Phaser.GameObjects.Graphics) => void,
+): Phaser.GameObjects.Image {
+  const f = Math.min(2, Math.max(1, Math.round(viewport.layout.zoom * 2) / 2));
+  const fullKey = `${key}_${f}`;
+  if (!scene.textures.exists(fullKey)) {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    draw(new DrawProxy(g, bounds.x, bounds.y, f) as unknown as Phaser.GameObjects.Graphics);
+    g.generateTexture(fullKey, Math.max(1, Math.round(bounds.w * f)), Math.max(1, Math.round(bounds.h * f)));
+    g.destroy();
+  }
+  const img = scene.add.image(bounds.x + bounds.w / 2, bounds.y + bounds.h / 2, fullKey);
+  img.setDisplaySize(bounds.w, bounds.h);
+  return img;
+}
+
+/** Кольцо-импульс/прицел в текстуре (v1.34): белое — тонируется и масштабируется картинкой. */
+export function ensureRingTexture(scene: Phaser.Scene, key: string, radius = 34, line = 4, fillAlpha = 0.22): string {
+  if (scene.textures.exists(key)) return key;
+  const size = Math.ceil((radius + line) * 2 + 4);
+  const c = size / 2;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  g.fillStyle(0xffffff, fillAlpha);
+  g.fillCircle(c, c, radius);
+  g.lineStyle(line, 0xffffff, 0.88);
+  g.strokeCircle(c, c, radius);
+  g.generateTexture(key, size, size);
+  g.destroy();
+  return key;
+}
 
 export interface VolumeSliderOptions {
   x: number;
@@ -728,17 +915,20 @@ export function iconButton(
   const size = opts.size ?? 50;
   const r = size / 2 - 2;
   const c = scene.add.container(x, y);
-  const g = scene.add.graphics();
   const fill = Phaser.Display.Color.HexStringToColor(opts.bg ?? '#FFF3E8').color;
-  g.fillStyle(0x6b3f52, 0.22);
-  g.fillCircle(0, 3, r);
-  g.fillStyle(fill, 0.97);
-  g.fillCircle(0, 0, r);
-  g.lineStyle(3, 0xe3b6a4, 1);
-  g.strokeCircle(0, 0, r);
-  g.fillStyle(0xffffff, 0.4);
-  g.fillEllipse(-r * 0.18, -r * 0.5, r * 0.9, r * 0.42);
-  c.add(g);
+  // v1.34: круглая подложка — запечённая текстура (круглые фигуры Graphics были заметны в профиле кадра)
+  c.add(
+    bakePanel(scene, `ibtn_${size}_${(opts.bg ?? 'FFF3E8').replace('#', '')}`, { x: -r - 3, y: -r - 2, w: r * 2 + 6, h: r * 2 + 8 }, (g) => {
+      g.fillStyle(0x6b3f52, 0.22);
+      g.fillCircle(0, 3, r);
+      g.fillStyle(fill, 0.97);
+      g.fillCircle(0, 0, r);
+      g.lineStyle(3, 0xe3b6a4, 1);
+      g.strokeCircle(0, 0, r);
+      g.fillStyle(0xffffff, 0.4);
+      g.fillEllipse(-r * 0.18, -r * 0.5, r * 0.9, r * 0.42);
+    }),
+  );
   const img = scene.add.image(0, 0, icon);
   const icSize = Math.round(size * 0.62);
   img.setDisplaySize(icSize, icSize);

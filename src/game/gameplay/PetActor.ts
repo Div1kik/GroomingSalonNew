@@ -9,6 +9,10 @@ export interface Overlays {
   dirt?: number;
   wet?: number;
   foam?: number;
+  /** v1.34: коготки на лапках (1 — не подстрижены, 0 — после процедуры). */
+  claws?: number;
+  /** v1.34: глянец ухоженной шерсти (после уходового средства и сушки). */
+  gloss?: number;
 }
 
 /** Питомец на «сцене»: текстуры состояний, наложения (грязь/мокрость/пена), эмоции, дрожь. */
@@ -19,6 +23,9 @@ export class PetActor {
   private dirtImg: Phaser.GameObjects.Image;
   private wetImg: Phaser.GameObjects.Image;
   private foamImg: Phaser.GameObjects.Image;
+  /** v1.34: коготки (до этапа «Коготки») и глянец ухоженной шерсти (после ухода/сушки). */
+  private clawsImg: Phaser.GameObjects.Image;
+  private glossImg: Phaser.GameObjects.Image;
   /** «Надетое» украшение (бантик, ленточка…) — рисуется поверх шёрстки. */
   private accImg: Phaser.GameObjects.Image;
   /**
@@ -26,7 +33,7 @@ export class PetActor {
    * а не твинами: во время мытья/сушки значения меняются каждый кадр, и
    * раньше на каждый кадр создавался новый твин (сотни твинов → фризы).
    */
-  private overlayTarget = { dirt: 1, wet: 0, foam: 0 };
+  private overlayTarget = { dirt: 1, wet: 0, foam: 0, claws: 1, gloss: 0 };
 
   private petId: PetId;
   private fur: FurState = 'shaggy';
@@ -56,11 +63,16 @@ export class PetActor {
     const DS = PET_DESIGN_SIZE;
     const firstKey = petKey(petId, this.fur, this.expr);
     this.sprite = scene.add.image(0, 0, scene.textures.exists(firstKey) ? firstKey : '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS);
+    // v1.34: коготки и глянец — новые наложения состояния (текстуры из buildSalonCoreDefs)
+    const hasClaws = scene.textures.exists('ov_claws');
+    const hasGloss = scene.textures.exists('ov_gloss');
+    this.clawsImg = scene.add.image(0, 0, hasClaws ? 'ov_claws' : '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(hasClaws ? 1 : 0);
+    this.glossImg = scene.add.image(0, 0, hasGloss ? 'ov_gloss' : '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
     this.wetImg = scene.add.image(0, 0, 'ov_wet').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
     this.dirtImg = scene.add.image(0, 0, 'ov_dirt').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(1);
     this.foamImg = scene.add.image(0, 0, 'ov_foam').setOrigin(0.5, originY).setDisplaySize(DS, DS).setAlpha(0);
     this.accImg = scene.add.image(0, 0, '__WHITE').setOrigin(0.5, originY).setDisplaySize(DS, DS).setVisible(false);
-    this.inner.add([this.sprite, this.wetImg, this.dirtImg, this.foamImg, this.accImg]);
+    this.inner.add([this.sprite, this.clawsImg, this.glossImg, this.wetImg, this.dirtImg, this.foamImg, this.accImg]);
     this.root.setScale(PET_SCALE);
     this.refreshDirtTexture();
 
@@ -112,10 +124,12 @@ export class PetActor {
     this.stopShiver();
     this.setSpriteTexture(petKey(petId, this.fur, this.expr));
     this.refreshDirtTexture();
-    this.overlayTarget = { dirt: 1, wet: 0, foam: 0 };
+    this.overlayTarget = { dirt: 1, wet: 0, foam: 0, claws: 1, gloss: 0 };
     this.dirtImg.setAlpha(1);
     this.wetImg.setAlpha(0);
     this.foamImg.setAlpha(0);
+    this.clawsImg.setAlpha(this.clawsImg.texture.key === 'ov_claws' ? 1 : 0);
+    this.glossImg.setAlpha(0);
     this.setAccessory(null);
     this.root.setVisible(true);
   }
@@ -176,6 +190,8 @@ export class PetActor {
     step(this.dirtImg, this.overlayTarget.dirt);
     step(this.wetImg, this.overlayTarget.wet);
     step(this.foamImg, this.overlayTarget.foam);
+    step(this.clawsImg, this.overlayTarget.claws);
+    step(this.glossImg, this.overlayTarget.gloss);
 
     if (this.happyFlash > 0) {
       this.happyFlash -= dt;
@@ -207,7 +223,7 @@ export class PetActor {
   }
 
   setOverlays(o: Overlays, animate = true): void {
-    const apply = (img: Phaser.GameObjects.Image, key: 'dirt' | 'wet' | 'foam', target: number) => {
+    const apply = (img: Phaser.GameObjects.Image, key: 'dirt' | 'wet' | 'foam' | 'claws' | 'gloss', target: number) => {
       const t = Phaser.Math.Clamp(target, 0, 1);
       this.overlayTarget[key] = t;
       if (!animate) img.setAlpha(t);
@@ -215,6 +231,8 @@ export class PetActor {
     if (o.dirt !== undefined) apply(this.dirtImg, 'dirt', o.dirt);
     if (o.wet !== undefined) apply(this.wetImg, 'wet', o.wet);
     if (o.foam !== undefined) apply(this.foamImg, 'foam', o.foam);
+    if (o.claws !== undefined && this.clawsImg.texture.key === 'ov_claws') apply(this.clawsImg, 'claws', o.claws);
+    if (o.gloss !== undefined && this.glossImg.texture.key === 'ov_gloss') apply(this.glossImg, 'gloss', o.gloss);
   }
 
   /**

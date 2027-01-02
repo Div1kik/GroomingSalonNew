@@ -27,7 +27,7 @@ import {
   CALM_BUBBLE,
   HAND_HINT,
 } from './objects';
-import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG } from './pets';
+import { petSVG, avatarSVG, dirtOverlaySVG, foamOverlaySVG, wetOverlaySVG, clawsOverlaySVG, glossOverlaySVG } from './pets';
 import { ITEM_ICONS, WEAR_TEXTURES } from './items';
 import { decorSprite, decorIcon } from './decor';
 import { shelfItemDefs } from './salon';
@@ -170,6 +170,9 @@ export function buildSalonCoreDefs(): SvgDef[] {
     hires({ key: 'ov_dirt', svg: dirtOverlaySVG(), w: 520, h: 520 }, pf),
     hires({ key: 'ov_foam', svg: foamOverlaySVG(), w: 520, h: 520 }, pf),
     hires({ key: 'ov_wet', svg: wetOverlaySVG(), w: 520, h: 520 }, pf),
+    // v1.34: коготки (до стрижки когтей) и глянец ухоженной шерсти (после ухода/сушки)
+    hires({ key: 'ov_claws', svg: clawsOverlaySVG(), w: 520, h: 520 }, pf),
+    hires({ key: 'ov_gloss', svg: glossOverlaySVG(), w: 520, h: 520 }, pf),
   );
   // аватары базовых питомцев (генерируемые создаются лениво вместе с их текстурами)
   for (const id of PET_IDS) {

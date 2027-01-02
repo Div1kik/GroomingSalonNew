@@ -74,7 +74,7 @@ import type { PetDef, PetId, StageId, ThemeId, RewardResult, Snapshot, DryMethod
 import { addCard, addCloseButton, addModalHeader, openHowToModal } from '../ui/infoModals';
 import { addSoundControls } from '../ui/soundPanel';
 import { MinigamesUI } from '../ui/minigames';
-import { addText, COLORS, drawPanel, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
+import { addText, bakePanel, COLORS, drawPanel, ensureBarTexture, ensureRingTexture, iconButton, ModalHost, showToast, UIButton } from '../ui/widgets';
 import { canonicalRu, i18n, lc } from '../i18n';
 
 /* ============================ Константы сцены ============================ */
@@ -346,7 +346,7 @@ export class SalonScene extends Phaser.Scene {
   /* --- инструмент и подсказки --- */
   private toolBox!: Phaser.GameObjects.Container;
   private toolImg!: Phaser.GameObjects.Image;
-  private toolRing!: Phaser.GameObjects.Graphics;
+  private toolRing!: Phaser.GameObjects.Image;
   private toolShown = false;
   private cursorHidden = false;
   private toolKey = '';
@@ -431,7 +431,8 @@ export class SalonScene extends Phaser.Scene {
   private clipTriggers!: Phaser.GameObjects.Container;
   private clipStageDots: Phaser.GameObjects.Graphics[] = [];
   private clipStageLabels: Phaser.GameObjects.Text[] = [];
-  private clipCalmBar!: Phaser.GameObjects.Graphics;
+  private clipCalmBar!: Phaser.GameObjects.Image;
+  private clipCalmFill!: Phaser.GameObjects.Image;
   private clipCalmText!: Phaser.GameObjects.Text;
   private lastCalmDrawn = -1;
   /** Чипы пожеланий гостя в верхней строке планшета (v1.12). */
@@ -440,7 +441,7 @@ export class SalonScene extends Phaser.Scene {
   /* --- HUD: нижняя подсказка --- */
   private promptIcon!: Phaser.GameObjects.Image;
   private promptHint!: Phaser.GameObjects.Text;
-  private promptBarFill!: Phaser.GameObjects.Graphics;
+  private promptBarFill!: Phaser.GameObjects.Image;
   private promptPct!: Phaser.GameObjects.Text;
   private lastPromptHint = '';
   private lastPromptPct = '';
@@ -1171,18 +1172,20 @@ export class SalonScene extends Phaser.Scene {
   private buildCameraControls(): void {
     const c = this.add.container(0, 0).setDepth(1002);
     const b = this.add.container(0, 0);
-    const g = this.add.graphics();
-    drawPanel(g, -20, -20, 40, 40, {
-      radius: 20,
-      fill: 0xfff9f2,
-      fillAlpha: 0.94,
-      border: 0xefc8b6,
-      strokeWidth: 2.5,
-      shadow: true,
-      shadowAlpha: 0.16,
-      highlight: false,
-    });
-    b.add(g);
+    b.add(
+      bakePanel(this, 'btn_cam_fit', { x: -22, y: -22, w: 44, h: 52 }, (g) => {
+        drawPanel(g, -20, -20, 40, 40, {
+          radius: 20,
+          fill: 0xfff9f2,
+          fillAlpha: 0.94,
+          border: 0xefc8b6,
+          strokeWidth: 2.5,
+          shadow: true,
+          shadowAlpha: 0.16,
+          highlight: false,
+        });
+      }),
+    );
     b.add(this.add.image(0, 0, 'icon_fullscreen').setDisplaySize(22, 22).setTint(0x8a5a6a));
     b.setSize(40, 40);
     b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 40, 40), Phaser.Geom.Rectangle.Contains);
@@ -1213,18 +1216,20 @@ export class SalonScene extends Phaser.Scene {
   private buildGamesButton(): void {
     const c = this.add.container(0, 0).setDepth(1002);
     const b = this.add.container(0, 0);
-    const g = this.add.graphics();
-    drawPanel(g, -23, -23, 46, 46, {
-      radius: 23,
-      fill: 0xf3efff,
-      fillAlpha: 0.96,
-      border: 0xb9a7e8,
-      strokeWidth: 2.5,
-      shadow: true,
-      shadowAlpha: 0.18,
-      highlight: false,
-    });
-    b.add(g);
+    b.add(
+      bakePanel(this, 'btn_games', { x: -25, y: -25, w: 50, h: 58 }, (g) => {
+        drawPanel(g, -23, -23, 46, 46, {
+          radius: 23,
+          fill: 0xf3efff,
+          fillAlpha: 0.96,
+          border: 0xb9a7e8,
+          strokeWidth: 2.5,
+          shadow: true,
+          shadowAlpha: 0.18,
+          highlight: false,
+        });
+      }),
+    );
     b.add(this.add.image(0, 0, 'icon_games').setDisplaySize(28, 28));
     b.setSize(46, 46);
     b.setInteractive(new Phaser.Geom.Rectangle(0, 0, 46, 46), Phaser.Geom.Rectangle.Contains);
@@ -1404,8 +1409,9 @@ export class SalonScene extends Phaser.Scene {
     this.toolBox = this.add.container(820, 430).setDepth(700).setVisible(false);
     this.toolImg = this.add.image(0, 0, 'tool_clipper').setDisplaySize(156, 156);
     this.toolBox.add(this.toolImg);
-    // кольцо-прицел точки касания — поверх инструмента
-    this.toolRing = this.add.graphics();
+    // кольцо-прицел точки касания — поверх инструмента (v1.34: картинка-текстура вместо Graphics в кадре)
+    ensureRingTexture(this, 'tool_ring', 34, 4, 0.22);
+    this.toolRing = this.add.image(0, 0, 'tool_ring').setDisplaySize(56, 56).setVisible(false);
     this.toolBox.add(this.toolRing);
 
     // сердечко-кнопка «Погладить»
@@ -1434,16 +1440,19 @@ export class SalonScene extends Phaser.Scene {
   private buildItemTray(): void {
     const mk = (x: number, icon: string, onClick: () => void): { c: Phaser.GameObjects.Container; count: Phaser.GameObjects.Text } => {
       const c = this.add.container(x, TRAY_Y).setDepth(1050).setVisible(false);
-      const g = this.add.graphics();
-      g.fillStyle(0x6b3f52, 0.22);
-      g.fillCircle(0, 3, 27);
-      g.fillStyle(0xfff3e8, 0.97);
-      g.fillCircle(0, 0, 27);
-      g.lineStyle(3, 0xe3b6a4, 1);
-      g.strokeCircle(0, 0, 27);
-      g.fillStyle(0xffffff, 0.4);
-      g.fillEllipse(-6, -15, 24, 11);
-      c.add(g);
+      // v1.34: круглая подложка — запечённая текстура
+      c.add(
+        bakePanel(this, 'tray_btn', { x: -31, y: -29, w: 62, h: 66 }, (g) => {
+          g.fillStyle(0x6b3f52, 0.22);
+          g.fillCircle(0, 3, 27);
+          g.fillStyle(0xfff3e8, 0.97);
+          g.fillCircle(0, 0, 27);
+          g.lineStyle(3, 0xe3b6a4, 1);
+          g.strokeCircle(0, 0, 27);
+          g.fillStyle(0xffffff, 0.4);
+          g.fillEllipse(-6, -15, 24, 11);
+        }),
+      );
       c.add(this.add.image(0, -2, icon).setDisplaySize(34, 34));
       const t = addText(this, 17, 16, '0', 14, '#5B4636', { stroke: '#FFFFFF', strokeThickness: 4 }).setOrigin(0.5);
       c.add(t);
@@ -1725,28 +1734,31 @@ export class SalonScene extends Phaser.Scene {
 
     // ---------- левая группа: уровень + монеты + звёзды ----------
     const L = this.topLeftBox;
-    const badge = this.add.graphics();
     const coinsX = compact ? 68 : 214;
     const coinW = compact ? 132 : 136;
     const coinH = compact ? 46 : 44;
     const starsX = compact ? 210 : 358;
     const starsW = compact ? 120 : 104;
-    badge.fillStyle(0xd9ccf7, 1);
-    badge.fillCircle(compact ? 30 : 36, 0, compact ? 27 : 25);
-    badge.lineStyle(3, 0xa08be4, 1);
-    badge.strokeCircle(compact ? 30 : 36, 0, compact ? 27 : 25);
-    badge.fillStyle(0xffffff, 0.45);
-    badge.fillEllipse(compact ? 22 : 29, compact ? -11 : -11, compact ? 24 : 22, 11);
-    // пилюли
-    badge.fillStyle(0xfff3d0, 1);
-    badge.fillRoundedRect(coinsX, -coinH / 2, coinW, coinH, coinH / 2);
-    badge.lineStyle(2.5, 0xf0c97a, 1);
-    badge.strokeRoundedRect(coinsX, -coinH / 2, coinW, coinH, coinH / 2);
-    badge.fillStyle(0xefeaFF, 1);
-    badge.fillRoundedRect(starsX, -coinH / 2, starsW, coinH, coinH / 2);
-    badge.lineStyle(2.5, 0xc9b8f2, 1);
-    badge.strokeRoundedRect(starsX, -coinH / 2, starsW, coinH, coinH / 2);
-    L.add(badge);
+    // v1.34: подложка группы — запечённая текстура (раньше Graphics с 5 скруглёнными фигурами в каждом кадре)
+    L.add(
+      bakePanel(this, `top_badge_${compact ? 'c' : 'd'}`, { x: -4, y: -32, w: starsX + starsW + 8, h: 64 }, (g) => {
+        g.fillStyle(0xd9ccf7, 1);
+        g.fillCircle(compact ? 30 : 36, 0, compact ? 27 : 25);
+        g.lineStyle(3, 0xa08be4, 1);
+        g.strokeCircle(compact ? 30 : 36, 0, compact ? 27 : 25);
+        g.fillStyle(0xffffff, 0.45);
+        g.fillEllipse(compact ? 22 : 29, -11, compact ? 24 : 22, 11);
+        // пилюли
+        g.fillStyle(0xfff3d0, 1);
+        g.fillRoundedRect(coinsX, -coinH / 2, coinW, coinH, coinH / 2);
+        g.lineStyle(2.5, 0xf0c97a, 1);
+        g.strokeRoundedRect(coinsX, -coinH / 2, coinW, coinH, coinH / 2);
+        g.fillStyle(0xefeaFF, 1);
+        g.fillRoundedRect(starsX, -coinH / 2, starsW, coinH, coinH / 2);
+        g.lineStyle(2.5, 0xc9b8f2, 1);
+        g.strokeRoundedRect(starsX, -coinH / 2, starsW, coinH, coinH / 2);
+      }),
+    );
 
     this.topLevelNum = addText(this, compact ? 30 : 36, 0, '1', compact ? 28 : 26, '#6A54B0').setOrigin(0.5);
     L.add(this.topLevelNum);
@@ -1767,14 +1779,16 @@ export class SalonScene extends Phaser.Scene {
 
     // ---------- центр: часы и дата ----------
     const C = this.topCenterBox;
-    const cg = this.add.graphics();
     const pw = compact ? 244 : 216;
     const ph = compact ? 56 : 52;
-    cg.fillStyle(0xffffff, 0.95);
-    cg.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
-    cg.lineStyle(2.5, 0xf0c9b8, 1);
-    cg.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
-    C.add(cg);
+    C.add(
+      bakePanel(this, `top_clock_${compact ? 'c' : 'd'}`, { x: -pw / 2 - 3, y: -ph / 2 - 3, w: pw + 6, h: ph + 6 }, (g) => {
+        g.fillStyle(0xffffff, 0.95);
+        g.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+        g.lineStyle(2.5, 0xf0c9b8, 1);
+        g.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+      }),
+    );
     this.topSun = this.add.image(compact ? -92 : -80, 0, 'icon_sun').setDisplaySize(compact ? 32 : 28, compact ? 32 : 28);
     C.add(this.topSun);
     this.topClockText = addText(this, compact ? -68 : -58, compact ? -11 : -10, '10:00', compact ? 27 : 24, COLORS.brown).setOrigin(0, 0.5);
@@ -2079,16 +2093,24 @@ export class SalonScene extends Phaser.Scene {
     this.clipStageLabels = [];
 
     // планшет стал выше: в нём помещается весь индивидуальный маршрут (до 8 процедур)
-    const g = this.add.graphics();
-    drawPanel(g, -CLIP_W / 2 - 2, -CLIP_H / 2 - 1, CLIP_W + 4, CLIP_H + 2, { radius: 26, fill: 0xfffbf6, fillAlpha: 0.96, border: 0xefc8b6 });
-    // «зажим» планшета
-    g.fillStyle(0xffb6cc, 1);
-    g.fillRoundedRect(-33, -CLIP_H / 2 - 11, 66, 20, 10);
-    g.lineStyle(2.5, 0xe885a4, 1);
-    g.strokeRoundedRect(-33, -CLIP_H / 2 - 11, 66, 20, 10);
-    g.fillStyle(0xfff8f2, 1);
-    g.fillCircle(0, -CLIP_H / 2 - 1, 5);
-    this.clipRoot.add(g);
+    // v1.34: статичная основа планшета запечена в текстуру (в кадре — картинка, а не перерисовка Graphics)
+    this.clipRoot.add(
+      bakePanel(
+        this,
+        `clip_panel_${CLIP_W}x${CLIP_H}`,
+        { x: -CLIP_W / 2 - 6, y: -CLIP_H / 2 - 14, w: CLIP_W + 12, h: CLIP_H + 30 },
+        (g) => {
+          drawPanel(g, -CLIP_W / 2 - 2, -CLIP_H / 2 - 1, CLIP_W + 4, CLIP_H + 2, { radius: 26, fill: 0xfffbf6, fillAlpha: 0.96, border: 0xefc8b6 });
+          // «зажим» планшета
+          g.fillStyle(0xffb6cc, 1);
+          g.fillRoundedRect(-33, -CLIP_H / 2 - 11, 66, 20, 10);
+          g.lineStyle(2.5, 0xe885a4, 1);
+          g.strokeRoundedRect(-33, -CLIP_H / 2 - 11, 66, 20, 10);
+          g.fillStyle(0xfff8f2, 1);
+          g.fillCircle(0, -CLIP_H / 2 - 1, 5);
+        },
+      ),
+    );
 
     this.clipRoot.add(addText(this, -141, -CLIP_H / 2 + 14, i18n('КЛИЕНТ'), 13, '#B48C7C', { fontStyle: 'normal' }));
 
@@ -2115,8 +2137,13 @@ export class SalonScene extends Phaser.Scene {
     // строка «ухода» (дин. список маршрута создаётся в renderClipStages)
     this.clipRoot.add(addText(this, -141, 106, i18n('Спокойствие'), 13, '#B48C7C', { fontStyle: 'normal' }));
     this.clipRoot.add(this.add.image(-130, 131, 'icon_heart').setDisplaySize(22, 22));
-    this.clipCalmBar = this.add.graphics();
+    // полоса спокойствия: желоб и заливка — картинки-текстуры (v1.34, без перерисовки Graphics в кадре)
+    ensureBarTexture(this, 'bg', 196, 16, 8);
+    ensureBarTexture(this, 'fill', 196, 16, 8);
+    this.clipCalmBar = this.add.image(-13, 131, 'bar_bg_196x16_8').setDisplaySize(198, 18);
     this.clipRoot.add(this.clipCalmBar);
+    this.clipCalmFill = this.add.image(-111, 131, 'bar_fill_196x16_8').setOrigin(0, 0.5).setDisplaySize(196, 16).setVisible(false);
+    this.clipRoot.add(this.clipCalmFill);
     this.clipCalmText = addText(this, 133, 131, '—', 18, COLORS.pinkDeep).setOrigin(1, 0.5);
     this.clipRoot.add(this.clipCalmText);
 
@@ -2135,17 +2162,19 @@ export class SalonScene extends Phaser.Scene {
 
     // «язычок»-стрелочка сбоку карточки клиента: сворачивает её влево и возвращает обратно
     const tab = this.add.container(0, 0).setDepth(1001).setVisible(true);
-    const tg = this.add.graphics();
-    drawPanel(tg, -20, -44, 40, 88, {
-      radius: 20,
-      fill: 0xfff8f2,
-      border: 0xf3b8cb,
-      strokeWidth: 2.5,
-      shadow: true,
-      shadowAlpha: 0.2,
-      highlight: false,
-    });
-    tab.add(tg);
+    tab.add(
+      bakePanel(this, 'btn_clip_tab', { x: -22, y: -46, w: 44, h: 100 }, (g) => {
+        drawPanel(g, -20, -44, 40, 88, {
+          radius: 20,
+          fill: 0xfff8f2,
+          border: 0xf3b8cb,
+          strokeWidth: 2.5,
+          shadow: true,
+          shadowAlpha: 0.2,
+          highlight: false,
+        });
+      }),
+    );
     this.clipTabArrow = this.add.image(0, 0, 'icon_arrow').setDisplaySize(20, 20).setTint(0xd95f86);
     tab.add(this.clipTabArrow);
     tab.setSize(40, 88);
@@ -2318,12 +2347,15 @@ export class SalonScene extends Phaser.Scene {
   ): number {
     const t = addText(this, 0, 0, label, 13, fg, { fontStyle: 'bold' });
     const w = 26 + t.width + 10;
-    const g = this.add.graphics();
-    g.fillStyle(hex(bg), 1);
-    g.fillRoundedRect(x, y - 14, w, 28, 14);
-    g.lineStyle(2, hex(fg), 0.35);
-    g.strokeRoundedRect(x, y - 14, w, 28, 14);
-    parent.add(g);
+    // v1.34: подложка «фишки» — запечённая текстура (раньше несколько Graphics-чипов в кадре давали заметный earcut)
+    parent.add(
+      bakePanel(this, `chip_${Math.round(w)}_${bg.replace('#', '')}_${fg.replace('#', '')}`, { x: x - 2, y: y - 16, w: w + 4, h: 32 }, (g) => {
+        g.fillStyle(hex(bg), 1);
+        g.fillRoundedRect(x, y - 14, w, 28, 14);
+        g.lineStyle(2, hex(fg), 0.35);
+        g.strokeRoundedRect(x, y - 14, w, 28, 14);
+      }),
+    );
     const ic = this.add.image(x + 16, y, icon).setDisplaySize(17, 17);
     parent.add(ic);
     t.setPosition(x + 26, y).setOrigin(0, 0.5);
@@ -2422,12 +2454,15 @@ export class SalonScene extends Phaser.Scene {
       const bg = it.done ? '#e6f8f0' : it.def.bg;
       const t = addText(this, 0, 0, label, 10, fg, { fontStyle: 'bold' });
       const wd = 21 + t.width + 8;
-      const g = this.add.graphics();
-      g.fillStyle(hex(bg), 1);
-      g.fillRoundedRect(x, -11, wd, 22, 11);
-      g.lineStyle(1.8, hex(it.done ? '#63c79c' : it.def.fg), 0.5);
-      g.strokeRoundedRect(x, -11, wd, 22, 11);
-      box.add(g);
+      // v1.34: подложка чипа пожелания — запечённая текстура
+      box.add(
+        bakePanel(this, `wishchip_${Math.round(wd)}_${it.def.icon}_${it.done ? 'd' : 'n'}`, { x: x - 2, y: -13, w: wd + 4, h: 26 }, (g) => {
+          g.fillStyle(hex(bg), 1);
+          g.fillRoundedRect(x, -11, wd, 22, 11);
+          g.lineStyle(1.8, hex(it.done ? '#63c79c' : it.def.fg), 0.5);
+          g.strokeRoundedRect(x, -11, wd, 22, 11);
+        }),
+      );
       box.add(this.add.image(x + 11, 0, it.done ? 'icon_check' : it.def.icon).setDisplaySize(13, 13));
       t.setPosition(x + 20, 0).setOrigin(0, 0.5);
       box.add(t);
@@ -2498,19 +2533,13 @@ export class SalonScene extends Phaser.Scene {
     const pct = Math.round(Phaser.Math.Clamp(calm, 0, 100));
     if (pct === this.lastCalmDrawn) return;
     this.lastCalmDrawn = pct;
-    const g = this.clipCalmBar;
-    g.clear();
-    g.fillStyle(0xf3dcd2, 1);
-    g.fillRoundedRect(-111, 123, 196, 16, 8);
     if (pct > 0) {
       const color = pct > 60 ? 0x7fd3a8 : pct > 30 ? 0xffc24a : 0xf27f8f;
-      g.fillStyle(color, 1);
-      g.fillRoundedRect(-111, 123, Math.max(14, 196 * (pct / 100)), 16, 8);
-      g.fillStyle(0xffffff, 0.4);
-      g.fillRoundedRect(-105, 125, Math.max(6, 196 * (pct / 100) - 14), 4.5, 2.2);
+      this.clipCalmFill.setVisible(true).setTint(color);
+      this.clipCalmFill.setCrop(0, 0, Math.min(196, Math.max(14, Math.round(196 * (pct / 100)))), 16);
+    } else if (this.clipCalmFill.visible) {
+      this.clipCalmFill.setVisible(false);
     }
-    g.lineStyle(2, 0xe6c5b8, 1);
-    g.strokeRoundedRect(-111, 123, 196, 16, 8);
     this.clipCalmText.setText(`${pct}%`);
     this.clipCalmText.setColor(pct > 60 ? '#3E9F7C' : pct > 30 ? '#B0791E' : '#D9506E');
   }
@@ -2521,14 +2550,21 @@ export class SalonScene extends Phaser.Scene {
 
   private buildPromptBar(): void {
     this.promptRoot = this.add.container(640, 712).setDepth(1000);
-    const panel = this.add.graphics();
-    drawPanel(panel, -310, -66, 620, 58, { radius: 29, fill: 0xfff9f2, fillAlpha: 0.94, border: 0xefc8b6 });
-    this.promptRoot.add(panel);
+    // v1.34: панель подсказки — запечённая текстура
+    this.promptRoot.add(
+      bakePanel(this, 'prompt_panel', { x: -314, y: -69, w: 628, h: 70 }, (g) => {
+        drawPanel(g, -310, -66, 620, 58, { radius: 29, fill: 0xfff9f2, fillAlpha: 0.94, border: 0xefc8b6 });
+      }),
+    );
     this.promptIcon = this.add.image(-276, -37, 'icon_paw').setDisplaySize(40, 40);
     this.promptRoot.add(this.promptIcon);
     this.promptHint = addText(this, -246, -37, '', 17, COLORS.brown).setOrigin(0, 0.5);
     this.promptRoot.add(this.promptHint);
-    this.promptBarFill = this.add.graphics();
+    // полоса прогресса этапа: статичный желоб + заливка-картинка с crop по прогрессу (v1.34)
+    ensureBarTexture(this, 'bg', 132, 18, 9);
+    ensureBarTexture(this, 'fill', 132, 18, 9);
+    this.promptRoot.add(this.add.image(176, -37, 'bar_bg_132x18_9').setDisplaySize(134, 20));
+    this.promptBarFill = this.add.image(110, -37, 'bar_fill_132x18_9').setOrigin(0, 0.5).setDisplaySize(132, 18).setVisible(false);
     this.promptRoot.add(this.promptBarFill);
     // v1.15: «100%» не должно упираться в край панели — индикатор сдвинут левее
     this.promptPct = addText(this, 252, -37, '', 15, COLORS.brownSoft, { fontStyle: 'normal' }).setOrigin(0, 0.5);
@@ -2549,18 +2585,12 @@ export class SalonScene extends Phaser.Scene {
     const key = `${Math.round(p * 200)}_${color}`;
     if (key !== this.lastPromptBarKey) {
       this.lastPromptBarKey = key;
-      const g = this.promptBarFill;
-      g.clear();
-      g.fillStyle(0xf3dcd2, 1);
-      g.fillRoundedRect(110, -46, 132, 18, 9);
       if (p > 0.005) {
-        g.fillStyle(color, 1);
-        g.fillRoundedRect(110, -46, Math.max(14, 132 * p), 18, 9);
-        g.fillStyle(0xffffff, 0.42);
-        g.fillRoundedRect(116, -43, Math.max(4, 132 * p - 12), 5, 2.5);
+        this.promptBarFill.setVisible(true).setTint(color);
+        this.promptBarFill.setCrop(0, 0, Math.min(132, Math.max(14, Math.round(132 * p))), 18);
+      } else if (this.promptBarFill.visible) {
+        this.promptBarFill.setVisible(false);
       }
-      g.lineStyle(2, 0xe6c5b8, 1);
-      g.strokeRoundedRect(110, -46, 132, 18, 9);
     }
     if (pctStr !== this.lastPromptPct) {
       this.lastPromptPct = pctStr;
@@ -3695,7 +3725,15 @@ export class SalonScene extends Phaser.Scene {
       wet = 0;
       foam = 0;
     }
-    this.pet.setOverlays({ dirt, wet, foam }, !snap);
+    // v1.34: коготки видны, пока мастер не подстриг их; глянец ухоженной шерсти появляется
+    // после уходового средства, остаётся при сушке и на финале визита
+    const claws = c.stage === 'intro' || c.stage === 'ears' || c.stage === 'comb' || c.stage === 'cut' || c.stage === 'scissors' || (c.stage === 'nails' && c.nailsDone < 4) ? 1 : 0;
+    let gloss = 0;
+    if (c.stage === 'care') gloss = 0.9;
+    else if (c.stage === 'towel') gloss = 0.6;
+    else if (c.stage === 'dry' || c.stage === 'cabinet') gloss = 0.75;
+    else if (c.stage === 'finish') gloss = 0.9;
+    this.pet.setOverlays({ dirt, wet, foam, claws, gloss }, !snap);
 
     // эмоции
     let expr: 'happy' | 'normal' | 'worried' | 'scared';
@@ -3783,14 +3821,13 @@ export class SalonScene extends Phaser.Scene {
     this.toolBox.angle = Phaser.Math.Linear(this.toolBox.angle, angle, 0.35);
     const s = working ? 0.94 + Math.sin(this.time.now / 42) * 0.03 : 0.86;
     this.toolBox.setScale(s);
-    // пульсирующее кольцо в точке касания, пока инструмент работает
-    this.toolRing.clear();
+    // пульсирующее кольцо в точке касания, пока инструмент работает (текстура, радиус 34 → масштаб под r)
     if (working) {
       const r = 20 + Math.sin(this.time.now / 60) * 3;
-      this.toolRing.lineStyle(4, 0xffffff, 0.85);
-      this.toolRing.strokeCircle(0, 0, r);
-      this.toolRing.fillStyle(0xffffff, 0.22);
-      this.toolRing.fillCircle(0, 0, r);
+      const side = (r / 34) * 80;
+      this.toolRing.setVisible(true).setDisplaySize(side, side);
+    } else if (this.toolRing.visible) {
+      this.toolRing.setVisible(false);
     }
   }
 

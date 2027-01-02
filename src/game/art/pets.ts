@@ -57,7 +57,9 @@ const collarBand = (fill: string, edge: string): string =>
 
 /**
  * Объём: мягкая светотень для всех питомцев — свет сверху-слева, тень снизу и на дальнем боку,
- * тень под подбородком и контровой блик вдоль левого контура. Кладётся в начало слоя top.
+ * объём головы и мордочки, тень под подбородком, отражённый свет от пола и контровой блик.
+ * Кладётся в начало слоя top. (v1.34: усилен объём — тень на дальнем боку головы, свет на
+ * переносице и щеках, тёплый отсвет снизу, мягкая складка под подбородком.)
  */
 function volumeTop(): string {
   return (
@@ -65,14 +67,48 @@ function volumeTop(): string {
     ell(260, 452, 106, 56, 'url(#shade)', 'opacity="0.62"') +
     // дальний (правый) бок в тени
     ell(352, 372, 36, 94, 'url(#shade)', 'opacity="0.5" transform="rotate(6 352 372)"') +
+    // дальний бок головы и щеки в тени — голова читается как шар
+    ell(324, 200, 30, 58, 'url(#shade)', 'opacity="0.5" transform="rotate(-6 324 200)"') +
+    ell(338, 250, 20, 30, 'url(#shade)', 'opacity="0.34"') +
     // свет сверху-слева на голове и плече
     ell(222, 140, 58, 42, 'url(#lit)', 'opacity="0.9" transform="rotate(-18 222 140)"') +
     ell(196, 340, 40, 60, 'url(#lit)', 'opacity="0.6" transform="rotate(14 196 340)"') +
-    // тень от головы на груди
+    // объём мордочки: блик на переносице и левой щеке
+    ell(244, 204, 24, 17, 'url(#lit)', 'opacity="0.55" transform="rotate(-10 244 204)"') +
+    // тень от головы на груди и мягкая складка под подбородком
     ell(260, 294, 58, 15, '#5B3D36', 'opacity="0.16" filter="url(#soft)"') +
+    strk('M 216 274 Q 260 292 304 274', '#5B3D36', 8, 'opacity="0.13" filter="url(#soft)"') +
+    // тёплый отражённый свет от пола снизу-справа
+    ell(318, 442, 54, 24, '#FFF3E0', 'opacity="0.2" filter="url(#soft)"') +
     // контровой блик вдоль левого контура и по макушке
     strk('M 166 322 C 150 360 150 408 168 446', '#FFFFFF', 9, 'opacity="0.3" filter="url(#soft)"') +
     strk('M 200 118 C 216 100 240 92 262 94', '#FFFFFF', 7, 'opacity="0.34" filter="url(#soft)"')
+  );
+}
+
+/**
+ * Финальные штрихи шерсти по слою (v1.34): «лохматая» шерсть — непослушные пряди по контуру
+ * и пух на груди, «постриженная» — ровный глянец ухоженной шерсти. Так состояние после
+ * процедур видно сразу: до стрижки питомец пушистее и растрёпаннее, после — гладкий и блестящий.
+ */
+function coatFinish(fur: FurState): string {
+  if (fur === 'shaggy') {
+    return (
+      // лёгкие выступающие пряди по контуру — шерсть отросла
+      strk('M 178 300 q -14 6 -16 22 M 342 300 q 14 6 16 22 M 166 386 q -12 8 -10 22 M 354 386 q 12 8 10 22', '#8A6A58', 3.4, 'opacity="0.2"') +
+      strk('M 214 100 q -4 -14 4 -20 M 302 100 q 6 -12 14 -14', '#8A6A58', 3.2, 'opacity="0.18"') +
+      // пушистость на груди, боках и макушке
+      strk('M 186 340 q 10 8 10 22 M 334 340 q -10 8 -10 22 M 240 92 q 8 -8 18 -4 M 280 92 q 10 -6 18 2', '#FFFFFF', 4.2, 'opacity="0.38"') +
+      // короткие пряди на боках (направление роста шерсти)
+      `<g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" opacity="0.26"><path d="M 176 360 q 12 6 12 22"/><path d="M 344 360 q -12 6 -12 22"/><path d="M 192 420 q 10 4 10 16"/><path d="M 328 420 q -10 4 -10 16"/></g>`
+    );
+  }
+  return (
+    // ухоженная, ровная шерсть после стрижки: мягкий глянец из двух дуг и блик на спине
+    strk('M 186 348 C 178 380 180 412 192 440', '#FFFFFF', 10, 'opacity="0.26" filter="url(#soft)"') +
+    strk('M 330 334 C 344 360 350 392 344 424', '#FFFFFF', 8, 'opacity="0.18" filter="url(#soft)"') +
+    ell(250, 108, 34, 12, '#FFFFFF', 'opacity="0.34" transform="rotate(-8 250 108)"') +
+    ell(258, 392, 26, 34, '#FFFFFF', 'opacity="0.14"')
   );
 }
 
@@ -95,15 +131,22 @@ function lash(cx: number, cy: number, rx: number, ry: number, side: -1 | 1): str
   );
 }
 
-/** Глянцевые «бусинки»-глаза: цветная радужка с тёмным контуром, зрачок и два блика. */
+/** Глянцевые «бусинки»-глаза: цветная радужка с тёмным контуром, зрачок, ободок и блики (v1.34: глубже и живее). */
 function eyeOpen(cx: number, cy: number, rx: number, ry: number, pupil: number): string {
   const px = rx * 0.56 * pupil;
   const py = ry * 0.68 * pupil;
   return (
-    ell(cx, cy, rx, ry, 'url(#iris)', `stroke="${OUT}" stroke-width="5"`) +
+    // мягкая тень глазницы — глаз «сидит» в шерсти
+    ell(cx, cy + 2, rx * 1.34, ry * 1.28, '#5B3D36', 'opacity="0.1"') +
+    ell(cx, cy, rx, ry, 'url(#iris)', `stroke="${OUT}" stroke-width="5.5"`) +
     ell(cx, cy + ry * 0.05, px, py, '#2F211E') +
-    circ(cx - rx * 0.3, cy - ry * 0.36, rx * 0.33, '#FFFFFF') +
-    circ(cx + rx * 0.34, cy + ry * 0.38, rx * 0.17, '#FFFFFF', 'opacity="0.9"') +
+    // тёмный лимбальный ободок вокруг зрачка и нижний отсвет радужки
+    ell(cx, cy + ry * 0.02, rx * 0.74, ry * 0.78, 'none', `stroke="#2A1B18" stroke-width="2" opacity="0.32"`) +
+    ell(cx, cy + ry * 0.42, rx * 0.52, ry * 0.3, '#FFFFFF', 'opacity="0.22"') +
+    // блики: крупный сверху-слева и маленький снизу-справа
+    circ(cx - rx * 0.32, cy - ry * 0.38, rx * 0.34, '#FFFFFF') +
+    circ(cx + rx * 0.3, cy + ry * 0.34, rx * 0.16, '#FFFFFF', 'opacity="0.9"') +
+    // влажная кромка нижнего века
     strk(`M ${cx - rx * 0.6} ${cy + ry * 0.58} Q ${cx} ${cy + ry} ${cx + rx * 0.6} ${cy + ry * 0.58}`, '#FFFFFF', 4, 'opacity="0.55"')
   );
 }
@@ -131,12 +174,21 @@ function faceSVG(o: FaceOpts, expr: Expression, blink: boolean): string {
   const EY = 188;
   let s = '';
 
-  // мордочка
-  s += ell(260, 230 + (o.ry - 31) * 0.5, o.rx, o.ry, o.muzzle);
+  // мордочка: лёгкая тень-окаймление, чтобы она читалась объёмной подушкой поверх шерсти
+  const my = 230 + (o.ry - 31) * 0.5;
+  s += ell(260, my + 3, o.rx + 4, o.ry + 3, '#5B3D36', 'opacity="0.1" filter="url(#soft)"');
+  s += ell(260, my, o.rx, o.ry, o.muzzle);
+  // блик на переносице и тень у уголков губ
+  s += ell(244, my - o.ry * 0.42, o.rx * 0.5, o.ry * 0.34, '#FFFFFF', 'opacity="0.4"');
+  s += strk(`M ${260 - o.rx * 0.42} ${my + o.ry * 0.52} Q 260 ${my + o.ry * 0.86} ${260 + o.rx * 0.42} ${my + o.ry * 0.52}`, '#5B3D36', 3, 'opacity="0.12"');
 
   // румянец
   const blush = expr === 'happy' ? 0.7 : expr === 'scared' ? 0.2 : 0.45;
   s += ell(180, 222, 18, 10, '#FF9BB5', `opacity="${blush}"`) + ell(340, 222, 18, 10, '#FF9BB5', `opacity="${blush}"`);
+  // «усиковые» подушечки кошек — точки, откуда растут усы
+  if (kind === 'cat') {
+    s += `<g fill="${OUT}" opacity="0.32"><circle cx="222" cy="228" r="2.2"/><circle cx="214" cy="236" r="2.2"/><circle cx="224" cy="244" r="2.2"/><circle cx="298" cy="228" r="2.2"/><circle cx="306" cy="236" r="2.2"/><circle cx="296" cy="244" r="2.2"/></g>`;
+  }
 
   // глаза и брови
   if (expr === 'happy') {
@@ -159,12 +211,16 @@ function faceSVG(o: FaceOpts, expr: Expression, blink: boolean): string {
 
   // носик
   if (kind === 'cat') {
+    s += ell(260, 232, 11, 4.5, '#5B3D36', 'opacity="0.16"'); // тень под носиком
     s += pth('M 249 212 Q 260 206 271 212 Q 270 222 260 228 Q 250 222 249 212 Z', '#F58AA2', `stroke="${OUT}" stroke-width="4" stroke-linejoin="round"`);
-    s += ell(255, 213, 3.6, 2, '#FFFFFF', 'opacity="0.8"');
+    s += pth('M 253 214 Q 260 211 267 214 Q 260 219 253 214 Z', '#FFB3C4', 'opacity="0.8"'); // блик на спинке носа
+    s += ell(255, 212.5, 3.6, 2, '#FFFFFF', 'opacity="0.85"');
     s += strk('M 260 228 V 235', OUT, 4);
   } else {
+    s += ell(260, 231, 12, 4.5, '#5B3D36', 'opacity="0.16"'); // тень под мочкой
     s += ell(260, 218, 17, 12, '#6B463E', `stroke="${OUT}" stroke-width="4"`);
-    s += ell(253, 214, 6, 3.4, '#FFFFFF', 'opacity="0.5"');
+    s += ell(253.5, 214, 6.5, 3.6, '#FFFFFF', 'opacity="0.55"');
+    s += ell(253, 220, 3.4, 2.6, '#3B2620', 'opacity="0.75"') + ell(267, 220, 3.4, 2.6, '#3B2620', 'opacity="0.75"'); // ноздри
     s += strk('M 260 230 V 237', OUT, 4);
   }
 
@@ -247,19 +303,29 @@ function lunaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
     circ(260, 186, 92, F);
 
   let top = volumeTop();
+  // сибирская трёхслойная шерсть: серебристый «наплечник» на спине и макушке (холодный подшёрсток)
+  top += ell(276, 320, 84, 86, 'url(#accent)', 'opacity="0.16"') + ell(262, 116, 60, 24, 'url(#accent)', 'opacity="0.14"');
   // блик на макушке
   top += ell(224, 128, 42, 21, '#FFFFFF', 'opacity="0.65" transform="rotate(-20 224 128)"');
-  // хвост: мягкий блик вдоль шерсти (кончик акцентируем только полосой-прядью)
+  // хвост: пышный, с серебристым подшёрстком и прядями
   top += strk('M 346 448 C 408 454 448 410 452 350', '#FFFFFF', sh ? 7 : 5, 'opacity="0.45"');
   top += strk('M 430 330 C 440 306 430 280 408 272', '#E9D9CE', 5, 'opacity="0.7"');
-  // живот и грудное жабо
+  top += strk('M 372 462 q 34 -6 60 -34 M 414 474 q 30 -14 48 -44 M 392 424 q 26 -10 42 -32', '#D9CCD6', sh ? 5 : 4, 'opacity="0.55"');
+  top += circ(414, 264, tailW / 2 - 12, 'url(#accent)', 'opacity="0.3"');
+  // живот и пышное грудное жабо
   top += ell(260, 404, sh ? 74 : 66, 84, 'url(#bellyG)', 'opacity="0.95"');
-  if (sh) top += circ(214, 314, 26, 'url(#bellyG)') + circ(306, 314, 26, 'url(#bellyG)') + circ(260, 328, 28, 'url(#bellyG)');
+  if (sh) {
+    top += circ(214, 314, 26, 'url(#bellyG)') + circ(306, 314, 26, 'url(#bellyG)') + circ(260, 328, 28, 'url(#bellyG)');
+    top += circ(196, 296, 16, 'url(#bellyG)') + circ(324, 296, 16, 'url(#bellyG)');
+    // пряди на жабо
+    top += strk('M 226 306 q 8 14 4 28 M 260 314 q 0 16 0 32 M 294 306 q -8 14 -4 28 M 210 330 q 6 12 4 24 M 310 330 q -6 12 -4 24', '#E6D8CC', 4, 'opacity="0.7"');
+  }
   // пряди шерсти по бокам
   top += strk('M 168 370 q 16 10 16 30 M 176 420 q 14 8 14 24 M 352 370 q -16 10 -16 30 M 344 420 q -14 8 -14 24', '#E9D5BF', 5, 'opacity="0.8"');
   top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
-  // внутренние ушки
+  // внутренние ушки и кисточки на кончиках (сибирская кошка)
   top += catEarInner(earRot);
+  top += strk('M 174 48 l -9 -15 M 346 48 l 9 -15', '#F6EDE4', 4.5, 'opacity="0.95"') + strk('M 173 44 l -6 -10 M 347 44 l 6 -10', '#D9CCD6', 2.2, 'opacity="0.6"');
   // «М»-образная отметина
   top += strk('M 241 134 Q 250 152 260 138 Q 270 152 279 134 M 250 124 V 136 M 270 124 V 136', '#B4AAD2', 7, 'opacity="0.9"');
   // ошейник с медальоном-сердечком
@@ -290,8 +356,11 @@ function barsikLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
     circ(260, 186, 92, F);
 
   let top = volumeTop();
-  // хвост в полоску
-  top += `<path d="${tailPath}" fill="none" stroke="${S}" stroke-width="${tailW - 12}" stroke-dasharray="14 28" stroke-dashoffset="6" opacity="0.9"/>`;
+  // рыжий табби: тёплая «переносица» и тёмная полоса вдоль спины
+  top += ell(260, 330, 60, 120, '#FFE2B8', 'opacity="0.16" transform="rotate(0 260 330)"');
+  // хвост в полоску (кольца гуще к кончику)
+  top += `<path d="${tailPath}" fill="none" stroke="${S}" stroke-width="${tailW - 12}" stroke-dasharray="14 26" stroke-dashoffset="6" opacity="0.92"/>`;
+  top += `<path d="M 408 274 C 440 290 452 320 446 352" fill="none" stroke="${S}" stroke-width="${tailW - 16}" stroke-dasharray="11 15" opacity="0.6"/>`;
   top += circ(386, 322, tailW / 2 - 9, S);
   top += strk('M 346 446 C 408 450 446 404 448 348', '#FFFFFF', 5, 'opacity="0.28"');
   // полоски на боках (под животом)
@@ -302,15 +371,20 @@ function barsikLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   // живот
   top += ell(260, 404, sh ? 72 : 64, 82, 'url(#bellyG)', 'opacity="0.95"');
   if (sh) top += circ(214, 314, 26, 'url(#bellyG)') + circ(306, 314, 26, 'url(#bellyG)') + circ(260, 328, 28, 'url(#bellyG)');
-  // белые носочки
+  // белые носочки и «перчатки»
   top += `<rect x="216" y="448" width="38" height="44" rx="19" fill="#FFF6E6"/><rect x="266" y="448" width="38" height="44" rx="19" fill="#FFF6E6"/>`;
   top += ell(154, 489, 30, 14, '#FFF6E6') + ell(366, 489, 30, 14, '#FFF6E6') + ell(234, 491, 28, 15, '#FFF6E6') + ell(286, 491, 28, 15, '#FFF6E6');
   top += toes(234, 490) + toes(286, 490) + toes(154, 488) + toes(366, 488);
+  // полоски-«браслеты» над носочками на передних лапах
+  top += strk('M 219 440 h 30 M 271 440 h 30 M 221 452 h 26 M 273 452 h 26', S, 7, 'opacity="0.85"');
   // внутренние ушки
   top += catEarInner(earRot);
-  // полоски на лбу и висках
+  // полоски на лбу («М» табби) и висках
   top += strk('M 246 116 L 249 142 M 260 108 V 140 M 274 116 L 271 142', S, 9, 'opacity="0.9"');
   top += strk('M 184 178 L 164 168 M 186 200 L 166 198 M 336 178 L 356 168 M 334 200 L 354 198', S, 9, 'opacity="0.9"');
+  // завитки-полоски на щёчках и «слёзные» дорожки от уголков глаз
+  top += strk('M 190 228 q 16 8 34 4 M 330 228 q -16 8 -34 4', S, 7, 'opacity="0.8"');
+  top += strk('M 206 214 q 5 8 6 16 M 314 214 q -5 8 -6 16', S, 4.5, 'opacity="0.55"');
   // блик
   top += ell(222, 126, 38, 18, '#FFFFFF', 'opacity="0.3" transform="rotate(-20 222 126)"');
   // ошейник с бубенчиком
@@ -355,6 +429,13 @@ function miaLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   base += circ(260, 186, 92, F);
 
   let top = volumeTop();
+  // белый «воротничок» корги по шее (под ошейником) и белый кончик хвоста-лисы
+  top += pth('M 182 258 Q 260 298 338 258 L 344 284 Q 260 328 176 284 Z', '#FFFBF4', 'opacity="0.96"');
+  top += circ(388, 426, sh ? 19 : 14, '#FFFBF4', 'opacity="0.92"');
+  top += strk('M 356 452 q 16 -6 28 -18 M 366 440 q 12 -4 22 -14', '#D98A48', 4, 'opacity="0.6"');
+  // лисий «воротник»: короткие пряди по бокам щёк и на груди
+  top += strk('M 182 336 q 12 8 12 24 M 338 336 q -12 8 -12 24 M 214 346 q 8 10 8 24 M 306 346 q -8 10 -8 24', '#FFFFFF', 4, 'opacity="0.42"');
+  top += strk('M 190 226 q 14 6 30 2 M 330 226 q -14 6 -30 2', '#D97E3A', 5, 'opacity="0.35"');
   // блик
   top += ell(224, 128, 40, 20, '#FFFFFF', 'opacity="0.35" transform="rotate(-20 224 128)"');
   // внутренние уши
@@ -417,15 +498,26 @@ function archiLayers(fur: FurState, expr: Expression, blink: boolean): Layers {
   base += circ(260, 190, 86, F);
 
   let top = volumeTop();
-  // завитки на туловище
+  // пудель: тень под «париком»-топкнотом и под помпонами (объём причёски)
+  top += ell(260, 144, 52, 12, '#5B3D36', 'opacity="0.16" filter="url(#soft)"');
+  top += ell(434, 344, 22, 14, 'url(#shade)', 'opacity="0.5"') + ell(366, 494, 26, 12, 'url(#shade)', 'opacity="0.4"');
+  // завитки на туловище (тёмные — форма, светлые — блик по кудрям)
   top += `<g fill="none" stroke="#E9BF9B" stroke-width="5" stroke-linecap="round" opacity="0.85">
     <path d="M 172 350 q 10 -13 20 -1 M 198 382 q 10 -13 20 -1 M 164 400 q 10 -13 20 -1"/>
     <path d="M 328 350 q 10 -13 20 -1 M 342 382 q 10 -13 20 -1 M 324 412 q 10 -13 20 -1"/>
     <path d="M 222 356 q 10 -13 20 -1 M 288 360 q 10 -13 20 -1"/>
+    <path d="M 184 424 q 10 -13 20 -1 M 316 436 q 10 -13 20 -1"/>
+  </g>`;
+  top += `<g fill="none" stroke="#FFF6EA" stroke-width="3.6" stroke-linecap="round" opacity="0.7">
+    <path d="M 158 368 q 8 -10 18 -4 M 186 414 q 8 -10 18 -4 M 338 368 q 8 -10 18 -4 M 352 418 q 8 -10 18 -4"/>
   </g>`;
   // блик и завитки на «парике»
   top += `<g fill="none" stroke="#FFF3E4" stroke-width="4.5" stroke-linecap="round" opacity="0.8">
     <path d="M 212 112 q 10 -13 20 -1 M 240 90 q 10 -13 20 -1 M 272 92 q 10 -13 20 -1 M 296 112 q 10 -13 20 -1 M 238 124 q 10 -13 20 -1 M 268 126 q 10 -13 20 -1"/>
+    <path d="M 226 78 q 8 -10 16 -3 M 282 74 q 8 -10 16 -3"/>
+  </g>`;
+  top += `<g fill="none" stroke="#D9A672" stroke-width="4" stroke-linecap="round" opacity="0.55">
+    <path d="M 204 98 q 8 -10 16 -3 M 252 106 q 8 -10 16 -3 M 292 98 q 8 -10 16 -3"/>
   </g>`;
   // завитки на ушах
   top += `<g fill="none" stroke="#E9BF9B" stroke-width="5" stroke-linecap="round" opacity="0.85">
@@ -942,39 +1034,44 @@ interface PetStyle {
 
 const PET_STYLE: Record<string, PetStyle> = {
   luna: {
-    fur: ['#FFFFFF', '#FFF6EC', '#EBD8C6'],
-    belly: ['#FFFFFF', '#FFF1E6'],
-    pom: ['#FFFFFF', '#F3E6D8'],
-    iris: ['#B4E8FF', '#4A9FE8'],
+    // сибирская кошка: тёпло-белая шерсть с холодным серебристым подшёрстком и голубыми глазами
+    fur: ['#FFFDF9', '#F5EDE4', '#D6C8BE'],
+    belly: ['#FFFFFF', '#FAF2E8'],
+    pom: ['#FFFFFF', '#F1E5D8'],
+    iris: ['#A8DCFF', '#3D82D8'],
     collar: ['#D2C4FC', '#A48FE3'],
+    accent: ['#D8CFDD', '#A79BB8'],
   },
   barsik: {
-    fur: ['#FFD490', '#F9AB5A', '#E7863A'],
-    belly: ['#FFFAF0', '#FFE7C8'],
+    // рыжий табби: насыщенный имбирный окрас и контрастные полосы, янтарно-зелёные глаза
+    fur: ['#FFD58F', '#F49E48', '#D3772A'],
+    belly: ['#FFFAF0', '#FFE9CD'],
     pom: ['#FFE9CC', '#FFD3A0'],
-    iris: ['#D2F5A0', '#56A94A'],
+    iris: ['#F2E39B', '#7F9038'],
     collar: ['#93E2D5', '#5BBDB0'],
-    stripe: ['#F29C48', '#CF6A20'],
+    stripe: ['#D9781F', '#A6510E'],
   },
   mia: {
-    fur: ['#FFE0B0', '#F9C27C', '#E8A258'],
-    belly: ['#FFFFFF', '#FFF1E0'],
+    // вельш-корги: красновато-палевый окрас с белой «манишкой», карие глаза
+    fur: ['#F9B56C', '#E98D45', '#C86B2C'],
+    belly: ['#FFFBF5', '#FFEEDC'],
     pom: ['#FFFFFF', '#FFE9D2'],
-    iris: ['#F0C48A', '#8A5A34'],
+    iris: ['#D29A5A', '#5E3719'],
     collar: ['#FFB4A6', '#F58B7B'],
   },
   archi: {
-    fur: ['#E4AF88', '#C68B62', '#A06945'],
-    belly: ['#F6D6BA', '#E3B58F'],
-    pom: ['#F9DCC2', '#DDB08A'],
-    iris: ['#C08A58', '#523322'],
+    // королевский пудель: абрикосовая шерсть с кремовыми помпонами, тёмно-карие глаза
+    fur: ['#F5CDA0', '#E0AB78', '#C28A56'],
+    belly: ['#F8DCC0', '#E7BB94'],
+    pom: ['#FAD9B6', '#E6B382'],
+    iris: ['#C58B56', '#4E2F1C'],
     collar: ['#BFE3FB', '#84C1EF'],
   },
   iriska: {
     fur: ['#FFF7EC', '#F6E5CE', '#E7CEB0'],
     belly: ['#FFFCF6', '#FFF1DF'],
     pom: ['#FFF7EC', '#F3E2CC'],
-    iris: ['#A9E4FF', '#3F8FE0'],
+    iris: ['#8FD4FF', '#2F74D0'],
     collar: ['#FFE09A', '#F5B84E'],
     accent: ['#9A7965', '#5B4036'],
   },
@@ -1126,7 +1223,8 @@ function petLayers(id: PetId, fur: FurState, expr: Expression, blink: boolean): 
 
 function petMarkup(id: PetId, fur: FurState, expr: Expression, blink: boolean, filterId = 'ol'): string {
   const l = petLayers(id, fur, expr, blink);
-  return `<g filter="url(#${filterId})">${l.base}</g>${l.top}`;
+  // coatFinish — штрихи состояния шерсти (лохматая/постриженная), общие для всех питомцев
+  return `<g filter="url(#${filterId})">${l.base}</g>${l.top}${coatFinish(fur)}`;
 }
 
 /**
@@ -1149,6 +1247,52 @@ export function avatarSVG(id: PetId, expr: Expression = 'happy'): string {
 }
 
 /* ============================ Наложения состояний ============================ */
+
+/**
+ * Коготки на лапках (v1.34): острые кончики видны, пока мастер не подстриг когти
+ * (этап «Коготки»). После процедуры оверлей прячется — внешний вид отражает уход.
+ */
+export function clawsOverlaySVG(): string {
+  const claw = (x: number, y: number, rot: number, s = 1): string =>
+    `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})"><path d="M 0 0 C 5 -2 9 2 8 9 C 4 7 1 5 0 0 Z" fill="#FFF6E4" stroke="#7E6252" stroke-width="2.2" stroke-linejoin="round"/></g>`;
+  const body =
+    // передние лапки — по три коготка (v1.34: чуть крупнее, чтобы читались в игре)
+    claw(221, 498, -9, 1.25) +
+    claw(234, 500, -2, 1.25) +
+    claw(247, 498, 6, 1.25) +
+    claw(273, 498, -6, 1.25) +
+    claw(286, 500, 2, 1.25) +
+    claw(299, 498, 9, 1.25) +
+    // задние — по три, чуть меньше
+    claw(140, 496, -11, 1.08) +
+    claw(152, 498, -3, 1.08) +
+    claw(165, 496, 7, 1.08) +
+    claw(355, 496, -7, 1.08) +
+    claw(368, 498, 3, 1.08) +
+    claw(381, 496, 11, 1.08);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520">${body}</svg>`;
+}
+
+/**
+ * Глянец ухоженной шерсти (v1.34): мягкие блики на макушке, плече, спине и хвосте + искорки.
+ * Показывается после уходового средства и сушки — питомец выглядит чистым и блестящим.
+ */
+export function glossOverlaySVG(): string {
+  const shine = (d: string, w: number, op: number): string => strk(d, '#FFFFFF', w, `opacity="${op}"`);
+  const star = (x: number, y: number, s: number, op = 0.85): string =>
+    `<g transform="translate(${x} ${y}) scale(${s})" opacity="${op}"><path d="M 0 -10 L 2.6 -2.6 L 10 0 L 2.6 2.6 L 0 10 L -2.6 2.6 L -10 0 L -2.6 -2.6 Z" fill="#FFFDF5"/></g>`;
+  const body = `
+    ${ell(238, 122, 54, 20, '#FFFFFF', 'opacity="0.34" transform="rotate(-14 238 122)" filter="url(#soft)"')}
+    ${ell(196, 348, 22, 46, '#FFFFFF', 'opacity="0.26" transform="rotate(16 196 348)" filter="url(#soft)"')}
+    ${ell(320, 336, 18, 40, '#FFFFFF', 'opacity="0.2" transform="rotate(-12 320 336)" filter="url(#soft)"')}
+    ${shine('M 196 150 Q 232 128 278 134', 6, 0.5)}
+    ${shine('M 360 446 Q 420 430 440 366', 6, 0.42)}
+    ${ell(250, 420, 30, 40, '#FFFFFF', 'opacity="0.14" filter="url(#soft)"')}
+    ${star(150, 300, 0.9, 0.8)}${star(374, 300, 0.7, 0.7)}${star(340, 176, 0.6, 0.75)}${star(214, 452, 0.55, 0.65)}
+    <g fill="#FFFFFF" opacity="0.7"><circle cx="184" cy="392" r="3"/><circle cx="330" cy="410" r="2.6"/><circle cx="292" cy="108" r="2.4"/></g>
+  `;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520"><defs>${blurFilter('soft', 6)}</defs>${body}</svg>`;
+}
 
 /**
  * «Освежить»: лёгкая пыль, взъерошенные пряди, пылинки и пара сухих листочков.

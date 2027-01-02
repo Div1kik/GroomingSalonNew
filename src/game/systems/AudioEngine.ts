@@ -25,6 +25,7 @@ import {
   PAD_CHORDS,
   type ThemeName,
 } from './SoundBank';
+import type { SoundItem, SoundJobKind, SoundJobResponse } from './soundWorker';
 
 export type SfxName =
   | 'click'
@@ -254,6 +255,16 @@ export class AudioEngine {
   private renderMs = 0;
   private padMs = 0;
 
+  // v1.34: синтез сэмплов в Web Worker (главный поток не морозится)
+  private worker: Worker | null = null;
+  private workerBroken = false;
+  private workerBusy = false;
+  private workerSeq = 0;
+  private workerQueue: Array<{ job: SoundJobKind; name?: string }> = [];
+  private mainSr = 44100;
+  private mainLowSr = 22050;
+  private mainSynthStarted = false;
+
   get muted(): boolean {
     return this._muted;
   }
@@ -345,13 +356,144 @@ export class AudioEngine {
     this.ambBus.connect(comp);
     this.applyVolumes(0.01);
 
-    // Синтез сэмплов идёт порциями уже после жеста (в простое браузера, по коротким срезам), чтобы первый тап
-    // и запуск звука не подвешивали кадр. Порядок: лёгкие эффекты → голоса → инструменты музыки → лупы →
-    // подложки времени суток → фанфары; пэды-аккорды (самые тяжёлые) синтезируются лениво по одному (v1.20).
+    // v1.34: синтез сэмплов уходит в Web Worker (профиль мобильного режима: toneBuf/catPurr/catMeow/softClip
+    // занимали до трети времени главного потока в меню и давали длинные задачи). Если Worker недоступен —
+    // прежний путь: синтез порциями в главном потоке в простое браузера (setupMainSynth ниже).
+    // Порядок: лёгкие эффекты → голоса → инструменты музыки → лупы → подложки времени суток → фанфары;
+    // пэды-аккорды (самые тяжёлые) — лениво по одному, по заказу секвенсора.
     const sr = ctx.sampleRate;
     // пэды и подложки — низкочастотные: вдвое меньшая частота дискретизации вдвое дешевле, на слух не отличить
     const lowSr = Math.min(sr, 22050);
     this.padQueue = Object.keys(PAD_CHORDS);
+    this.mainSr = sr;
+    this.mainLowSr = lowSr;
+    if (!this.startWorker()) this.setupMainSynth();
+  }
+
+  /** Запуск воркера синтеза; false — если Worker недоступен (тогда синтез идёт в главном потоке). */
+  private startWorker(): boolean {
+    if (typeof Worker === 'undefined') return false;
+    try {
+      const w = new Worker(new URL('./soundWorker.ts', import.meta.url), { type: 'module' });
+      this.worker = w;
+      w.onmessage = (ev: MessageEvent<SoundJobResponse>) => {
+        this.workerBusy = false;
+        this.applyWorkerItems(ev.data.items ?? []);
+        this.pumpWorkerQueue();
+      };
+      w.onerror = () => {
+        this.fallbackToMain();
+      };
+      this.workerQueue = [
+        { job: 'light' },
+        { job: 'voices' },
+        { job: 'inst' },
+        { job: 'loops' },
+        { job: 'beds' },
+        { job: 'fanfares' },
+      ];
+      this.pumpWorkerQueue();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Воркер не запустился / упал — переходим на синтез в главном потоке. */
+  private fallbackToMain(): void {
+    if (this.workerBroken) return;
+    this.workerBroken = true;
+    if (this.worker) {
+      try {
+        this.worker.terminate();
+      } catch {
+        /* ignore */
+      }
+      this.worker = null;
+    }
+    this.workerQueue = [];
+    this.workerBusy = false;
+    // незавершённые пэды вернутся в очередь основного пути
+    for (const name of Object.keys(PAD_CHORDS)) if (!this.padBuffers.has(name) && !this.padQueue.includes(name)) this.padQueue.push(name);
+    this.setupMainSynth();
+  }
+
+  /** Следующая задача для воркера: сначала базовые группы, затем заказанные пэды. */
+  private pumpWorkerQueue(): void {
+    const w = this.worker;
+    if (!w || this.workerBroken || this.workerBusy || !this.ctx) return;
+    let job = this.workerQueue.shift();
+    if (!job && this.padQueue.length > 0) {
+      const name = this.padQueue.shift()!;
+      job = this.padBuffers.has(name) ? undefined : { job: 'pad', name };
+      if (!job) {
+        // уже готов — берём следующий
+        this.pumpWorkerQueue();
+        return;
+      }
+    }
+    if (!job) return;
+    this.workerBusy = true;
+    this.workerSeq += 1;
+    const msg = { id: this.workerSeq, job: job.job, name: job.name, sr: this.mainSr, lowSr: this.mainLowSr, padSr: Math.min(this.mainSr, 22050) };
+    try {
+      w.postMessage(msg);
+    } catch {
+      this.workerBusy = false;
+      this.fallbackToMain();
+    }
+  }
+
+  /** Готовые буферы из воркера → AudioBuffer'ы и карты движка (без копирования данных). */
+  private applyWorkerItems(items: SoundItem[]): void {
+    if (!this.ctx || items.length === 0) return;
+    const sfx = new Map<string, Array<{ i: number; b: AudioBuffer }>>();
+    let hadBeds = false;
+    let hadPad = false;
+    for (const it of items) {
+      if (!it.d || it.d.length === 0) continue;
+      const b = this.toBufferRaw(it.sr, it.d);
+      if (it.group === 'sfx') {
+        const list = sfx.get(it.name) ?? [];
+        list.push({ i: it.index, b });
+        sfx.set(it.name, list);
+      } else if (it.group === 'inst') this.instBuffers.set(it.name, b);
+      else if (it.group === 'loops') this.loopBuffers.set(it.name as LoopName, b);
+      else if (it.group === 'beds') {
+        this.bedBuffers.set(it.name as ThemeName, b);
+        hadBeds = true;
+      } else if (it.group === 'bird') this.birdBuffers[it.index] = b;
+      else if (it.group === 'cricket') this.cricketBuffers[it.index] = b;
+      else if (it.group === 'pad') {
+        this.padBuffers.set(it.name, b);
+        this.padsReady += 1;
+        hadPad = true;
+      }
+    }
+    for (const [name, list] of sfx) {
+      list.sort((a, x) => a.i - x.i);
+      this.oneShots.set(
+        name,
+        list.map((x) => x.b),
+      );
+    }
+    if (hadPad) this.pumpWorkerQueue();
+    if (hadBeds && this.ambientOn) this.ensureBeds();
+  }
+
+  private toBufferRaw(sr: number, d: Float32Array): AudioBuffer {
+    const ctx = this.ctx!;
+    const ab = ctx.createBuffer(1, d.length, sr);
+    ab.copyToChannel(d as unknown as Parameters<AudioBuffer['copyToChannel']>[0], 0);
+    return ab;
+  }
+
+  /** Запасной путь (v1.20): синтез порциями в главном потоке в простое браузера. */
+  private setupMainSynth(): void {
+    if (this.mainSynthStarted || !this.ctx) return;
+    this.mainSynthStarted = true;
+    const sr = this.mainSr;
+    const lowSr = this.mainLowSr;
     this.deferred = [
       () => {
         const t0 = performance.now();
@@ -770,8 +912,11 @@ export class AudioEngine {
     // пэд-аккорд в начале такта
     if (i === 0) {
       const pad = this.padBuffers.get(chord.pad);
-      // нужный аккорда ещё не синтезирован — ставим его в начало очереди (появится через пару тактов)
-      if (!pad && !this.padQueue.includes(chord.pad)) this.padQueue.unshift(chord.pad);
+      // нужный аккорд ещё не синтезирован — ставим его в начало очереди (появится через пару тактов)
+      if (!pad && !this.padQueue.includes(chord.pad)) {
+        this.padQueue.unshift(chord.pad);
+        this.pumpWorkerQueue();
+      }
       if (pad) {
         try {
           const src = ctx.createBufferSource();
@@ -915,7 +1060,8 @@ export class AudioEngine {
       beds: this.bedBuffers.size,
       pads: this.padsReady,
       padsPending: this.padQueue.length,
-      deferredPending: this.deferred.length,
+      deferredPending: this.deferred.length + this.workerQueue.length,
+      worker: !!this.worker && !this.workerBroken,
       scheduledNotes: this.scheduledNotes,
       activeLoops: [...this.loops.keys()],
       renderMs: Math.round(this.renderMs),

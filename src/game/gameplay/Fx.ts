@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FONT } from '../ui/widgets';
+import { ensureRingTexture, FONT } from '../ui/widgets';
 
 type FxKind =
   | 'fur'
@@ -284,9 +284,15 @@ export class Fx {
     return t;
   }
 
-  /** Расходящееся кольцо-импульс. */
+  /** Расходящееся кольцо-импульс (v1.34: картинка-кольцо с tint вместо Graphics-фигуры в кадре). */
   pulse(x: number, y: number, color = 0xffb6cc, radius = 40, scaleTo = 2.4): void {
-    const c = this.scene.add.circle(x, y, radius, color, 0).setStrokeStyle(6, color, 0.9).setDepth(this.depth + 70);
+    ensureRingTexture(this.scene, 'fx_ring', 34, 4, 0.14);
+    const c = this.scene.add
+      .image(x, y, 'fx_ring')
+      .setDisplaySize((radius / 34) * 78, (radius / 34) * 78)
+      .setTint(color)
+      .setAlpha(0.9)
+      .setDepth(this.depth + 70);
     this.scene.tweens.add({
       targets: c,
       scale: scaleTo,
